@@ -3,6 +3,7 @@ MANAGED_SEATS = (
     "planner",
     "sol-work",
     "astra-e2e",
+    "neon-work",
     "plan-reviewer",
     "Explore",
     "opus-seat",

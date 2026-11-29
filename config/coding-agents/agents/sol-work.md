@@ -1,6 +1,6 @@
 ---
 name: sol-work
-description: "Codex Sol high for non-visual planning, implementation, research and routines. Start it through route or T3 delegate_task."
+description: "Codex Sol high for non-visual planning, implementation, routines, and Neon quota fallback. Start it through route or T3 delegate_task."
 model: sol-latest
 effort: high
 ---

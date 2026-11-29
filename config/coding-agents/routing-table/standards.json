@@ -76,12 +76,12 @@
       "evidence": "Explore stays the read-only explorer (rules/workflow.md cut, 2026-11-06); on Opus 5.5 since the 2026-11-17 helper sample (~/.agent-rails/factory/receipts/explore-sonnet-loss-2026-11-17.md); at high effort since the 2026-11-18 sample found Opus medium Explore thin (~/.agent-rails/factory/receipts/explore-opus-high-2026-11-18.md)"
     },
     "research": {
-      "seat": "sol-work",
-      "model": "sol-latest",
-      "effort": "high",
+      "seat": "neon-work",
+      "model": "neon-latest",
+      "effort": "medium",
       "explore": false,
       "authority": "bounded",
-      "evidence": "Non-visual work starts on Codex Sol high (2026-11-25, rules/workflow.md)."
+      "evidence": "Default research runs on Gemini 4 Neon medium with Codex Sol high fallback when Neon quota is exhausted or unavailable (2026-11-27, routing/core.md)."
     },
     "verify": {
       "seat": "opus-seat",

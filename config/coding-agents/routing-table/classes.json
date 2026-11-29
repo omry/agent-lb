@@ -79,6 +79,12 @@
     "research": {
       "chain": [
         {
+          "seat": "neon-work",
+          "model": "neon-latest",
+          "vendor": "google",
+          "effort": "medium"
+        },
+        {
           "seat": "sol-work",
           "model": "sol-latest",
           "vendor": "openai",

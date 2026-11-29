@@ -3,6 +3,7 @@ MANAGED = (
     ("planner", ".claude/agents/planner.md", "agents/planner.md"),
     ("sol-work", ".claude/agents/sol-work.md", "agents/sol-work.md"),
     ("astra-e2e", ".claude/agents/astra-e2e.md", "agents/astra-e2e.md"),
+    ("neon-work", ".claude/agents/neon-work.md", "agents/neon-work.md"),
     ("plan-reviewer", ".claude/agents/plan-reviewer.md", "agents/plan-reviewer.md"),
     ("Explore", ".claude/agents/Explore.md", "agents/Explore.md"),
     ("opus-seat", ".claude/agents/opus-seat.md", "agents/opus-seat.md"),

@@ -23,14 +23,14 @@ def verify_factory(SOURCE, source_table, classes, check, read, frontmatter_model
     )
     bands = source_table.get("policy", {}).get("stage_effort", {}).get("bands", {})
     forwarders = {"computer-use-terra-local"}
-    VENDORS = ("anthropic", "openai")
+    VENDORS = ("anthropic", "openai", "google")
     BOX_ADAPTERS = {"codex": "openai", "claude-code": "anthropic"}
     EFFORTS = ("low", "medium", "high", "xhigh")
     SEAT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
 
     def valid_effort(entry: dict, band: str) -> bool:
         effort = entry.get("effort")
-        if entry.get("vendor") in ("openai", "anthropic") and effort not in bands.get(band, []):
+        if entry.get("vendor") in VENDORS and effort not in bands.get(band, []):
             return False
         text = read(SOURCE / "agents" / f"{entry.get('seat')}.md")
         head = text.split("\n---", 1)[0]
@@ -43,7 +43,7 @@ def verify_factory(SOURCE, source_table, classes, check, read, frontmatter_model
         return field is None or field == effort
 
     effort_valid = all(
-        valid_effort(entry, task_class) and (entry.get("vendor") in ("openai", "anthropic") or "effort" not in entry)
+        valid_effort(entry, task_class) and (entry.get("vendor") in VENDORS or "effort" not in entry)
         for task_class, spec in classes.items()
         for entry in spec.get("chain", [])
     )

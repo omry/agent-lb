@@ -94,6 +94,10 @@ plan_chain = [entry.get("model") for entry in classes.get("plan", {}).get("chain
 check(
     plan_chain == ["sol-latest"], f"plan uses sol-latest ({plan_chain})"
 )
+research_chain = [entry.get("model") for entry in classes.get("research", {}).get("chain", [])]
+check(
+    research_chain[:1] == ["neon-latest"], f"research starts on neon-latest ({research_chain})"
+)
 
 
 
@@ -302,7 +306,9 @@ if not SOURCE_ONLY:
             model = picked.get("model") or ""
             ok = bool(model) and stale_reason(model) is None
             if task_class == "plan":
-                ok = ok and picked.get("alias") == "opus-latest"
+                ok = ok and picked.get("alias") == "sol-latest"
+            if task_class == "research":
+                ok = ok and picked.get("alias") == "neon-latest"
             check(ok, f"route pick {task_class} -> {picked.get('seat')}/{model or result.stderr.strip()}")
     else:
         check(False, f"route CLI exists at {route_bin}")

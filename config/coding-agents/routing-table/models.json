@@ -139,6 +139,11 @@
       "family": "astra",
       "pinned": "gpt-6.2-astra"
     },
+    "neon-latest": {
+      "vendor": "google",
+      "family": "neon",
+      "pinned": "gemini-4-neon"
+    },
     "hydrogen-latest": {
       "vendor": "google",
       "family": "hydrogen",

@@ -85,8 +85,13 @@ def resolve_one(table: dict[str, Any], name: str, served: list[str]) -> tuple[st
     family = spec.get("family")
     if not isinstance(family, str) or not family:
         return None, f"alias {name} has no family"
-    if spec.get("vendor") in {"openrouter", "kimi"}:
-        return spec["pinned"], f"pinned {spec['vendor']} model"
+    if spec.get("vendor") in {"openrouter", "kimi", "google"}:
+        pinned = spec.get("pinned")
+        if not isinstance(pinned, str) or not pinned:
+            return None, f"alias {name} has no pinned {spec['vendor']} model"
+        if is_retired(pinned, retired):
+            return None, f"{pinned} is retired or blocked"
+        return pinned, f"pinned {spec['vendor']} model"
     if spec.get("vendor") == "muse":
         pinned = spec.get("pinned")
         if not isinstance(pinned, str) or not re.fullmatch(rf"{re.escape(family)}-(?:full-)?\d+(?:\.\d+)*", pinned):

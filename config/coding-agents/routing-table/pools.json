@@ -20,7 +20,9 @@
     "composer-latest": "cursor",
     "swe-latest-medium": "devin",
     "swe-latest": "devin",
-    "swe-*": "devin"
+    "swe-*": "devin",
+    "neon-latest": "gemini",
+    "hydrogen-latest": "gemini"
   },
   "cli_pools": {
     "cursor": {

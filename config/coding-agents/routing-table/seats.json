@@ -91,6 +91,12 @@
       },
       "model": "astra-latest",
       "effort": "high"
+    },
+    "neon-work": {
+      "vendor": "google",
+      "box": null,
+      "model": "neon-latest",
+      "effort": "medium"
     }
   }
 }
