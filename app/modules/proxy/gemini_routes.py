@@ -15,6 +15,7 @@ from app.modules.proxy.gemini_errors import GeminiGatewayError, from_app_error, 
 from app.modules.proxy.gemini_exchange import GeminiStreamResponse, collect_response
 from app.modules.proxy.gemini_gateway import GeminiGateway
 from app.modules.proxy.gemini_models import model_resource, model_visible, models_page
+from app.modules.proxy.gemini_system_prefix import stabilize_system_instruction
 from app.modules.proxy.request_policy import validate_model_access
 
 router = APIRouter(prefix="/v1beta", tags=["gemini"])
@@ -129,7 +130,7 @@ async def generate(request: Request, target: str) -> Response:
             raise GeminiGatewayError(400, "Request body must be a JSON object.", code="invalid_body")
         api_key = await _authenticate(request)
         scope = f"{api_key.id if api_key else '-'}:{model.model_id}"
-        trimmed = cap_command_output(body)
+        trimmed = cap_command_output(body) + stabilize_system_instruction(body)
         restored = _checkpoints(request).apply(scope, body)
         attempt = await gateway.open(
             api_key=api_key,
