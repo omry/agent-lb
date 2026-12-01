@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 CONTINUE_TEXT = "Continue"
 MAX_STORED_BYTES = 192 * 1024 * 1024
-MAX_RESTORED_BYTES = 1600 * 1024
+MAX_RESTORED_BYTES = 8 * 1024 * 1024
 STORED_TTL_SECONDS = 3600.0
 
 
@@ -98,11 +98,11 @@ class CheckpointPrefix:
         return 0
 
     def _put(self, key: str, entry: _Stored) -> None:
+        if entry.size > min(self._max_bytes, MAX_RESTORED_BYTES):
+            return
         old = self._stored.pop(key, None)
         if old is not None:
             self._bytes -= old.size
-        if entry.size > min(self._max_bytes, MAX_RESTORED_BYTES):
-            return
         self._stored[key] = entry
         self._bytes += entry.size
         while self._bytes > self._max_bytes and self._stored:

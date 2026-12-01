@@ -11,7 +11,6 @@ from typing import Any
 from anyio import CancelScope
 
 from app.core.auth.refresh import RefreshError
-from app.core.balancer.exclusions import drop_excluded
 from app.core.balancer.types import UpstreamError
 from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
@@ -24,10 +23,11 @@ from app.core.resilience.circuit_breaker import (
     get_circuit_breaker_for_account,
 )
 from app.db.models import Account, AccountStatus, StickySessionKind
-from app.modules.accounts.auth_manager import AccountNotOwnedError, AuthManager, is_locally_owned
+from app.modules.accounts.auth_manager import AccountNotOwnedError, AuthManager
 from app.modules.accounts.gemini_project import GEMINI_TERMS_DISABLED_CODE
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy.gemini_affinity import gemini_sticky_key
+from app.modules.proxy.gemini_auxiliary_pool import GeminiAuxiliaryPool
 from app.modules.proxy.gemini_code_assist import CodeAssistGeminiUpstream
 from app.modules.proxy.gemini_errors import GeminiGatewayError
 from app.modules.proxy.gemini_fake_upstream import FakeGeminiUpstream
@@ -51,7 +51,7 @@ from app.modules.proxy.gemini_usage_log import (
     settle_gemini_reservation,
 )
 from app.modules.proxy.gemini_validation import validation_failure_code
-from app.modules.proxy.load_balancer import LoadBalancer, selectable_accounts
+from app.modules.proxy.load_balancer import LoadBalancer
 from app.modules.proxy.pool_exhaustion import gemini_terminal
 from app.modules.proxy.request_admission import enforce_request_limits
 from app.modules.proxy.request_policy import validate_model_access
@@ -92,8 +92,7 @@ class GeminiGateway:
     def __init__(self) -> None:
         self._load_balancer = LoadBalancer(gemini_repo_factory)
         self._encryptor = TokenEncryptor()
-        self._auxiliary_holds: dict[tuple[str, str], tuple[float, GeminiUpstreamError]] = {}
-        self._auxiliary_last_used: dict[tuple[str, str], float] = {}
+        self._auxiliary = GeminiAuxiliaryPool()
         self._guard = GeminiRunawayGuard()
 
     async def require_pool(self, api_key: ApiKeyData | None) -> None:
@@ -176,7 +175,7 @@ class GeminiGateway:
             else:
                 selections += 1
                 if choice.auxiliary:
-                    account = await self._select_auxiliary(api_key, choice.canonical_model, excluded, last_error)
+                    account = await self._auxiliary.select(api_key, choice.canonical_model, excluded, last_error)
                 else:
                     account, account_lease = await self._select(
                         api_key, choice.canonical_model, excluded, last_error, sticky_key
@@ -271,48 +270,6 @@ class GeminiGateway:
             503, "No Gemini account could serve this request.", code="no_gemini_account"
         )
 
-    async def _select_auxiliary(
-        self,
-        api_key: ApiKeyData | None,
-        model: str,
-        excluded: set[str],
-        last_error: GeminiGatewayError | None,
-    ) -> Account:
-        settings = get_settings()
-        scoped = scoped_account_ids(api_key)
-        async with gemini_repo_factory() as repos:
-            accounts = selectable_accounts(
-                [
-                    account
-                    for account in await repos.accounts.list_accounts()
-                    if account.provider == GEMINI_PROVIDER_NAME
-                    and (scoped is None or account.id in scoped)
-                    and is_locally_owned(account, settings)
-                ]
-            )
-            accounts = drop_excluded(accounts, accounts, model)
-            for account in accounts:
-                repos.accounts.session.expunge(account)
-        now = time.time()
-        self._auxiliary_holds = {key: hold for key, hold in self._auxiliary_holds.items() if hold[0] > now}
-        soonest: tuple[float, GeminiUpstreamError] | None = None
-        for account in sorted(accounts, key=lambda account: self._auxiliary_last_used.get((model, account.id), 0.0)):
-            if account.id in excluded:
-                continue
-            key = (model, account.id)
-            if hold := self._auxiliary_holds.get(key):
-                if soonest is None or hold[0] < soonest[0]:
-                    soonest = hold
-                continue
-            self._auxiliary_last_used[key] = now
-            return account
-        if last_error is not None:
-            raise last_error
-        if soonest is not None:
-            retry_at, error = soonest
-            raise GeminiGatewayError(error.status_code, error.message, code=f"upstream_{error.kind}", retry_at=retry_at)
-        raise GeminiGatewayError(503, "No Gemini account is available.", code="no_gemini_account")
-
     async def _select(
         self,
         api_key: ApiKeyData | None,
@@ -330,6 +287,7 @@ class GeminiGateway:
             exclude_account_ids=excluded,
             routing_strategy="usage_weighted",
             prefer_earlier_reset_accounts=True,
+            hold_sticky_until_exhausted=True,
             lease_kind="stream",
             is_unauthenticated=api_key is None,
         )
@@ -364,13 +322,7 @@ class GeminiGateway:
             raise GeminiGatewayError(503, "The Gemini account sign-in needs renewal.", code=exc.code) from exc
 
     async def _mark_failure(self, account: Account, choice: GeminiModel, exc: GeminiUpstreamError) -> bool:
-        if choice.auxiliary and exc.kind in ("rate_limit", "quota", "transient"):
-            key = (choice.canonical_model, account.id)
-            delay = 5 if exc.kind == "transient" else 60
-            until = exc.reset_at or time.time() + delay
-            previous = self._auxiliary_holds.get(key)
-            if previous is None or previous[0] < until:
-                self._auxiliary_holds[key] = (until, exc)
+        if choice.auxiliary and self._auxiliary.record_failure(account.id, choice.canonical_model, exc):
             return True
         error: UpstreamError = {"message": exc.message}
         if exc.reset_at is not None:

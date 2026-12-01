@@ -129,7 +129,7 @@ async def generate(request: Request, target: str) -> Response:
         if not isinstance(body, dict):
             raise GeminiGatewayError(400, "Request body must be a JSON object.", code="invalid_body")
         api_key = await _authenticate(request)
-        scope = f"{api_key.id if api_key else '-'}:{model.model_id}"
+        scope = f"{api_key.id if api_key else '-'}:{model.canonical_model}"
         trimmed = cap_command_output(body) + stabilize_system_instruction(body)
         restored = _checkpoints(request).apply(scope, body)
         attempt = await gateway.open(

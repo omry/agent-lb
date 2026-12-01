@@ -56,15 +56,17 @@ def normalized_request(body: dict[str, Any]) -> dict[str, Any]:
         elif snake in body:
             request[camel] = body[snake]
     session_id = body.get("sessionId", body.get("session_id"))
-    if isinstance(session_id, str) and session_id:
-        request["sessionId"] = session_id
+    if not isinstance(session_id, str) or not session_id.strip():
+        session_id = gemini_session_id(body)
+    if isinstance(session_id, str) and session_id.strip():
+        request["sessionId"] = session_id.strip()[:128]
     return request
 
 
 def gemini_session_id(body: dict[str, Any]) -> str | None:
     labels = body.get("labels")
     cascade_id = labels.get("cascade_id") if isinstance(labels, dict) else None
-    for value in (cascade_id, body.get("sessionId")):
+    for value in (cascade_id, body.get("sessionId"), body.get("session_id")):
         if isinstance(value, str) and value.strip():
             return value.strip()[:128]
     return None
