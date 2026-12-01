@@ -14,6 +14,7 @@ from app.core.utils.time import utcnow
 from app.db.models import AccountStatus
 from app.dependencies import AccountsContext, get_accounts_context
 from app.modules.accounts.schemas import AccountSummary
+from app.modules.pools.account_rows import build_account_rows
 from app.modules.pools.gemini_quota import gemini_pool
 from app.modules.pools.neon_pick import build_neon_pick
 from app.modules.pools.schemas import PoolSummary
@@ -179,3 +180,8 @@ async def pools_headroom(context: AccountsContext = Depends(get_accounts_context
 async def pools_neon_pick(context: AccountsContext = Depends(get_accounts_context)) -> dict:
     now = utcnow().replace(tzinfo=timezone.utc)
     return build_neon_pick(await context.service.list_accounts(), now=now)
+
+
+@router.get("/accounts")
+async def pools_accounts(context: AccountsContext = Depends(get_accounts_context)) -> dict:
+    return build_account_rows(await context.service.list_accounts(), now=utcnow().replace(tzinfo=timezone.utc))
