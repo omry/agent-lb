@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import subprocess
 import tomllib
 import urllib.request
 from pathlib import Path
@@ -11,6 +13,34 @@ PROVIDER = "agent-lb"
 SETTING = re.compile(r"^\s*model_catalog_json\s*=")
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 RESERVED_TOOLS = {"literature_search_query"}
+
+
+def bundled_models() -> list[dict]:
+    codex = shutil.which("codex")
+    if codex is None:
+        return []
+    try:
+        result = subprocess.run(
+            [codex, "debug", "models", "--bundled"], capture_output=True, text=True, timeout=60, check=True
+        )
+        models = json.loads(result.stdout).get("models")
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError):
+        return []
+    return [m for m in models if isinstance(m, dict) and m.get("slug")] if isinstance(models, list) else []
+
+
+def complete(models: list[dict]) -> bool:
+    bundled = bundled_models()
+    if not bundled:
+        return False
+    by_slug = {m["slug"]: m for m in bundled}
+    template = next((m for m in bundled if m.get("visibility") == "list"), bundled[0])
+    required = set.intersection(*(set(m) for m in bundled))
+    for model in models:
+        base = by_slug.get(model["slug"], template)
+        for key in required - set(model):
+            model[key] = base[key]
+    return all(required <= set(model) for model in models)
 
 
 def served_catalog(config_text: str) -> str | None:
@@ -30,6 +60,8 @@ def served_catalog(config_text: str) -> str | None:
         return None
     models = data.get("models") if isinstance(data, dict) else None
     if not isinstance(models, list) or not models or not all(isinstance(m, dict) and m.get("slug") for m in models):
+        return None
+    if not complete(models):
         return None
     for model in models:
         model["tool_mode"] = None
@@ -60,5 +92,7 @@ def catalog_changes(home: Path, config_text: str, install: bool) -> tuple[str, d
     if catalog is None and current is None:
         print("SKIP Codex model catalog: the agent-lb provider served none")
         return config_text, {}
+    if catalog is None:
+        print("SKIP Codex model catalog: agent-lb served no complete catalog; kept the current file")
     changes = {path: catalog} if catalog is not None and catalog != current else {}
     return set_catalog_line(config_text, path), changes
