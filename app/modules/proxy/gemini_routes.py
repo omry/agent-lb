@@ -10,6 +10,7 @@ from app.core.exceptions import AppError
 from app.core.providers.gemini_models import GEMINI_MODEL_REGISTRY, GeminiModel
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.gemini_checkpoint import CheckpointPrefix
+from app.modules.proxy.gemini_command_output import cap_command_output
 from app.modules.proxy.gemini_errors import GeminiGatewayError, from_app_error, gemini_error_response
 from app.modules.proxy.gemini_exchange import GeminiStreamResponse, collect_response
 from app.modules.proxy.gemini_gateway import GeminiGateway
@@ -128,12 +129,13 @@ async def generate(request: Request, target: str) -> Response:
             raise GeminiGatewayError(400, "Request body must be a JSON object.", code="invalid_body")
         api_key = await _authenticate(request)
         scope = f"{api_key.id if api_key else '-'}:{model.model_id}"
+        trimmed = cap_command_output(body)
         restored = _checkpoints(request).apply(scope, body)
         attempt = await gateway.open(
             api_key=api_key,
             choice=model,
             body=body,
-            raw_size=len(raw) + restored,
+            raw_size=len(raw) + restored - trimmed,
             useragent=request.headers.get("user-agent"),
         )
         if method == "streamGenerateContent":
