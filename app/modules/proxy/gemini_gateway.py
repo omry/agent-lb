@@ -31,6 +31,7 @@ from app.modules.proxy.gemini_auxiliary_pool import GeminiAuxiliaryPool
 from app.modules.proxy.gemini_code_assist import CodeAssistGeminiUpstream
 from app.modules.proxy.gemini_errors import GeminiGatewayError
 from app.modules.proxy.gemini_fake_upstream import FakeGeminiUpstream
+from app.modules.proxy.gemini_rater_cache import GeminiRaterCache
 from app.modules.proxy.gemini_request import (
     antigravity_auxiliary_model,
     gemini_session_id,
@@ -94,6 +95,7 @@ class GeminiGateway:
         self._encryptor = TokenEncryptor()
         self._auxiliary = GeminiAuxiliaryPool()
         self._guard = GeminiRunawayGuard()
+        self._rater_cache = GeminiRaterCache()
 
     async def require_pool(self, api_key: ApiKeyData | None) -> None:
         scoped = scoped_account_ids(api_key)
@@ -133,6 +135,8 @@ class GeminiGateway:
         sticky_key = gemini_sticky_key(choice.canonical_model, raw_body)
         if sticky_key is not None and "sessionId" not in body:
             body["sessionId"] = sticky_key[:128]
+        if choice.auxiliary:
+            self._rater_cache.apply(sticky_key, body)
         effort = self._guard.prepare(body, choice)
         reservation = await enforce_request_limits(
             api_key,
