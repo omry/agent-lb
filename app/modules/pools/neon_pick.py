@@ -24,9 +24,16 @@ FALLBACK_ORDER: list[dict[str, Any]] = [
         "model": "sol-latest",
         "options": [{"id": "reasoningEffort", "value": "high"}],
     },
+    {
+        "providerInstanceId": "claudeAgent",
+        "model": "claude-opus-5-5",
+        "options": [{"id": "effort", "value": "medium"}, {"id": "fastMode", "value": False}],
+    },
 ]
 
 _FIVE_HOURS = 300
+_CODEX_SIGNED_OUT = frozenset({"reauth_required", "paused", "deactivated"})
+_CODEX_LIMITED = frozenset({"quota_exceeded", "rate_limited"})
 
 
 def _iso_z(value: datetime | None) -> str | None:
@@ -83,6 +90,36 @@ def _codex_plans(summaries: list[AccountSummary]) -> list[dict[str, Any]]:
             }
         )
     return plans
+
+
+def _codex_out(summary: AccountSummary, at: datetime) -> str | None:
+    status = str(summary.status)
+    if status in _CODEX_SIGNED_OUT:
+        return status
+    windows: list[tuple[bool, datetime]] = []
+    for window, minutes, reset in (
+        ("primary", summary.window_minutes_primary, summary.reset_at_primary),
+        ("secondary", summary.window_minutes_secondary, summary.reset_at_secondary),
+    ):
+        if minutes is None or reset is None:
+            continue
+        stamp = reset.astimezone(timezone.utc) if reset.tzinfo else reset.replace(tzinfo=timezone.utc)
+        used = _used_percent(summary, window)
+        if stamp > at:
+            windows.append((used is not None and used >= 100.0, stamp))
+    full = [stamp for is_full, stamp in windows if is_full]
+    until = max(full) if full else min((stamp for _, stamp in windows), default=None)
+    if until is None or (status not in _CODEX_LIMITED and not full):
+        return None
+    return f"{status if status in _CODEX_LIMITED else 'window full'} until {_iso_z(until)}"
+
+
+def codex_exhausted(summaries: list[AccountSummary], at: datetime) -> dict[str, str] | None:
+    rows = [summary for summary in summaries if normalize_provider_name(summary.provider) == "openai"]
+    if not rows:
+        return None
+    out = {summary.account_id[:8]: _codex_out(summary, at) for summary in rows}
+    return {name: state for name, state in out.items() if state} if all(out.values()) else None
 
 
 def _blocking_resets(summary: AccountSummary) -> list[datetime | None]:
@@ -162,6 +199,7 @@ def build_neon_pick(
             }
         )
 
+    sol_out: dict[str, str] | None = None
     usable = [row for row in rows if row["usable_now"]]
     lead = usable[0] if usable else (rows[0] if rows else {})
     if usable:
@@ -183,12 +221,20 @@ def build_neon_pick(
             reason = "Neon has had no request served since its last quota error"
         else:
             reason = "Neon is not usable now"
-        chosen = FALLBACK_ORDER[1]
-        count_label = "plan" if len(codex) == 1 else "plans"
-        headroom = (
-            f"{len(codex)} Codex {count_label} below the limits" if codex else "no fresh Codex plan below the limits"
-        )
-        why = f"{reason}; using Codex Sol at high effort ({headroom})."
+        sol_out = None if codex else codex_exhausted(summaries, at)
+        if sol_out:
+            chosen = FALLBACK_ORDER[2]
+            plans_out = "; ".join(f"{name} {state}" for name, state in sol_out.items())
+            why = (
+                f"{reason}; Codex Sol is out of quota on every plan ({plans_out}); "
+                "using Claude Opus 5.5 at medium effort."
+            )
+        else:
+            chosen = FALLBACK_ORDER[1]
+            count_label = "plan" if len(codex) == 1 else "plans"
+            below = f"{len(codex)} Codex {count_label} below the limits"
+            headroom = below if codex else "no fresh Codex plan below the limits, none shown out of quota"
+            why = f"{reason}; using Codex Sol at high effort ({headroom})."
     else:
         chosen = FALLBACK_ORDER[0]
         why = "Neon has no fresh reading; staying on Neon until quota exhaustion is observed."
@@ -233,5 +279,5 @@ def build_neon_pick(
             "plans": public_rows,
         },
         "fallback_order": FALLBACK_ORDER,
-        "codex": {"plans": codex},
+        "codex": {"plans": codex, "out_of_quota": sol_out},
     }
