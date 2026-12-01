@@ -5,6 +5,7 @@ from typing import Any
 
 from app.core.model_aliases import model_is_visible
 from app.core.providers.gemini_models import (
+    GEMINI_DEFAULT_EFFORT,
     GEMINI_FLASH_LITE_MODEL,
     GEMINI_HYDROGEN_MODEL,
     GEMINI_HYDROGEN_SONAR_MODEL,
@@ -49,10 +50,18 @@ def model_resource(model: GeminiModel, *, antigravity: bool = False) -> dict[str
     }
 
 
+def antigravity_catalog(models: list[GeminiModel]) -> list[GeminiModel]:
+    listed = [model for model in models if model.auxiliary or model.effort is not None]
+    bases = list(dict.fromkeys(model.canonical_model for model in listed))
+    return sorted(listed, key=lambda model: (bases.index(model.canonical_model), model.effort != GEMINI_DEFAULT_EFFORT))
+
+
 def models_page(
     page_size: int | None, start: int, allowed: Callable[[GeminiModel], bool], *, antigravity: bool = False
 ) -> dict[str, Any]:
     choices = [model for model in GEMINI_MODEL_REGISTRY.models if model_visible(model) and allowed(model)]
+    if antigravity:
+        choices = antigravity_catalog(choices)
     size = page_size if page_size and page_size > 0 else 50
     end = min(start + size, len(choices))
     page: dict[str, Any] = {
