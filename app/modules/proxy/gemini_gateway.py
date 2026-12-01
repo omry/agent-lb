@@ -132,6 +132,8 @@ class GeminiGateway:
             choice = auxiliary
         if choice.auxiliary:
             sticky_key = None
+        elif sticky_key is not None and "sessionId" not in body:
+            body["sessionId"] = sticky_key[:128]
         effort = self._guard.prepare(body, choice)
         reservation = await enforce_request_limits(
             api_key,
