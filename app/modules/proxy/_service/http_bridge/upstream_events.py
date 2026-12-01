@@ -5,7 +5,6 @@ import logging
 from typing import Any
 
 from app.core.clients.failure_observation import observation, observe_error
-from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
 from app.core.openai.parsing import parse_sse_event
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
 from app.modules.proxy._service.http_bridge.helpers import (
@@ -13,6 +12,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _log_http_bridge_event,
     _normalize_http_bridge_error_event,
 )
+from app.modules.proxy._service.http_bridge.lane_order import active_lane_request
 from app.modules.proxy._service.http_bridge.retryable_overload import retryable_overload_event
 from app.modules.proxy._service.http_bridge.service_stubs import (
     _assign_websocket_response_id,
@@ -48,59 +48,11 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _websocket_precreated_retry_error_code,
     _websocket_response_id,
 )
-from app.modules.proxy._service.observability import (
-    _hash_identifier as _hash_identifier,
-)
-from app.modules.proxy._service.observability import (
-    _hash_identifier_or_none as _hash_identifier_or_none,
-)
-from app.modules.proxy._service.observability import (
-    _interesting_header_keys as _interesting_header_keys,
-)
-from app.modules.proxy._service.observability import (
-    _tools_hash as _tools_hash,
-)
-from app.modules.proxy._service.observability import (
-    _truncate_identifier as _truncate_identifier,
-)
 from app.modules.proxy._service.support import (
     _event_type_from_payload,
     _HTTPBridgeSession,
     _record_response_event,
     _WebSocketRequestState,
-)
-from app.modules.proxy._service.support import (
-    _websocket_route_log_kwargs as _websocket_route_log_kwargs,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupExecutionData as WarmupExecutionData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupFailedAccountData as WarmupFailedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSkippedAccountData as WarmupSkippedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSubmittedAccountData as WarmupSubmittedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    _is_warmup_usage_eligible as _is_warmup_usage_eligible,
-)
-from app.modules.proxy._service.warmup import (
-    _materialize_warmup_account as _materialize_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _snapshot_warmup_account as _snapshot_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupAccountSnapshot as _WarmupAccountSnapshot,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupSubmitResult as _WarmupSubmitResult,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupUsageSnapshot as _WarmupUsageSnapshot,
 )
 from app.modules.proxy.affinity import (
     _extract_model_class,
@@ -316,7 +268,8 @@ class _HTTPBridgeUpstreamEventsMixin:
                 )
                 release_create_gate = False
             elif response_id is None:
-                matched_request_state = _match_websocket_request_state_for_anonymous_event(
+                lane_request = active_lane_request(session.pending_requests, event_type)
+                matched_request_state = lane_request or _match_websocket_request_state_for_anonymous_event(
                     session.pending_requests,
                     prefer_previous_response_not_found=is_previous_response_not_found_event
                     or is_missing_tool_output_event,

@@ -10,28 +10,8 @@ from uuid import uuid4
 import anyio
 
 from app.core.clients.failure_observation import UpstreamObservation
-from app.core.clients.files import create_file as core_create_file  # noqa: F401
-from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
 from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
-from app.core.clients.proxy import (  # noqa: F401  # noqa: F401
-    ImageFetchSession,
-    ProxyResponseError,
-    UpstreamProxyRouteTrace,
-    _as_image_fetch_session,
-    _inline_content_images,
-    _inline_input_image_urls,
-    _ws_transport_payload_budget_bytes,
-    filter_inbound_headers,
-    pop_compact_timeout_overrides,
-    pop_stream_timeout_overrides,
-    pop_transcribe_timeout_overrides,
-    push_compact_timeout_overrides,
-    push_stream_timeout_overrides,
-    push_transcribe_timeout_overrides,
-)
-from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
-from app.core.clients.proxy import compact_responses as core_compact_responses  # noqa: F401
-from app.core.clients.proxy import transcribe_audio as core_transcribe_audio  # noqa: F401
+from app.core.clients.proxy import ProxyResponseError
 from app.core.errors import (
     openai_error,
 )
@@ -60,6 +40,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_precreated_retry_failure_error,
     _log_http_bridge_event,
 )
+from app.modules.proxy._service.http_bridge.lane_order import abandon_closes_socket
 from app.modules.proxy._service.http_bridge.service_stubs import (
     _classify_upstream_close,
     _count_external_image_urls,
@@ -101,8 +82,6 @@ from app.modules.proxy._service.observability import (
     _truncate_identifier as _truncate_identifier,
 )
 from app.modules.proxy._service.support import (
-    _HARD_HTTP_BRIDGE_AFFINITY_KINDS,  # noqa: F401
-    _WEBSOCKET_FULL_REPLAY_WAIT_POLL_SECONDS,  # noqa: F401
     _clear_websocket_request_error_overrides,
     _copy_websocket_route_metadata_from_session,
     _event_type_from_payload,
@@ -819,6 +798,7 @@ class _HTTPBridgeRequestSubmitMixin:
             unacknowledged = request_state.response_id is None
             if require_unacknowledged and (not unacknowledged or request_state.response_event_count):
                 return False
+            close_socket = abandon_closes_socket(session.pending_requests, request_state, error_code=error_code)
             request_state.event_queue = None
             request_state.draining_until_terminal = True
             request_state.downstream_visible = False
@@ -827,7 +807,7 @@ class _HTTPBridgeRequestSubmitMixin:
             session.upstream_control.retire_after_drain = True
             request_state.error_code_override = error_code
             request_state.error_message_override = error_message
-        if unacknowledged:
+        if close_socket:
             await self._close_http_bridge_session(session, reason=error_code or "abandoned_precreated_request")
             return True
         await _release_websocket_response_create_gate(request_state, session.response_create_gate)

@@ -224,30 +224,11 @@ class _HTTPBridgeMixin(
     def _http_bridge_pending_count_nowait(
         self,
         session: "_HTTPBridgeSession",
-        *,
-        context: str,
-    ) -> int | None:
-        try:
-            session.pending_lock.acquire_nowait()
-        except (anyio.WouldBlock, RuntimeError):
-            logger.warning(
-                "http_bridge_pending_count_unavailable context=%s bridge_kind=%s bridge_key=%s account_id=%s model=%s",
-                context,
-                session.key.affinity_kind,
-                _hash_identifier(session.key.affinity_key),
-                session.account.id,
-                session.request_model,
-            )
-            return None
-        try:
-            visible_pending_count = sum(
-                1
-                for request_state in session.pending_requests
-                if _http_bridge_request_counts_against_queue(request_state)
-            )
-            return max(visible_pending_count, session.queued_request_count)
-        finally:
-            session.pending_lock.release()
+    ) -> int:
+        visible_pending_count = sum(
+            1 for request_state in session.pending_requests if _http_bridge_request_counts_against_queue(request_state)
+        )
+        return max(visible_pending_count, session.queued_request_count)
 
     async def _close_http_bridge_session_bounded(
         self,
@@ -710,10 +691,7 @@ class _HTTPBridgeMixin(
                             key,
                             account_id=existing.account.id,
                             model=existing.request_model,
-                            pending_count=self._http_bridge_pending_count_nowait(
-                                existing,
-                                context="reuse_log",
-                            ),
+                            pending_count=self._http_bridge_pending_count_nowait(existing),
                             cache_key_family=key.affinity_kind,
                             model_class=_extract_model_class(existing.request_model)
                             if existing.request_model
@@ -1165,10 +1143,7 @@ class _HTTPBridgeMixin(
                                         key,
                                         account_id=previous_session.account.id,
                                         model=previous_session.request_model,
-                                        pending_count=self._http_bridge_pending_count_nowait(
-                                            previous_session,
-                                            context="previous_response_reuse_log",
-                                        ),
+                                        pending_count=self._http_bridge_pending_count_nowait(previous_session),
                                         cache_key_family=key.affinity_kind,
                                         model_class=_extract_model_class(previous_session.request_model)
                                         if previous_session.request_model
@@ -1248,12 +1223,7 @@ class _HTTPBridgeMixin(
                         ):
                             evictable_sessions: list[tuple[_HTTPBridgeSessionKey, _HTTPBridgeSession]] = []
                             for candidate_key, candidate_session in self._http_bridge_sessions.items():
-                                pending_count = self._http_bridge_pending_count_nowait(
-                                    candidate_session,
-                                    context="capacity_evict_scan",
-                                )
-                                if pending_count is None:
-                                    continue
+                                pending_count = self._http_bridge_pending_count_nowait(candidate_session)
                                 if pending_count:
                                     continue
                                 evictable_sessions.append((candidate_key, candidate_session))
@@ -1565,12 +1535,7 @@ class _HTTPBridgeMixin(
             if session.closed:
                 stale_keys.append(key)
                 continue
-            pending_count = self._http_bridge_pending_count_nowait(
-                session,
-                context="idle_prune",
-            )
-            if pending_count is None:
-                continue
+            pending_count = self._http_bridge_pending_count_nowait(session)
             if pending_count:
                 continue
             if now - session.last_used_at < session.idle_ttl_seconds:

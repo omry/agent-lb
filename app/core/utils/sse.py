@@ -154,8 +154,8 @@ async def inject_sse_keepalives(
         if waiter is not None and not waiter.done():
             waiter.set_result(False)
 
-    def _on_pending_done(_task: asyncio.Task[str]) -> None:
-        if waiter is not None and not waiter.done():
+    def _on_pending_done(task: asyncio.Task[str]) -> None:
+        if task is pending and waiter is not None and not waiter.done():
             waiter.set_result(True)
 
     try:
@@ -205,7 +205,9 @@ async def inject_sse_keepalives(
     finally:
         if timer is not None:
             timer.cancel()
-        if pending is not None and not pending.done():
+        if pending is not None and pending.done() and not pending.cancelled():
+            pending.exception()
+        elif pending is not None and not pending.done():
             pending.cancel()
             with anyio.CancelScope(shield=True):
                 try:
