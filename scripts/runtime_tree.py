@@ -114,11 +114,26 @@ def git(paths: Paths, *args: str, timeout: float = 60) -> str:
 
 def fetch_main(paths: Paths) -> str | None:
     mirror = os.environ.get("AGENT_LB_REPO_MIRROR") or str(Path.home() / ".local/bin/repo-mirror")
+    mirror_err: str | None = None
+    if Path(mirror).is_file():
+        try:
+            done = run([mirror, "fetch", str(paths.src)], timeout=300)
+            if done.returncode == 0:
+                return None
+            mirror_err = (done.stderr.strip() or f"repo-mirror exit {done.returncode}")[-200:]
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            mirror_err = str(exc)[:200]
     try:
-        done = run([mirror, "fetch", str(paths.src)], timeout=300)
+        done = run(
+            ["git", "-C", str(paths.src), "fetch", "--quiet", "origin", "+refs/heads/main:refs/remotes/origin/main"],
+            timeout=120,
+        )
+        if done.returncode == 0:
+            return None
+        git_err = (done.stderr.strip() or f"git fetch exit {done.returncode}")[-200:]
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return str(exc)[:200]
-    return (done.stderr.strip() or f"repo-mirror exit {done.returncode}")[-200:] if done.returncode else None
+        git_err = str(exc)[:200]
+    return f"{mirror_err}; fallback: {git_err}"[-200:] if mirror_err else git_err
 
 
 def origin_main(paths: Paths) -> str:
