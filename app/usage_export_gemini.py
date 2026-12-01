@@ -80,7 +80,8 @@ def _note(view: GeminiView, reading: dict[str, Any] | None) -> str | None:
     if view.hold == "vendor_cap":
         return "a Google quota window is used up"
     if view.hold == "logins_exhausted":
-        return "every Gemini login is quota_exceeded"
+        until = f" until {iso(view.weekly_resets_at)}" if view.weekly_resets_at is not None else ""
+        return f"every Gemini login is quota_exceeded{until}"
     if view.hold == "quota_error":
         return "no request served since the last metered quota error"
     return None
