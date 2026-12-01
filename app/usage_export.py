@@ -41,7 +41,7 @@ def _source(host: str, what: str) -> str:
 
 def collect(
     url: str, host: str, asked_by: Path | None, pulled: list[dict[str, Any]]
-) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
+) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any], usage_export_gemini.GeminiLogins]:
     import psycopg
 
     with psycopg.connect(
@@ -67,7 +67,8 @@ def collect(
                 cursor, now, _source(host, "accounts, usage_history, additional_usage_history"), generated_at
             )
             codex = usage_export_codex.build(cursor, now, _source(host, "accounts, usage_history"), generated_at)
-    return usage, headroom, codex
+            logins = usage_export_gemini.load_logins(cursor, now.replace(tzinfo=timezone.utc))
+    return usage, headroom, codex, logins
 
 
 def write_atomic(directory: Path, name: str, document: dict[str, Any]) -> Path:
@@ -128,12 +129,12 @@ def main(argv: list[str] | None = None) -> None:
     started = time.monotonic()
     try:
         pulled = usage_export_asked_by_records.pull(args.asked_by_pull, args.asked_by) if args.asked_by else []
-        usage, headroom, codex = collect(url, host, args.asked_by, pulled)
+        usage, headroom, codex, logins = collect(url, host, args.asked_by, pulled)
         paths = [
             write_atomic(args.out, USAGE_FILE, usage),
             write_atomic(args.out, HEADROOM_FILE, headroom),
             write_atomic(args.out, CODEX_FILE, codex),
-            write_atomic(args.out, GEMINI_FILE, usage_export_gemini.build(usage["generated_at"], host)),
+            write_atomic(args.out, GEMINI_FILE, usage_export_gemini.build(usage["generated_at"], host, logins=logins)),
         ]
         if args.push:
             push(paths, args.push)

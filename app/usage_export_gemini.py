@@ -1,22 +1,41 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from app.modules.pools.gemini_quota import (
     STALE_AFTER,
+    GeminiLogins,
     GeminiView,
     MeterCounts,
     VendorWindow,
+    gemini_logins,
     gemini_view,
     load_reading,
 )
 from app.modules.pools.gemini_vendor import iso, parse_time
+from app.usage_export_sql import rows
 
 SCHEMA = "agent-lb-gemini/1"
 ACCOUNT = "gemini-ultra"
 HARNESS = "t3 antigravity"
+
+_LOGINS_SQL = """
+SELECT a.id, a.status::text AS status, a.reset_at, w.name AS window_name, latest.used_percent,
+       latest.reset_at AS window_reset_at
+FROM accounts a
+CROSS JOIN (VALUES ('primary'), ('secondary')) AS w(name)
+LEFT JOIN LATERAL (
+    SELECT h.used_percent, h.reset_at
+    FROM usage_history h
+    WHERE h.account_id = a.id AND h.window = w.name
+    ORDER BY h.recorded_at DESC, h.id DESC
+    LIMIT 1
+) AS latest ON true
+WHERE a.provider = 'gemini'
+ORDER BY a.id
+"""
 
 RULE = (
     "one entry per Gemini login whose seat reading agent-lb holds, read from the reading file the collector writes "
@@ -28,7 +47,11 @@ RULE = (
     f"Google's figures are no longer current. state is fresh when the reading is at most {int(STALE_AFTER.total_seconds() // 60)} "
     "min old and either the source is vendor or it is not_reported with a working meter; signed_out when agy's login "
     "is missing or refused; unknown when there is no reading; stale otherwise. usable_now is true only when fresh and "
-    "no hold applies: a headline vendor window at 100% before its reset, or a quota error metered in the last 30 min. "
+    "no hold applies: a headline vendor window at 100% before its reset; every Gemini login in agent-lb's accounts "
+    "quota_exceeded with none past its reset; or a metered quota error with no request served after it "
+    "(last_request_at > last_quota_error_at) and no login reset since. weekly_resets_at is Google's weekly reset when "
+    "reported, else the earliest time a quota_exceeded login recovers (its rate-limit reset or the reset of its "
+    "used-up window). "
     "Counts cover the headline model; by_model_7d lists every model agy ran. Nothing here calls Google."
 )
 
@@ -56,8 +79,10 @@ def _note(view: GeminiView, reading: dict[str, Any] | None) -> str | None:
         return "the reading is older than 15 min or the meter could not read agy's store"
     if view.hold == "vendor_cap":
         return "a Google quota window is used up"
+    if view.hold == "logins_exhausted":
+        return "every Gemini login is quota_exceeded"
     if view.hold == "quota_error":
-        return "a quota error was metered in the last 30 min"
+        return "no request served since the last metered quota error"
     return None
 
 
@@ -91,8 +116,31 @@ def _buckets(vendor: dict[str, Any]) -> list[dict[str, Any]]:
     ]
 
 
-def plan(reading: dict[str, Any] | None, now: datetime, host: str) -> dict[str, Any]:
-    view = gemini_view(reading, now)
+def _at(epoch: Any) -> datetime | None:
+    return datetime.fromtimestamp(int(epoch), tz=timezone.utc) if epoch is not None else None
+
+
+def load_logins(cursor: Any, now: datetime) -> GeminiLogins:
+    accounts: dict[str, tuple[list[str], list[datetime | None]]] = {}
+    for row in rows(cursor, _LOGINS_SQL):
+        status, blocking = accounts.setdefault(row["id"], ([str(row["status"]).lower()], []))
+        if row["window_name"] == "primary" and row["reset_at"] is not None:
+            blocking.append(_at(row["reset_at"]))
+        used = row["used_percent"]
+        if used is None or float(used) < 100.0:
+            continue
+        reset = _at(row["window_reset_at"])
+        blocking.append(reset)
+        if row["window_name"] == "secondary" and status[0] == "active" and (reset is None or reset > now):
+            status[0] = "quota_exceeded"
+    return gemini_logins((status[0], blocking) for status, blocking in accounts.values())
+
+
+def plan(
+    reading: dict[str, Any] | None, now: datetime, host: str, logins: GeminiLogins | None = None
+) -> dict[str, Any]:
+    logins = logins or GeminiLogins()
+    view = gemini_view(reading, now, logins)
     source = reading or {}
     vendor = source.get("vendor") if isinstance(source.get("vendor"), dict) else {}
     meter = source.get("meter") if isinstance(source.get("meter"), dict) else {}
@@ -106,7 +154,7 @@ def plan(reading: dict[str, Any] | None, now: datetime, host: str) -> dict[str, 
         "five_hour_used_pct": _pct(view.short),
         "five_hour_resets_at": _resets(view.short),
         "weekly_used_pct": _pct(view.weekly),
-        "weekly_resets_at": _resets(view.weekly),
+        "weekly_resets_at": _when(view.weekly_resets_at),
         "requests_5h": five.requests,
         "tokens_5h": five.tokens,
         "requests_24h": day.requests,
@@ -124,13 +172,16 @@ def plan(reading: dict[str, Any] | None, now: datetime, host: str) -> dict[str, 
         "state": view.state,
         "stale": view.state != "fresh",
         "usable_now": view.usable_now,
+        "hold": view.hold,
+        "logins": logins.count,
+        "logins_exhausted": logins.exhausted,
         "note": _note(view, reading),
         "by_model_7d": _by_model(meter),
         "buckets": _buckets(vendor),
     }
 
 
-def build(generated_at: str, host: str, path: Path | None = None) -> dict[str, Any]:
+def build(generated_at: str, host: str, path: Path | None = None, logins: GeminiLogins | None = None) -> dict[str, Any]:
     now = parse_time(generated_at)
     if now is None:
         raise ValueError(f"generated_at is not a time: {generated_at}")
@@ -138,9 +189,9 @@ def build(generated_at: str, host: str, path: Path | None = None) -> dict[str, A
     collected = reading.get("host") if reading else None
     origin = f", collected on {collected}" if isinstance(collected, str) else ""
     try:
-        entry = plan(reading, now, host)
+        entry = plan(reading, now, host, logins)
     except Exception as exc:
-        entry = {**plan(None, now, host), "note": f"reading could not be read ({type(exc).__name__})"}
+        entry = {**plan(None, now, host, logins), "note": f"reading could not be read ({type(exc).__name__})"}
     return {
         "schema": SCHEMA,
         "generated_at": generated_at,

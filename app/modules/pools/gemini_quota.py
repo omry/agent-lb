@@ -5,7 +5,7 @@ import os
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 from app.modules.pools.gemini_vendor import parse_time
 from app.modules.pools.schemas import (
@@ -22,11 +22,10 @@ POOL_SOURCE_VENDOR = "gemini_vendor"
 POOL_SOURCE_OBSERVED = "gemini_observed"
 STALE_AFTER = timedelta(minutes=15)
 VENDOR_CURRENT = timedelta(minutes=45)
-QUOTA_ERROR_HOLD = timedelta(minutes=30)
-METER_BUCKET = timedelta(minutes=5)
 LOW_HEADROOM = 25.0
 MODEL_NAME = "Gemini 4 Neon"
 SIGNED_OUT_LOGINS = frozenset({"signed_out", "refused"})
+EXHAUSTED_LOGIN = "quota_exceeded"
 
 
 def gemini_usage_path() -> Path:
@@ -57,6 +56,28 @@ class VendorWindow:
 
 
 @dataclass(frozen=True)
+class GeminiLogins:
+    count: int = 0
+    exhausted: int = 0
+    resets_at: datetime | None = None
+
+    def all_out(self, now: datetime) -> bool:
+        return 0 < self.count == self.exhausted and (self.resets_at is None or self.resets_at > now)
+
+
+def gemini_logins(rows: Iterable[tuple[str, list[datetime | None]]]) -> GeminiLogins:
+    count = 0
+    recoveries: list[datetime | None] = []
+    for status, blocking in rows:
+        count += 1
+        if status == EXHAUSTED_LOGIN:
+            known = [at for at in blocking if at is not None]
+            recoveries.append(max(known) if known and len(known) == len(blocking) else None)
+    known = [at for at in recoveries if at is not None]
+    return GeminiLogins(count=count, exhausted=len(recoveries), resets_at=min(known, default=None))
+
+
+@dataclass(frozen=True)
 class GeminiView:
     state: str
     quota_source: str
@@ -72,6 +93,7 @@ class GeminiView:
     last_request_at: datetime | None = None
     last_quota_error_at: datetime | None = None
     login: str | None = None
+    weekly_resets_at: datetime | None = None
 
 
 def _counts(windows: Any, name: str) -> MeterCounts:
@@ -99,9 +121,25 @@ def _vendor_window(windows: list[Any], kinds: tuple[str, ...], now: datetime) ->
     return None
 
 
-def gemini_view(reading: dict[str, Any] | None, now: datetime) -> GeminiView:
+def _hold(
+    capped: bool, logins: GeminiLogins, last_request: datetime | None, last_error: datetime | None, now: datetime
+) -> str | None:
+    if capped:
+        return "vendor_cap"
+    if logins.all_out(now):
+        return "logins_exhausted"
+    served_since = last_request is not None and last_error is not None and last_request > last_error
+    reset_since = logins.resets_at is not None and last_error is not None and last_error < logins.resets_at <= now
+    if last_error is not None and last_error <= now and not served_since and not reset_since:
+        return "quota_error"
+    return None
+
+
+def gemini_view(reading: dict[str, Any] | None, now: datetime, logins: GeminiLogins | None = None) -> GeminiView:
+    logins = logins or GeminiLogins()
     if reading is None:
-        return GeminiView("unknown", "unknown", False, None, False, None, None)
+        hold = "logins_exhausted" if logins.all_out(now) else None
+        return GeminiView("unknown", "unknown", False, hold, False, None, None, weekly_resets_at=logins.resets_at)
     vendor = reading.get("vendor") if isinstance(reading.get("vendor"), dict) else {}
     meter = reading.get("meter") if isinstance(reading.get("meter"), dict) else {}
     windows = vendor.get("windows") if vendor.get("reported") and isinstance(vendor.get("windows"), list) else []
@@ -132,8 +170,7 @@ def gemini_view(reading: dict[str, Any] | None, now: datetime) -> GeminiView:
         w is not None and w.used_percent >= 100.0 and (w.resets_at is None or w.resets_at > now)
         for w in (short, weekly)
     )
-    erred = last_error is not None and last_error <= now and now - (last_error + METER_BUCKET) <= QUOTA_ERROR_HOLD
-    hold = "vendor_cap" if capped else "quota_error" if erred else None
+    hold = _hold(capped, logins, last_request, last_error, now)
     return GeminiView(
         state=state,
         quota_source=quota_source,
@@ -149,6 +186,7 @@ def gemini_view(reading: dict[str, Any] | None, now: datetime) -> GeminiView:
         last_request_at=last_request,
         last_quota_error_at=last_error,
         login=login if isinstance(login, str) else None,
+        weekly_resets_at=(weekly.resets_at if weekly is not None and weekly.resets_at else None) or logins.resets_at,
     )
 
 

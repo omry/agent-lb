@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any
 
 from app.core.providers import normalize_provider_name
 from app.db.models import AccountStatus
 from app.modules.accounts.schemas import AccountSummary
-from app.modules.pools.gemini_quota import QUOTA_ERROR_HOLD, gemini_view, load_reading
+from app.modules.pools.gemini_quota import GeminiLogins, gemini_logins, gemini_view, load_reading
 from app.modules.pools.service import is_pool_usable
 
 DEFAULT_SEED_CEILING: dict[str, Any] = {
@@ -85,6 +85,28 @@ def _codex_plans(summaries: list[AccountSummary]) -> list[dict[str, Any]]:
     return plans
 
 
+def _blocking_resets(summary: AccountSummary) -> list[datetime | None]:
+    blocking: list[datetime | None] = []
+    for window, reset in (("primary", summary.reset_at_primary), ("secondary", summary.reset_at_secondary)):
+        remaining = None if summary.usage is None else getattr(summary.usage, f"{window}_remaining_percent", None)
+        if remaining is not None and float(remaining) <= 0:
+            blocking.append(reset)
+    if summary.rate_limit_reset_at is not None:
+        blocking.append(summary.rate_limit_reset_at)
+    return [
+        (at.astimezone(timezone.utc) if at.tzinfo else at.replace(tzinfo=timezone.utc)) if at else None
+        for at in blocking
+    ]
+
+
+def neon_logins(summaries: list[AccountSummary]) -> GeminiLogins:
+    return gemini_logins(
+        (str(summary.status), _blocking_resets(summary))
+        for summary in summaries
+        if normalize_provider_name(summary.provider) == "gemini"
+    )
+
+
 def build_neon_pick(
     summaries: list[AccountSummary],
     *,
@@ -96,10 +118,11 @@ def build_neon_pick(
         at = at.replace(tzinfo=timezone.utc)
     raw = reading if reading is not None else load_reading()
     codex = _codex_plans(summaries)
+    logins = neon_logins(summaries)
     limit = dict(DEFAULT_SEED_CEILING)
     rows: list[dict[str, Any]] = []
-    if raw is not None:
-        view = gemini_view(raw, at)
+    if raw is not None or logins.count:
+        view = gemini_view(raw, at, logins)
         counts_5h = view.counts.get("5h")
         tokens_5h = counts_5h.tokens if counts_5h is not None else None
         requests_5h = counts_5h.requests if counts_5h is not None else None
@@ -112,19 +135,19 @@ def build_neon_pick(
         fresh = view.state == "fresh"
         vendor_exhausted = view.hold == "vendor_cap"
         signed_out = view.state == "signed_out"
-        recent_error = (
-            view.last_quota_error_at is not None
-            and timedelta(0) <= at - view.last_quota_error_at <= QUOTA_ERROR_HOLD
-        )
-        usable_now = fresh and view.usable_now and not vendor_exhausted and not signed_out
-        exhausted = (fresh and not usable_now) or vendor_exhausted or signed_out or (not view.usable_now and recent_error)
+        logins_exhausted = view.hold == "logins_exhausted"
+        recent_error = view.hold == "quota_error"
+        usable_now = view.usable_now
+        exhausted = (fresh and not usable_now) or view.hold is not None or signed_out
         rows.append(
             {
-                "account": raw.get("account") or "gemini",
+                "account": (raw or {}).get("account") or "gemini",
                 "fresh": fresh,
                 "usable_now": usable_now,
                 "exhausted": exhausted,
                 "vendor_exhausted": vendor_exhausted,
+                "logins_exhausted": logins_exhausted,
+                "hold": view.hold,
                 "signed_out": signed_out,
                 "recent_quota_error": recent_error,
                 "pace": pace,
@@ -132,6 +155,10 @@ def build_neon_pick(
                 "requests_5h": requests_5h,
                 "quota_errors_5h": quota_errors_5h,
                 "last_quota_error_at": _iso_z(view.last_quota_error_at),
+                "last_request_at": _iso_z(view.last_request_at),
+                "weekly_resets_at": _iso_z(view.weekly_resets_at),
+                "logins": logins.count,
+                "logins_exhausted_count": logins.exhausted,
             }
         )
 
@@ -146,18 +173,20 @@ def build_neon_pick(
     elif rows and (any(row["fresh"] for row in rows) or all(row["exhausted"] for row in rows)):
         if any(row["vendor_exhausted"] for row in rows):
             reason = "Neon vendor quota is exhausted"
+        elif any(row["logins_exhausted"] for row in rows):
+            reason = "every Neon login is quota_exceeded" + (
+                f" until {lead['weekly_resets_at']}" if lead.get("weekly_resets_at") else ""
+            )
         elif any(row["signed_out"] for row in rows):
             reason = "Neon login is signed out"
         elif any(row["recent_quota_error"] for row in rows):
-            reason = "Neon has a recent quota error"
+            reason = "Neon has had no request served since its last quota error"
         else:
             reason = "Neon is not usable now"
         chosen = FALLBACK_ORDER[1]
         count_label = "plan" if len(codex) == 1 else "plans"
         headroom = (
-            f"{len(codex)} Codex {count_label} below the limits"
-            if codex
-            else "no fresh Codex plan below the limits"
+            f"{len(codex)} Codex {count_label} below the limits" if codex else "no fresh Codex plan below the limits"
         )
         why = f"{reason}; using Codex Sol at high effort ({headroom})."
     else:
@@ -176,6 +205,11 @@ def build_neon_pick(
                 "requests_5h",
                 "quota_errors_5h",
                 "last_quota_error_at",
+                "last_request_at",
+                "hold",
+                "weekly_resets_at",
+                "logins",
+                "logins_exhausted_count",
             )
         }
         for row in rows
@@ -192,6 +226,9 @@ def build_neon_pick(
             "requests_5h": lead.get("requests_5h"),
             "quota_errors_5h": lead.get("quota_errors_5h"),
             "last_quota_error_at": lead.get("last_quota_error_at"),
+            "last_request_at": lead.get("last_request_at"),
+            "hold": lead.get("hold"),
+            "weekly_resets_at": lead.get("weekly_resets_at"),
             "ceiling": limit,
             "plans": public_rows,
         },
