@@ -6,6 +6,7 @@ from typing import Any
 from app.core.providers import normalize_provider_name
 from app.db.models import AccountStatus
 from app.modules.accounts.schemas import AccountSummary
+from app.modules.pools.account_rows import account_label, safe_id
 from app.modules.pools.gemini_quota import GeminiLogins, gemini_logins, gemini_view, load_reading
 from app.modules.pools.service import is_pool_usable
 
@@ -81,7 +82,7 @@ def _codex_plans(summaries: list[AccountSummary]) -> list[dict[str, Any]]:
             continue
         plans.append(
             {
-                "account": summary.email or summary.account_id,
+                "account": account_label(summary),
                 "plan": summary.plan_type,
                 "status": summary.status,
                 "state": "fresh",
@@ -118,7 +119,7 @@ def codex_exhausted(summaries: list[AccountSummary], at: datetime) -> dict[str, 
     rows = [summary for summary in summaries if normalize_provider_name(summary.provider) == "openai"]
     if not rows:
         return None
-    out = {summary.account_id[:8]: _codex_out(summary, at) for summary in rows}
+    out = {safe_id(summary.account_id, "acct")[:8]: _codex_out(summary, at) for summary in rows}
     return {name: state for name, state in out.items() if state} if all(out.values()) else None
 
 
@@ -134,6 +135,11 @@ def _blocking_resets(summary: AccountSummary) -> list[datetime | None]:
         (at.astimezone(timezone.utc) if at.tzinfo else at.replace(tzinfo=timezone.utc)) if at else None
         for at in blocking
     ]
+
+
+def _gemini_account(raw: dict[str, Any] | None) -> str:
+    account = (raw or {}).get("account")
+    return account if isinstance(account, str) and account and "@" not in account else "gemini"
 
 
 def neon_logins(summaries: list[AccountSummary]) -> GeminiLogins:
@@ -178,7 +184,7 @@ def build_neon_pick(
         exhausted = (fresh and not usable_now) or view.hold is not None or signed_out
         rows.append(
             {
-                "account": (raw or {}).get("account") or "gemini",
+                "account": _gemini_account(raw),
                 "fresh": fresh,
                 "usable_now": usable_now,
                 "exhausted": exhausted,
