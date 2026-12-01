@@ -6,6 +6,12 @@ from typing import Any
 
 from app.core.utils.client_session import get_thread_id
 
+_TITLE_PREFIX = "You are a conversation title generator."
+_RATER_PREFIX = "You are a safety and security rater overseeing Jetski, an AI agent."
+_TRAJECTORY_START = "<JETSKI_TRAJECTORY>"
+_TRAJECTORY_END = "</JETSKI_TRAJECTORY>"
+_RATER_ANCHOR_LIMIT = 2048
+
 
 def _digest(value: str) -> str:
     return sha256(value.encode("utf-8")).hexdigest()[:32]
@@ -21,6 +27,36 @@ def _text(content: object) -> str:
                 part["text"] for part in parts if isinstance(part, dict) and isinstance(part.get("text"), str)
             )
     return ""
+
+
+def _rater_anchor(text: str) -> str:
+    start = text.find(_TRAJECTORY_START)
+    if start == -1:
+        return text[:_RATER_ANCHOR_LIMIT]
+    rest = text[start + len(_TRAJECTORY_START) :]
+    end = rest.find(_TRAJECTORY_END)
+    if end != -1:
+        rest = rest[:end]
+    for marker in ("</JETSKI_USER>", "</INITIAL_USER_REQUEST>", "</STEP_"):
+        pos = rest.find(marker)
+        if pos != -1:
+            cutoff = pos + len(marker) if marker != "</STEP_" else pos
+            anchor = rest[:cutoff].strip()
+            if anchor:
+                return anchor[:_RATER_ANCHOR_LIMIT]
+    return rest.strip()[:_RATER_ANCHOR_LIMIT] or text[:_RATER_ANCHOR_LIMIT]
+
+
+def _auxiliary_key(model: str, body: dict[str, Any]) -> str | None:
+    system = _text(body.get("systemInstruction", body.get("system_instruction")))
+    if system.startswith(_TITLE_PREFIX):
+        return f"gemini:{model}:title:{_digest(system)}"
+    contents = body.get("contents")
+    if isinstance(contents, list) and len(contents) == 1:
+        text = _text(contents[0])
+        if text.startswith(_RATER_PREFIX):
+            return f"gemini:{model}:rater:{_digest(_rater_anchor(text))}"
+    return None
 
 
 def _first_turn(body: dict[str, Any]) -> str | None:
@@ -64,5 +100,8 @@ def gemini_sticky_key(model: str, body: dict[str, Any]) -> str | None:
     session = body.get("sessionId", body.get("session_id"))
     if isinstance(session, str) and session.strip():
         return f"gemini:{model}:session:{_digest(session.strip())}"
+    auxiliary = _auxiliary_key(model, body)
+    if auxiliary is not None:
+        return auxiliary
     material = _first_turn(body)
     return f"gemini:{model}:derived:{_digest(material)}" if material else None

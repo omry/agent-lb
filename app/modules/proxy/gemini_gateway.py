@@ -116,7 +116,7 @@ class GeminiGateway:
         raw_size: int,
         useragent: str | None,
     ) -> GeminiAttempt:
-        sticky_key = gemini_sticky_key(choice.canonical_model, body)
+        raw_body = body
         body = normalized_request(body)
         auxiliary = antigravity_auxiliary_model(body)
         access_model = choice.canonical_model
@@ -130,9 +130,8 @@ class GeminiGateway:
         validate_model_access(api_key, access_model)
         if auxiliary is not None and not choice.auxiliary:
             choice = auxiliary
-        if choice.auxiliary:
-            sticky_key = None
-        elif sticky_key is not None and "sessionId" not in body:
+        sticky_key = gemini_sticky_key(choice.canonical_model, raw_body)
+        if sticky_key is not None and "sessionId" not in body:
             body["sessionId"] = sticky_key[:128]
         effort = self._guard.prepare(body, choice)
         reservation = await enforce_request_limits(
@@ -177,7 +176,9 @@ class GeminiGateway:
             else:
                 selections += 1
                 if choice.auxiliary:
-                    account = await self._auxiliary.select(api_key, choice.canonical_model, excluded, last_error)
+                    account = await self._auxiliary.select(
+                        api_key, choice.canonical_model, excluded, last_error, sticky_key=sticky_key
+                    )
                 else:
                     account, account_lease = await self._select(
                         api_key, choice.canonical_model, excluded, last_error, sticky_key

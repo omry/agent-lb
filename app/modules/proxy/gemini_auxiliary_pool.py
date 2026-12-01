@@ -13,11 +13,24 @@ from app.modules.proxy.gemini_upstream import GeminiUpstreamError
 from app.modules.proxy.gemini_usage_log import gemini_repo_factory, scoped_account_ids
 from app.modules.proxy.load_balancer import selectable_accounts
 
+_STICKY_TTL_SECONDS = 3600.0
+_MAX_STICKY_ENTRIES = 4096
+
 
 class GeminiAuxiliaryPool:
     def __init__(self) -> None:
         self._holds: dict[tuple[str, str], tuple[float, GeminiUpstreamError]] = {}
         self._last_used: dict[tuple[str, str], float] = {}
+        self._sticky: dict[tuple[str, str], tuple[str, float]] = {}
+
+    def _prune_sticky(self, now: float) -> None:
+        if len(self._sticky) < _MAX_STICKY_ENTRIES:
+            return
+        cutoff = now - _STICKY_TTL_SECONDS
+        self._sticky = {key: val for key, val in self._sticky.items() if val[1] >= cutoff}
+        if len(self._sticky) >= _MAX_STICKY_ENTRIES:
+            ordered = sorted(self._sticky.items(), key=lambda item: item[1][1], reverse=True)
+            self._sticky = dict(ordered[: _MAX_STICKY_ENTRIES // 2])
 
     async def select(
         self,
@@ -25,6 +38,7 @@ class GeminiAuxiliaryPool:
         model: str,
         excluded: set[str],
         last_error: GeminiGatewayError | None,
+        sticky_key: str | None = None,
     ) -> Account:
         settings = get_settings()
         scoped = scoped_account_ids(api_key)
@@ -43,6 +57,20 @@ class GeminiAuxiliaryPool:
                 repos.accounts.session.expunge(account)
         now = time.time()
         self._holds = {key: hold for key, hold in self._holds.items() if hold[0] > now}
+        if sticky_key:
+            pinned = self._sticky.get((model, sticky_key))
+            if pinned is not None:
+                pinned_id, pinned_at = pinned
+                if (
+                    now - pinned_at < _STICKY_TTL_SECONDS
+                    and pinned_id not in excluded
+                    and (model, pinned_id) not in self._holds
+                ):
+                    for account in accounts:
+                        if account.id == pinned_id:
+                            self._sticky[(model, sticky_key)] = (account.id, now)
+                            self._last_used[(model, account.id)] = now
+                            return account
         soonest: tuple[float, GeminiUpstreamError] | None = None
         for account in sorted(accounts, key=lambda account: self._last_used.get((model, account.id), 0.0)):
             if account.id in excluded:
@@ -53,6 +81,9 @@ class GeminiAuxiliaryPool:
                     soonest = hold
                 continue
             self._last_used[key] = now
+            if sticky_key:
+                self._prune_sticky(now)
+                self._sticky[(model, sticky_key)] = (account.id, now)
             return account
         if last_error is not None:
             raise last_error
