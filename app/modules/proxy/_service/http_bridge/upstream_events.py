@@ -12,7 +12,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _log_http_bridge_event,
     _normalize_http_bridge_error_event,
 )
-from app.modules.proxy._service.http_bridge.lane_order import active_lane_request
+from app.modules.proxy._service.http_bridge.lane_order import lane_event_request
 from app.modules.proxy._service.http_bridge.retryable_overload import retryable_overload_event
 from app.modules.proxy._service.http_bridge.service_stubs import (
     _assign_websocket_response_id,
@@ -267,19 +267,18 @@ class _HTTPBridgeUpstreamEventsMixin:
                     response_id,
                 )
                 release_create_gate = False
-            elif response_id is None:
-                lane_request = active_lane_request(session.pending_requests, event_type)
+            else:
+                special = is_previous_response_not_found_event or is_missing_tool_output_event
+                lane_type = None if special else event_type
+                lane_request = lane_event_request(session.pending_requests, lane_type)
                 matched_request_state = lane_request or _match_websocket_request_state_for_anonymous_event(
                     session.pending_requests,
-                    prefer_previous_response_not_found=is_previous_response_not_found_event
-                    or is_missing_tool_output_event,
+                    prefer_previous_response_not_found=special,
                     previous_response_id_hint=previous_response_id_hint,
                     error_message=error_message,
                     allow_unanchored_previous_response_error=is_previous_response_not_found_event,
                     prefer_draining_requests=anonymous_event_prefers_draining,
                 )
-                release_create_gate = False
-            else:
                 release_create_gate = False
 
             if matched_request_state is not None:

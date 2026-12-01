@@ -14,7 +14,10 @@ class LaneRequest(Protocol):
 LaneRequestT = TypeVar("LaneRequestT", bound=LaneRequest)
 
 
-def active_lane_request(pending_requests: Sequence[LaneRequestT], event_type: str | None) -> LaneRequestT | None:
+def lane_event_request(pending_requests: Sequence[LaneRequestT], event_type: str | None) -> LaneRequestT | None:
+    if event_type == "error":
+        unacknowledged = [request_state for request_state in pending_requests if request_state.response_id is None]
+        return unacknowledged[0] if len(unacknowledged) == 1 else None
     if event_type is None or not event_type.startswith("response.") or event_type in _LANE_TERMINAL_EVENT_TYPES:
         return None
     return next((request_state for request_state in pending_requests if request_state.response_id), None)
