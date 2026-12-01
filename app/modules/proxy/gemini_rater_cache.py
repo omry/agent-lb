@@ -10,12 +10,28 @@ logger = logging.getLogger(__name__)
 
 _RATER_PREFIX = "You are a safety and security rater overseeing Jetski, an AI agent."
 _TRAJECTORY_END = "</JETSKI_TRAJECTORY>"
+_PENDING_TAG = "<PENDING_TOOL_CALL>"
+_STEP_CLOSE = "</STEP_"
 _ACK_TEXT = "Continue."
+_MIN_STABLE_CHARS = 1024
 _PROMOTE_DELTA_CHARS = 16384
 _MAX_CHUNKS = 24
 _TTL_SECONDS = 3600.0
 _MAX_SESSIONS = 2048
 _PROBE_OFFSETS = (128, 384, 768, 1536, 4096, 16384, 65536)
+
+
+def _stable_cut(text: str, traj_end: int) -> int:
+    pending = text.rfind(_PENDING_TAG, 0, traj_end)
+    limit = pending if pending > 0 else traj_end
+    close = text.rfind(_STEP_CLOSE, 0, limit)
+    if close > 0:
+        gt = text.find(">", close, limit)
+        if gt != -1 and gt + 1 >= _MIN_STABLE_CHARS:
+            return gt + 1
+    if limit >= _MIN_STABLE_CHARS:
+        return limit
+    return traj_end
 
 
 @dataclass(slots=True)
@@ -86,6 +102,7 @@ class GeminiRaterCache:
         if traj_end <= 0:
             logger.info("gemini_rater_cache_skipped key=%s reason=no_traj_end", session_key[-12:])
             return False
+        stable_end = _stable_cut(text, traj_end)
         now = time.time()
         chain = self._chains.get(session_key)
         kept: list[tuple[int, str]] = []
@@ -93,7 +110,7 @@ class GeminiRaterCache:
         if had_chain and chain is not None:
             prev = 0
             for end_offset, expected in chain.chunks:
-                if end_offset <= traj_end and _digest(text[prev:end_offset]) == expected:
+                if end_offset <= stable_end and _digest(text[prev:end_offset]) == expected:
                     kept.append((end_offset, expected))
                     prev = end_offset
                 else:
@@ -102,19 +119,20 @@ class GeminiRaterCache:
         covered = kept[-1][0] if kept else 0
         if covered == 0:
             if had_chain and chain is not None:
-                mismatch = _first_mismatch(text, traj_end, chain.probes)
+                mismatch = _first_mismatch(text, stable_end, chain.probes)
                 logger.info(
-                    "gemini_rater_cache_reset key=%s mismatch_le=%s prev_end=%s traj_end=%s",
+                    "gemini_rater_cache_reset key=%s mismatch_le=%s prev_end=%s stable_end=%s traj_end=%s",
                     session_key[-12:],
                     mismatch,
                     chain.chunks[0][0] if chain.chunks else 0,
+                    stable_end,
                     traj_end,
                 )
-            kept = [(traj_end, _digest(text[:traj_end]))]
-        elif traj_end - covered >= _PROMOTE_DELTA_CHARS and len(kept) < _MAX_CHUNKS:
-            kept.append((traj_end, _digest(text[covered:traj_end])))
+            kept = [(stable_end, _digest(text[:stable_end]))]
+        elif stable_end - covered >= _PROMOTE_DELTA_CHARS and len(kept) < _MAX_CHUNKS:
+            kept.append((stable_end, _digest(text[covered:stable_end])))
         self._prune(now)
-        self._chains[session_key] = _RaterChain(chunks=kept, probes=_probes(text, traj_end), last_used=now)
+        self._chains[session_key] = _RaterChain(chunks=kept, probes=_probes(text, stable_end), last_used=now)
         turns: list[dict[str, Any]] = []
         prev = 0
         for end_offset, _ in kept:

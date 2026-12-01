@@ -37,13 +37,22 @@ def _rater_anchor(text: str) -> str:
     end = rest.find(_TRAJECTORY_END)
     if end != -1:
         rest = rest[:end]
-    for marker in ("</JETSKI_USER>", "</INITIAL_USER_REQUEST>", "</STEP_"):
-        pos = rest.find(marker)
-        if pos != -1:
-            cutoff = pos + len(marker) if marker != "</STEP_" else pos
-            anchor = rest[:cutoff].strip()
+    for open_tag, close_tag in (
+        ("<JETSKI_USER>", "</JETSKI_USER>"),
+        ("<INITIAL_USER_REQUEST>", "</INITIAL_USER_REQUEST>"),
+    ):
+        begin = rest.find(open_tag)
+        if begin != -1:
+            tail = rest[begin:]
+            finish = tail.find(close_tag)
+            anchor = (tail[: finish + len(close_tag)] if finish != -1 else tail).strip()
             if anchor:
                 return anchor[:_RATER_ANCHOR_LIMIT]
+    pos = rest.find("</STEP_")
+    if pos != -1:
+        anchor = rest[:pos].strip()
+        if anchor:
+            return anchor[:_RATER_ANCHOR_LIMIT]
     return rest.strip()[:_RATER_ANCHOR_LIMIT] or text[:_RATER_ANCHOR_LIMIT]
 
 
