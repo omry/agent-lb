@@ -9,6 +9,7 @@ from app.core.auth.dependencies import select_proxy_authorization, validate_prox
 from app.core.exceptions import AppError
 from app.core.providers.gemini_models import GEMINI_MODEL_REGISTRY, GeminiModel
 from app.modules.api_keys.service_data import ApiKeyData
+from app.modules.proxy.gemini_checkpoint import CheckpointPrefix
 from app.modules.proxy.gemini_errors import GeminiGatewayError, from_app_error, gemini_error_response
 from app.modules.proxy.gemini_exchange import GeminiStreamResponse, collect_response
 from app.modules.proxy.gemini_gateway import GeminiGateway
@@ -26,6 +27,14 @@ def _gateway(request: Request) -> GeminiGateway:
         gateway = GeminiGateway()
         request.app.state.gemini_gateway = gateway
     return gateway
+
+
+def _checkpoints(request: Request) -> CheckpointPrefix:
+    checkpoints = getattr(request.app.state, "gemini_checkpoints", None)
+    if not isinstance(checkpoints, CheckpointPrefix):
+        checkpoints = CheckpointPrefix()
+        request.app.state.gemini_checkpoints = checkpoints
+    return checkpoints
 
 
 async def _authenticate(request: Request) -> ApiKeyData | None:
@@ -118,11 +127,13 @@ async def generate(request: Request, target: str) -> Response:
         if not isinstance(body, dict):
             raise GeminiGatewayError(400, "Request body must be a JSON object.", code="invalid_body")
         api_key = await _authenticate(request)
+        scope = f"{api_key.id if api_key else '-'}:{model.model_id}"
+        restored = _checkpoints(request).apply(scope, body)
         attempt = await gateway.open(
             api_key=api_key,
             choice=model,
             body=body,
-            raw_size=len(raw),
+            raw_size=len(raw) + restored,
             useragent=request.headers.get("user-agent"),
         )
         if method == "streamGenerateContent":
