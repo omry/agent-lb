@@ -11,6 +11,7 @@ _RATER_PREFIX = "You are a safety and security rater overseeing Jetski, an AI ag
 _TRAJECTORY_START = "<JETSKI_TRAJECTORY>"
 _TRAJECTORY_END = "</JETSKI_TRAJECTORY>"
 _RATER_ANCHOR_LIMIT = 2048
+_RATER_UNCLOSED_ANCHOR_LIMIT = 16384
 
 
 def _digest(value: str) -> str:
@@ -45,9 +46,13 @@ def _rater_anchor(text: str) -> str:
         if begin != -1:
             tail = rest[begin:]
             finish = tail.find(close_tag)
-            anchor = (tail[: finish + len(close_tag)] if finish != -1 else tail).strip()
+            if finish != -1:
+                anchor = tail[: finish + len(close_tag)].strip()
+                if anchor:
+                    return anchor
+            anchor = tail.strip()
             if anchor:
-                return anchor[:_RATER_ANCHOR_LIMIT]
+                return anchor[:_RATER_UNCLOSED_ANCHOR_LIMIT]
     pos = rest.find("</STEP_")
     if pos != -1:
         anchor = rest[:pos].strip()
