@@ -7,11 +7,10 @@
   "max_candidates": 16,
   "default_min_fit": 0.8,
   "capability": {
-    "opus-latest": "Claude Opus, newest. Strongest reasoning and judgment; for ambiguous, correctness-critical or multi-file work.",
-    "sonnet-latest": "Claude Sonnet, newest. Strong coding and codebase research; the Claude fallback implementer when Codex is tight.",
-    "sol-latest": "OpenAI GPT Sol via Codex. The house implementer: feature code, bug fixes and their tests written to a spec, multi-file edits, long agentic runs, mechanical edits, boilerplate and renames.",
-    "grok-latest": "xAI Grok medium-fast via Cursor. Fast mechanical edits against a tight spec.",
-    "grok-latest-low": "xAI Grok low-fast via Cursor. Quick scouting and lookups.",
-    "swe-latest": "Cognition SWE via Devin. Free on the Devin subscription; mechanical and volume work as the fallback behind Cursor."
+    "neon-latest": "Google Gemini 4 Neon via Antigravity. Default workhorse at medium for daily coordination, research, and execution; high for architecture, hard code, and reviews.",
+    "fable-latest": "Claude Fable 5.2 (fastMode off). Primary for visual, UI craft, and share-page docs; first-class across roles alongside Opus 5.5.",
+    "opus-latest": "Claude Opus 5.5. First-class alternate for security, auth, money, tenant-isolation seams, and Claude fallback.",
+    "sol-latest": "OpenAI GPT Sol via Codex. Health-gated quota fallback only when Neon is exhausted and Codex pool health passes (>=2 usable seats, <85% 5h, <5% 24h fail rate).",
+    "haiku-latest": "Claude Haiku 5.5 medium. Lightweight read-only titles, summaries, and classification."
   }
 }

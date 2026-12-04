@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "policy_rev": "2026-10-26.q0",
+  "policy_rev": "2026-12-04.ssot",
   "precedence": [
     "explicit",
     "constraints",
@@ -88,10 +88,12 @@
     ],
     "lineup": {
       "drivers": [
+        "neon-latest",
+        "fable-latest",
         "opus-latest"
       ],
-      "retired": "see top-level `retired`: Fable before 5.2, Opus and Sonnet 5 and the 4 generation, Haiku 4, the whole Astra family, the gpt-5.6 generation and older",
-      "implementation": "Opus writes everything (workflow.md, 2026-11-06)."
+      "retired": "see top-level `retired`: Fable before 5.2, Opus and Sonnet 5 and the 4 generation, Haiku 4, gpt-6.1-sol, the gpt-5.6 generation and older",
+      "implementation": "Gemini 4 Neon medium default; Neon high for architecture/hard-code/review; Claude Fable 5.2 for visual/UI/share-page; Hydrogen strictly opt-in; health-gated Sol high -> Claude Fable/Opus fallback (routing-registry.json v1, 2026-12-04)."
     },
     "review": {
       "timing": "on_request",
@@ -149,13 +151,21 @@
         "computer": [
           "medium"
         ],
+        "design": [
+          "low",
+          "medium",
+          "high"
+        ],
         "lane": [
+          "medium",
           "high"
         ],
         "decide": [
+          "medium",
           "high"
         ],
         "digest": [
+          "medium",
           "high"
         ],
         "sol-review": [

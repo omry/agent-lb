@@ -58,9 +58,9 @@ def frontmatter_model(text: str) -> str | None:
 
 
 settings = verify_installation(SOURCE_ONLY, HOME, SOURCE, CANONICAL, check, read, unpinned, MARKER_START, MARKER_END, MANAGED)
-for name, family in (("plan-reviewer", "opus"), ("frontend-designer", "opus")):
+for name, expected in (("plan-reviewer", "gemini-4-neon"), ("frontend-designer", "claude-fable-5-2")):
     model = frontmatter_model(read(SOURCE / "agents" / f"{name}.md"))
-    check(model == family, f"{name} runs on the newest {family.title()} via `model: {family}` (got {model})")
+    check(model == expected, f"{name} runs on {expected} via `model: {expected}` (got {model})")
 
 
 try:
@@ -92,7 +92,7 @@ if not SOURCE_ONLY:
     )
 plan_chain = [entry.get("model") for entry in classes.get("plan", {}).get("chain", [])]
 check(
-    plan_chain == ["sol-latest"], f"plan uses sol-latest ({plan_chain})"
+    plan_chain[:1] == ["neon-latest"], f"plan starts on neon-latest ({plan_chain})"
 )
 research_chain = [entry.get("model") for entry in classes.get("research", {}).get("chain", [])]
 check(
@@ -306,7 +306,7 @@ if not SOURCE_ONLY:
             model = picked.get("model") or ""
             ok = bool(model) and stale_reason(model) is None
             if task_class == "plan":
-                ok = ok and picked.get("alias") == "sol-latest"
+                ok = ok and picked.get("alias") == "neon-latest"
             if task_class == "research":
                 ok = ok and picked.get("alias") == "neon-latest"
             check(ok, f"route pick {task_class} -> {picked.get('seat')}/{model or result.stderr.strip()}")

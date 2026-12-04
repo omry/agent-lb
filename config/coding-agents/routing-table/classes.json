@@ -34,10 +34,16 @@
     "trust-boundary",
     "money-path"
   ],
-  "implement_default": "sol-work",
+  "implement_default": "neon-work",
   "classes": {
     "plan": {
       "chain": [
+        {
+          "seat": "planner",
+          "model": "neon-latest",
+          "vendor": "google",
+          "effort": "high"
+        },
         {
           "seat": "sol-work",
           "model": "sol-latest",
@@ -50,7 +56,17 @@
       "chain": [
         {
           "seat": "plan-reviewer",
-          "model": "opus-latest",
+          "model": "neon-latest",
+          "vendor": "google",
+          "effort": "high"
+        }
+      ]
+    },
+    "design": {
+      "chain": [
+        {
+          "seat": "frontend-designer",
+          "model": "fable-latest",
           "vendor": "anthropic",
           "effort": "high"
         }
@@ -95,6 +111,12 @@
     "implement": {
       "chain": [
         {
+          "seat": "neon-work",
+          "model": "neon-latest",
+          "vendor": "google",
+          "effort": "medium"
+        },
+        {
           "seat": "sol-work",
           "model": "sol-latest",
           "vendor": "openai",
@@ -104,6 +126,12 @@
     },
     "mechanical": {
       "chain": [
+        {
+          "seat": "neon-work",
+          "model": "neon-latest",
+          "vendor": "google",
+          "effort": "medium"
+        },
         {
           "seat": "sol-work",
           "model": "sol-latest",
@@ -165,6 +193,12 @@
     "lane": {
       "chain": [
         {
+          "seat": "neon-work",
+          "model": "neon-latest",
+          "vendor": "google",
+          "effort": "medium"
+        },
+        {
           "seat": "sol-work",
           "model": "sol-latest",
           "vendor": "openai",
@@ -175,6 +209,12 @@
     "decide": {
       "chain": [
         {
+          "seat": "neon-work",
+          "model": "neon-latest",
+          "vendor": "google",
+          "effort": "medium"
+        },
+        {
           "seat": "sol-work",
           "model": "sol-latest",
           "vendor": "openai",
@@ -184,6 +224,12 @@
     },
     "digest": {
       "chain": [
+        {
+          "seat": "neon-work",
+          "model": "neon-latest",
+          "vendor": "google",
+          "effort": "medium"
+        },
         {
           "seat": "sol-work",
           "model": "sol-latest",

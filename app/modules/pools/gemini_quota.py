@@ -22,6 +22,7 @@ POOL_SOURCE_VENDOR = "gemini_vendor"
 POOL_SOURCE_OBSERVED = "gemini_observed"
 STALE_AFTER = timedelta(minutes=15)
 VENDOR_CURRENT = timedelta(minutes=45)
+QUOTA_ERROR_HOLD_TTL = timedelta(minutes=15)
 LOW_HEADROOM = 25.0
 MODEL_NAME = "Gemini 4 Neon"
 SIGNED_OUT_LOGINS = frozenset({"signed_out", "refused"})
@@ -132,7 +133,8 @@ def _hold(
         return "logins_exhausted"
     served_since = last_request is not None and last_error is not None and last_request > last_error
     reset_since = logins.resets_at is not None and last_error is not None and last_error < logins.resets_at <= now
-    if last_error is not None and last_error <= now and not served_since and not reset_since:
+    recent_error = last_error is not None and last_error <= now and (now - last_error) <= QUOTA_ERROR_HOLD_TTL
+    if recent_error and not served_since and not reset_since:
         return "quota_error"
     return None
 
