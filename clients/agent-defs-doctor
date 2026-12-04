@@ -20,7 +20,7 @@ from agent_defs_models import DEFAULT_MODELS, load_models
 
 VERSION = "1"
 STATE_ENV = "CLAUDE_LB_DOCTOR_STATE_DIR"
-_FAMILY_ALIAS = re.compile(r"(?:opus|sonnet|haiku|sol|luna|terra|astra|grok|swe)-latest(?:-(?:low|medium|high|xhigh|max))?")
+_FAMILY_ALIAS = re.compile(r"(?:opus|sonnet|haiku|fable|sol|luna|terra|astra|neon|hydrogen|grok|swe)-latest(?:-(?:low|medium|high|xhigh|max))?")
 _KEY = re.compile(r"^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]*(.*))?$")
 _BLOCK = re.compile(r"^[>|][+-]?(?:[1-9])?(?:[ \t]+#.*)?$")
 
