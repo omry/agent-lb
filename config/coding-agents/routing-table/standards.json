@@ -12,60 +12,60 @@
       ]
     },
     "plan": {
-      "seat": "sol-work",
-      "model": "sol-latest",
+      "seat": "planner",
+      "model": "neon-latest",
       "effort": "high",
       "explore": false,
       "authority": "architecture",
-      "evidence": "Non-visual work starts on Codex Sol high (2026-11-25, rules/workflow.md)."
+      "evidence": "Gemini 4 Neon high, or a fresh-child Neon xhigh for architecture sparring and council (never mid-thread). Claude Fable 5.2 high or Opus 5.5 high for visual and security architecture. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "lane": {
-      "seat": "sol-work",
-      "model": "sol-latest",
-      "effort": "high",
+      "seat": "neon-work",
+      "model": "neon-latest",
+      "effort": "medium",
       "explore": false,
       "authority": "architecture",
-      "evidence": "Non-visual work starts on Codex Sol high (2026-11-25, rules/workflow.md)."
+      "evidence": "Gemini 4 Neon medium, always with explicit thought_level: 'medium'. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "review": {
       "seat": "plan-reviewer",
-      "model": "opus-latest",
+      "model": "neon-latest",
       "effort": "high",
       "explore": false,
       "authority": "verdict",
-      "evidence": "Opus 5.5 high reviews architecture and scoping docs before Alex sees them. This is not a merge or deploy gate (Alex, 2026-11-25 19:07 ET, Factory main)."
+      "evidence": "Gemini 4 Neon high as default reviewer, or fresh-child Neon xhigh as blinded hillclimb and routing judge. Claude Fable 5.2 high for visual judging. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "design": {
       "seat": "frontend-designer",
-      "model": "opus-latest",
-      "effort": "high",
+      "model": "fable-latest",
+      "effort": "medium",
       "explore": false,
       "authority": "architecture",
-      "evidence": "Opus 5.5 high handles design planning. Fable is available only when Alex names it for a task (Factory main, 2026-11-25 19:07 ET; alex-fable-on-request-2026-11-11.md)."
+      "evidence": "Claude Fable 5.2 with fastMode off. Effort low for routine briefs, medium for bespoke UI and share-page docs, high for visual leads. Fallback is Opus 5.5 at the same effort. Never Neon, Hydrogen, or Sol. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "audit": {
       "seat": "plan-reviewer",
-      "model": "opus-latest",
-      "effort": "medium",
+      "model": "neon-latest",
+      "effort": "high",
       "explore": false,
       "authority": "verdict",
-      "evidence": "verdict authority stays on Opus (Astra review 2026-10-16)"
+      "evidence": "Gemini 4 Neon high as default reviewer, or fresh-child Neon xhigh as blinded hillclimb and routing judge. Claude Fable 5.2 high for visual judging. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "implement": {
-      "seat": "sol-work",
-      "model": "sol-latest",
-      "effort": "high",
+      "seat": "neon-work",
+      "model": "neon-latest",
+      "effort": "medium",
       "explore": false,
       "authority": "bounded",
-      "evidence": "Non-visual work starts on Codex Sol high (2026-11-25, rules/workflow.md)."
+      "evidence": "Gemini 4 Neon medium, always with explicit thought_level: 'medium'. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "mechanical": {
-      "seat": "sol-work",
-      "model": "sol-latest",
-      "effort": "high",
+      "seat": "neon-work",
+      "model": "neon-latest",
+      "effort": "medium",
       "explore": false,
       "authority": "bounded",
-      "evidence": "Non-visual work starts on Codex Sol high (2026-11-25, rules/workflow.md)."
+      "evidence": "Gemini 4 Neon medium is the default workhorse. Gemini 4 Hydrogen medium is strictly opt-in when high-confidence on a bounded tight-spec non-visual slice paired with a warm Neon invariant brief and direct diff check — never a default. One-shot escalation to Neon medium on failure or 429. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "explore": {
       "seat": "Explore",
@@ -81,15 +81,15 @@
       "effort": "medium",
       "explore": false,
       "authority": "bounded",
-      "evidence": "Default research runs on Gemini 4 Neon medium with Codex Sol high fallback when Neon quota is exhausted or unavailable (2026-11-27, routing/core.md)."
+      "evidence": "Gemini 4 Neon medium, always with explicit thought_level: 'medium'. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "verify": {
-      "seat": "opus-seat",
-      "model": "opus-latest",
+      "seat": "neon-work",
+      "model": "neon-latest",
       "effort": "high",
       "explore": false,
       "authority": "bounded",
-      "evidence": "Opus writes everything until launch (Alex, 2026-11-06; rules/workflow.md)"
+      "evidence": "Gemini 4 Neon high for complex non-visual code. Claude Fable 5.2 high or Opus 5.5 high for security, auth, money, and tenant-isolation seams. Escalate from Neon medium after 1 failed check. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "computer": {
       "seat": "computer-use-terra-local",
@@ -100,12 +100,12 @@
       "evidence": "Terra for Mac computer use only (rules/workflow.md)"
     },
     "council": {
-      "seat": "opus-seat",
-      "model": "opus-latest",
-      "effort": "high",
+      "seat": "planner",
+      "model": "neon-latest",
+      "effort": "xhigh",
       "explore": false,
       "authority": "bounded",
-      "evidence": "Opus writes everything until launch (Alex, 2026-11-06; rules/workflow.md)"
+      "evidence": "Fresh-child only. Gemini 4 Neon high, or a fresh-child Neon xhigh for architecture sparring and council (never mid-thread). Claude Fable 5.2 high or Opus 5.5 high for visual and security architecture. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "relay": {
       "seat": "host-relay",
@@ -116,20 +116,20 @@
       "evidence": "wrappers carry no decision; Opus serves everything (workflow.md, 2026-11-06)"
     },
     "decide": {
-      "seat": "sol-work",
-      "model": "sol-latest",
-      "effort": "high",
+      "seat": "neon-work",
+      "model": "neon-latest",
+      "effort": "medium",
       "explore": false,
       "authority": "bounded",
-      "evidence": "Non-visual work starts on Codex Sol high (2026-11-25, rules/workflow.md)."
+      "evidence": "Gemini 4 Neon medium, always with explicit thought_level: 'medium'. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "digest": {
-      "seat": "sol-work",
-      "model": "sol-latest",
-      "effort": "high",
+      "seat": "jev",
+      "model": "haiku-latest",
+      "effort": "medium",
       "explore": false,
       "authority": "none",
-      "evidence": "Non-visual work starts on Codex Sol high (2026-11-25, rules/workflow.md)."
+      "evidence": "Claude Haiku 5.5 medium plus Antigravity auxiliary Gemini 3.5 Flash Lite. Read-only work only. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "count": {
       "seat": "Explore",
@@ -140,20 +140,20 @@
       "evidence": "Back on its Claude seat after the 2026-11-12 helper sample found a Sol count wrong (~/.agent-rails/factory/receipts/sol-count-loss-2026-11-12.md); that seat moved from Sonnet 5.5 to Opus 5.5 after the 2026-11-17 sample found Sonnet Explore thin and wrong (~/.agent-rails/factory/receipts/explore-sonnet-loss-2026-11-17.md), and to high effort after the 2026-11-18 sample found Opus medium Explore thin (~/.agent-rails/factory/receipts/explore-opus-high-2026-11-18.md)"
     },
     "judge": {
-      "seat": "general-purpose",
-      "model": "opus-latest",
-      "effort": "medium",
+      "seat": "plan-reviewer",
+      "model": "neon-latest",
+      "effort": "xhigh",
       "explore": false,
       "authority": "verdict",
-      "evidence": "Astra review 2026-10-16: verdict authority stays Opus; E19 4/6 too small for an arm"
+      "evidence": "Fresh-child only. Gemini 4 Neon high as default reviewer, or fresh-child Neon xhigh as blinded hillclimb and routing judge. Claude Fable 5.2 high for visual judging. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "classify": {
       "seat": "jev",
       "model": "haiku-latest",
-      "effort": "low",
+      "effort": "medium",
       "explore": false,
       "authority": "bounded",
-      "evidence": "Jev first; haiku-latest low when a model is needed"
+      "evidence": "Claude Haiku 5.5 medium plus Antigravity auxiliary Gemini 3.5 Flash Lite. Read-only work only. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
     },
     "sol-review": {
       "seat": "opus-seat-full",
@@ -164,12 +164,25 @@
       "evidence": "Opus 5.5 at medium for eligible independent review of risky Sol changes (2026-11-25, rules/workflow.md)."
     },
     "e2e": {
-      "seat": "astra-e2e",
-      "model": "astra-latest",
-      "effort": "high",
+      "seat": "neon-work",
+      "model": "neon-latest",
+      "effort": "medium",
       "explore": false,
       "authority": "none",
-      "evidence": "GPT-6.2 Astra high drives E2E flows (2026-11-25, build-loop skill)."
+      "evidence": "Isolated cua-driver or omarchy-browser driven by Gemini 4 Neon medium. Codex GPT-6.2 Astra high is strictly opt-in when explicitly requested. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04)."
+    },
+    "fallback": {
+      "seat": "sol-work",
+      "model": "sol-latest",
+      "effort": "high",
+      "explore": false,
+      "authority": "bounded",
+      "evidence": "Never a blind static swap. Codex Sol high runs only when Codex has >= 2 usable seats, < 85% 5h utilization, and < 5% 24h fail rate. Otherwise Claude Fable 5.2 or Opus 5.5 (medium for lanes, high for person chats). Never mutate a stored chat or lane model. Compiled from rails-one/shared/routing-registry.json v1 (2026-12-04).",
+      "chain": [
+        "sol-latest",
+        "fable-latest",
+        "opus-latest"
+      ]
     }
   }
 }

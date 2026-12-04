@@ -7,21 +7,21 @@
   },
   "seats": {
     "planner": {
-      "vendor": "anthropic",
+      "vendor": "google",
       "box": null,
-      "model": "opus-latest",
+      "model": "neon-latest",
       "effort": "high"
     },
     "plan-reviewer": {
-      "vendor": "anthropic",
+      "vendor": "google",
       "box": null,
-      "model": "opus-latest",
+      "model": "neon-latest",
       "effort": "high"
     },
     "fable-orchestrator": {
       "vendor": "anthropic",
       "box": null,
-      "model": "opus-latest",
+      "model": "fable-latest",
       "effort": "high"
     },
     "Explore": {
@@ -49,7 +49,7 @@
     "frontend-designer": {
       "vendor": "anthropic",
       "box": null,
-      "model": "opus-latest",
+      "model": "fable-latest",
       "effort": "high"
     },
     "effort-xhigh": {

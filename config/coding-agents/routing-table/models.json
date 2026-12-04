@@ -148,6 +148,11 @@
       "vendor": "google",
       "family": "hydrogen",
       "pinned": "gemini-4-hydrogen-medium"
+    },
+    "flash-lite-latest": {
+      "vendor": "google",
+      "family": "flash-lite",
+      "pinned": "gemini-3.5-flash-lite"
     }
   },
   "retired": [
@@ -168,7 +173,10 @@
     "gpt-5.5*",
     "gpt-5.4*",
     "gpt-5-*",
-    "gpt-5"
+    "gpt-5",
+    "claude-fable-5-1",
+    "claude-sonnet-4-6",
+    "gpt-6.1-sol"
   ],
   "blocked": [
     "claude-planner",
