@@ -235,6 +235,56 @@ def compile_fallback_chain(registry: dict[str, Any]) -> str:
     return json.dumps(document, indent=2, ensure_ascii=False) + "\n"
 
 
+def _is_hydrogen(value: object) -> bool:
+    return isinstance(value, str) and "hydrogen" in value.lower()
+
+
+def _assert_hydrogen_opt_in(
+    registry: dict[str, Any],
+    outputs: dict[Path, str],
+    target_dir: Path,
+) -> None:
+    violations: list[str] = []
+    lp = registry.get("lane_policy") or {}
+    for field in ("default_lane_model", "default_chat_model"):
+        if _is_hydrogen(lp.get(field)):
+            violations.append(f"lane_policy.{field}={lp.get(field)}")
+    for cls_name, spec in (registry.get("task_classes") or {}).items():
+        primary = (spec or {}).get("primary") or {}
+        if _is_hydrogen(primary.get("model")):
+            violations.append(f"task_classes.{cls_name}.primary.model={primary.get('model')}")
+    seats_doc = json.loads(outputs[target_dir / "routing-table/seats.json"])
+    if _is_hydrogen(seats_doc.get("background_model")):
+        violations.append(f"seats.background_model={seats_doc.get('background_model')}")
+    for seat_name, seat in (seats_doc.get("seats") or {}).items():
+        if _is_hydrogen((seat or {}).get("model")):
+            violations.append(f"seats.{seat_name}.model={seat.get('model')}")
+    standards_doc = json.loads(outputs[target_dir / "routing-table/standards.json"])
+    for std_name, std in (standards_doc.get("standards") or {}).items():
+        if _is_hydrogen((std or {}).get("model")):
+            violations.append(f"standards.{std_name}.model={std.get('model')}")
+    classes_path = target_dir / "routing-table/classes.json"
+    if classes_path.is_file():
+        classes_doc = json.loads(classes_path.read_text(encoding="utf-8"))
+        if _is_hydrogen(classes_doc.get("implement_default")):
+            violations.append(f"classes.implement_default={classes_doc.get('implement_default')}")
+        for cls_name, spec in (classes_doc.get("classes") or {}).items():
+            for idx, entry in enumerate((spec or {}).get("chain") or []):
+                if _is_hydrogen((entry or {}).get("model")) or _is_hydrogen((entry or {}).get("seat")):
+                    violations.append(f"classes.{cls_name}.chain[{idx}]={entry}")
+    for agent_path in sorted((target_dir / "agents").glob("*.md")):
+        content = outputs.get(agent_path)
+        if content is None:
+            content = agent_path.read_text(encoding="utf-8")
+        if content.startswith("---\n"):
+            frontmatter = content.split("\n---\n", 1)[0]
+            for line in frontmatter.splitlines():
+                if line.startswith("model:") and _is_hydrogen(line.split(":", 1)[1]):
+                    violations.append(f"agents/{agent_path.name}:{line.strip()}")
+    if violations:
+        raise ValueError("Gemini 4 Hydrogen must stay strictly opt-in, never a default: " + ", ".join(violations))
+
+
 def compile_all(registry_path: Path, target_dir: Path, check_only: bool) -> int:
     registry = _load_registry(registry_path)
     outputs = {
@@ -256,6 +306,7 @@ def compile_all(registry_path: Path, target_dir: Path, check_only: bool) -> int:
         target_dir / "agents/sol-work.md": compile_sol_work(registry),
         target_dir / "agents/neon-work.md": compile_neon_work(registry),
     }
+    _assert_hydrogen_opt_in(registry, outputs, target_dir)
     drifted: list[Path] = []
     for path, content in outputs.items():
         current = path.read_text(encoding="utf-8") if path.is_file() else None

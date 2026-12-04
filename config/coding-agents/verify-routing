@@ -98,6 +98,29 @@ research_chain = [entry.get("model") for entry in classes.get("research", {}).ge
 check(
     research_chain[:1] == ["neon-latest"], f"research starts on neon-latest ({research_chain})"
 )
+hydrogen_defaults = [
+    f"seat:{name}"
+    for name, spec in (source_table.get("seats") or {}).items()
+    if "hydrogen" in str((spec or {}).get("model") or "").lower()
+] + [
+    f"standard:{name}"
+    for name, spec in (source_table.get("standards") or {}).items()
+    if "hydrogen" in str((spec or {}).get("model") or "").lower()
+] + [
+    f"class:{name}"
+    for name, spec in classes.items()
+    for entry in (spec or {}).get("chain") or []
+    if "hydrogen" in str((entry or {}).get("model") or "").lower()
+] + [
+    f"agent:{path.name}"
+    for path in sorted((SOURCE / "agents").glob("*.md"))
+    if "hydrogen" in (frontmatter_model(read(path)) or "").lower()
+]
+check(
+    not hydrogen_defaults,
+    "gemini-4-hydrogen stays strictly opt-in and never a default"
+    + (f": {hydrogen_defaults}" if hydrogen_defaults else ""),
+)
 
 
 
