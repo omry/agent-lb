@@ -19,13 +19,40 @@ def _is_antigravity(body: dict[str, Any]) -> bool:
     return isinstance(labels, dict) and labels.get("client") == "antigravity-cli"
 
 
+_SYS_OPEN = "<SYSTEM_MESSAGE>"
+_SYS_CLOSE = "</SYSTEM_MESSAGE>"
+
+
+def _split_trailing_system_messages(text: str) -> tuple[str, str]:
+    end = len(text)
+    cut = end
+    while True:
+        trimmed = text[:cut].rstrip()
+        if not trimmed.endswith(_SYS_CLOSE):
+            break
+        open_idx = trimmed.rfind(_SYS_OPEN)
+        if open_idx == -1:
+            break
+        inner = trimmed[open_idx + len(_SYS_OPEN) : len(trimmed) - len(_SYS_CLOSE)]
+        if _SYS_CLOSE in inner:
+            break
+        cut = open_idx
+    if cut == end:
+        return text, ""
+    body_end = cut
+    while body_end > 0 and text[body_end - 1] in " \t\r\n":
+        body_end -= 1
+    return text[:body_end], text[body_end:]
+
+
 def _cap(text: str, max_bytes: int, keep_bytes: int, notice: str) -> str | None:
-    raw = text.encode()
+    body, suffix = _split_trailing_system_messages(text)
+    raw = body.encode()
     if len(raw) <= max_bytes:
         return None
     head = raw[:keep_bytes].decode(errors="ignore")
     tail = raw[-keep_bytes:].decode(errors="ignore")
-    return f"{head}\n[agent-lb kept the first and last {keep_bytes} bytes of {len(raw)} bytes {notice}]\n{tail}"
+    return f"{head}\n[agent-lb kept the first and last {keep_bytes} bytes of {len(raw)} bytes {notice}]\n{tail}{suffix}"
 
 
 def _cap_leaves(value: Any, max_bytes: int, keep_bytes: int, notice: str) -> tuple[Any, int]:
