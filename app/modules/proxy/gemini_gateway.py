@@ -221,9 +221,12 @@ class GeminiGateway:
                 )
                 stream = upstream.stream(call)
                 try:
-                    first: dict[str, Any] | None = await anext(stream)
-                except StopAsyncIteration:
-                    first = None
+                    try:
+                        first: dict[str, Any] = await anext(stream)
+                    except StopAsyncIteration as exc:
+                        raise GeminiUpstreamError(
+                            502, "Gemini upstream stream ended without any chunks.", kind="transient"
+                        ) from exc
                 except asyncio.CancelledError:
                     self._guard.record(session_id=session_id, model=choice.canonical_model, failed=True)
                     with CancelScope(shield=True):
@@ -261,7 +264,7 @@ class GeminiGateway:
                     first_chunk=first,
                     rest=stream,
                     started_at=started_at,
-                    first_token_at=time.monotonic() if first is not None else None,
+                    first_token_at=time.monotonic(),
                     session_id=session_id,
                     account_lease=account_lease,
                     circuit_breaker=circuit_breaker,
