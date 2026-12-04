@@ -34,8 +34,8 @@ CASE lower(coalesce(%(p)s, ''))
     WHEN 'antigravity' THEN 'gemini'
     WHEN 'google' THEN 'gemini'
     ELSE CASE
-        WHEN lower(coalesce(%(m)s, '')) LIKE 'claude%%' THEN 'anthropic'
-        WHEN lower(coalesce(%(m)s, '')) LIKE 'gemini%%' THEN 'gemini'
+        WHEN starts_with(lower(coalesce(%(m)s, '')), 'claude') THEN 'anthropic'
+        WHEN starts_with(lower(coalesce(%(m)s, '')), 'gemini') THEN 'gemini'
         ELSE 'openai'
     END
 END
