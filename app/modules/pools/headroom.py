@@ -57,10 +57,14 @@ def _share(values: list[float]) -> float | None:
     return round(sum(values) / len(values) / 100.0, 4) if values else None
 
 
-def provider_headroom(summaries: list[AccountSummary], *, now: datetime, workers_per_account: int) -> dict:
+def provider_headroom(
+    summaries: list[AccountSummary], *, now: datetime, workers_per_account: int, provider: str | None = None
+) -> dict:
     routable = [summary for summary in summaries if is_pool_usable(summary)]
     usable = [summary for summary in routable if headroom_usable(summary)]
     usable_ids = {summary.account_id for summary in usable}
+    reauth_required = sum(1 for summary in summaries if summary.status == AccountStatus.REAUTH_REQUIRED.value)
+    rate_limited = sum(1 for summary in summaries if summary.status in _LIMITED)
     five_hour: list[float] = []
     weekly: list[float] = []
     for summary in routable:
@@ -78,11 +82,29 @@ def provider_headroom(summaries: list[AccountSummary], *, now: datetime, workers
         at for summary in routable if summary.account_id not in usable_ids and (at := _recovery_at(summary, now))
     ]
     resets_at = min(recoveries, default=None)
+    five_hour_share = _share(five_hour)
+    if usable:
+        unhealthy_reason = None
+    elif reauth_required > 0:
+        unhealthy_reason = "reauth_required"
+    elif rate_limited > 0:
+        unhealthy_reason = "rate_limited"
+    else:
+        unhealthy_reason = "no_usable_accounts"
+    if provider == "openai":
+        fallback_eligible = len(usable) >= 2 and (five_hour_share is None or five_hour_share > 0.15)
+    else:
+        fallback_eligible = bool(usable)
     return {
         "accounts": len(summaries),
         "usable": len(usable),
+        "reauth_required": reauth_required,
+        "rate_limited": rate_limited,
+        "auth_healthy": len(summaries) > 0 and reauth_required == 0,
+        "unhealthy_reason": unhealthy_reason,
+        "fallback_eligible": fallback_eligible,
         "exhausted": not usable,
-        "five_hour_remaining_share": _share(five_hour),
+        "five_hour_remaining_share": five_hour_share,
         "weekly_remaining_share": _share(weekly),
         "resets_at": resets_at.isoformat().replace("+00:00", "Z") if resets_at else None,
         "resets_in_seconds": max(0, math.ceil((resets_at - now).total_seconds())) if resets_at else None,
@@ -101,6 +123,11 @@ def _gemini_headroom(pool: PoolSummary, *, now: datetime, workers_per_account: i
         "clients": CLIENTS.get("gemini", []),
         "accounts": pool.accounts,
         "usable": usable,
+        "reauth_required": 0,
+        "rate_limited": 0,
+        "auth_healthy": pool.unavailable_reason != "credential_unavailable",
+        "unhealthy_reason": pool.unavailable_reason if usable == 0 else None,
+        "fallback_eligible": usable > 0,
         "exhausted": usable == 0,
         "five_hour_remaining_share": (
             round(pool.five_hour_remaining_percent / 100.0, 4) if pool.five_hour_remaining_percent is not None else None
@@ -129,7 +156,7 @@ def build_headroom(
         provider: {
             "provider": provider,
             "clients": CLIENTS.get(provider, []),
-            **provider_headroom(members, now=now, workers_per_account=workers_per_account),
+            **provider_headroom(members, now=now, workers_per_account=workers_per_account, provider=provider),
         }
         for provider, members in sorted(by_provider.items())
     }

@@ -164,6 +164,8 @@ def plan(
         "tokens_7d": week.tokens,
         "quota_errors_5h": five.quota_errors,
         "quota_errors_7d": week.quota_errors,
+        "runaway_breaker_errors_5h": five.runaway_breaker_errors,
+        "runaway_breaker_errors_7d": week.runaway_breaker_errors,
         "capacity_errors_7d": week.capacity_errors,
         "last_request_at": _when(view.last_request_at),
         "last_quota_error_at": _when(view.last_quota_error_at),

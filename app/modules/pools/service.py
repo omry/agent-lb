@@ -118,6 +118,27 @@ def _five_hour_fields(summaries: list[AccountSummary]) -> tuple[float | None, da
     )
 
 
+def _auth_health(
+    summaries: list[AccountSummary],
+    eligible_accounts: int,
+    existing_reason: str | None = None,
+) -> dict[str, object]:
+    reauth_required = sum(1 for summary in summaries if summary.status == AccountStatus.REAUTH_REQUIRED.value)
+    rate_limited = sum(1 for summary in summaries if summary.status in _LIMITED_STATUSES)
+    reason = existing_reason
+    if reason is None and eligible_accounts == 0 and summaries:
+        if reauth_required > 0:
+            reason = "reauth_required"
+        elif rate_limited > 0:
+            reason = "rate_limited"
+    return {
+        "reauth_required_accounts": reauth_required,
+        "rate_limited_accounts": rate_limited,
+        "auth_healthy": len(summaries) > 0 and reauth_required == 0,
+        "unavailable_reason": reason,
+    }
+
+
 def _pool(
     *,
     pool_id: str,
@@ -192,7 +213,12 @@ def _fable_pool(anthropic: list[AccountSummary]) -> PoolSummary:
     )
     remaining, reset = _five_hour_fields(anthropic)
     return pool.model_copy(
-        update={"five_hour_remaining_percent": remaining, "five_hour_reset_at": reset, "window_label": "week"}
+        update={
+            "five_hour_remaining_percent": remaining,
+            "five_hour_reset_at": reset,
+            "window_label": "week",
+            **_auth_health(anthropic, pool.eligible_accounts, pool.unavailable_reason),
+        }
     )
 
 
@@ -237,8 +263,14 @@ def _weekly_pool(
         candidates=candidates,
     )
     remaining, reset = _five_hour_fields(summaries) if provider == ANTHROPIC_PROVIDER_NAME else (None, None)
+    health = _auth_health(summaries, pool.eligible_accounts, pool.unavailable_reason)
     pool = pool.model_copy(
-        update={"five_hour_remaining_percent": remaining, "five_hour_reset_at": reset, "window_label": "week"}
+        update={
+            "five_hour_remaining_percent": remaining,
+            "five_hour_reset_at": reset,
+            "window_label": "week",
+            **health,
+        }
     )
     usable = [summary for summary in summaries if is_pool_usable(summary)]
     if not usable:
@@ -283,7 +315,13 @@ def _primary_window_pool(
         pool = pool.model_copy(update={"unavailable_reason": "no balance"})
 
     remaining, reset = _five_hour_fields(summaries)
-    return pool.model_copy(update={"five_hour_remaining_percent": remaining, "five_hour_reset_at": reset})
+    return pool.model_copy(
+        update={
+            "five_hour_remaining_percent": remaining,
+            "five_hour_reset_at": reset,
+            **_auth_health(summaries, pool.eligible_accounts, pool.unavailable_reason),
+        }
+    )
 
 
 def build_pools(summaries: list[AccountSummary], *, generated_at: datetime | None = None) -> PoolsResponse:

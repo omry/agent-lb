@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-SCHEMA = "agent-lb-gemini-meter/1"
+SCHEMA = "agent-lb-gemini-meter/2"
 BUCKET = timedelta(minutes=5)
 KEEP = timedelta(days=8)
 SETTLE = timedelta(minutes=5)
@@ -24,8 +24,9 @@ FIELD_THINK = 9
 FIELD_TEXT = 10
 UNKNOWN_MODEL = "unknown"
 UNATTRIBUTED = "unattributed"
-COUNTERS = ("requests", "tokensIn", "tokensCached", "tokensOut", "quota", "lowQuota", "capacity")
+COUNTERS = ("requests", "tokensIn", "tokensCached", "tokensOut", "quota", "lowQuota", "capacity", "runawayBreaker")
 VALID_MODEL = re.compile(r"[a-z0-9][a-z0-9._-]{1,80}")
+RUNAWAY_BREAKER_LINE = re.compile(r"Runaway loop breaker", re.IGNORECASE)
 QUOTA_LINE = re.compile(r"RESOURCE_EXHAUSTED|QUOTA_EXHAUSTED|\(code 429\)|exhausted your capacity")
 CAPACITY_LINE = re.compile(r"\(code 503\)|No capacity available")
 LOW_QUOTA_LINE = re.compile(r"is low on quota")
@@ -207,6 +208,8 @@ def _scan_store(path: Path, state: dict[str, Any], now: datetime) -> bool:
 
 
 def _line_class(line: str) -> str | None:
+    if RUNAWAY_BREAKER_LINE.search(line):
+        return "runawayBreaker"
     if QUOTA_LINE.search(line):
         return "quota"
     if CAPACITY_LINE.search(line):
@@ -275,6 +278,7 @@ def view(state: dict[str, Any], now: datetime, headline: Callable[[str], bool]) 
         windows[name] = {
             **_totals([r for m, r in picked if headline(m)]),
             "quotaErrors": sum(r.get("quota", 0) for r in errors),
+            "runawayBreakerErrors": sum(r.get("runawayBreaker", 0) for r in errors),
             "lowQuota": sum(r.get("lowQuota", 0) for r in errors),
             "capacityErrors": sum(r.get("capacity", 0) for r in errors),
         }

@@ -83,6 +83,14 @@ class Tally:
 
 def model_family(group: RequestGroup, driver: str | None) -> str:
     name = group.model.lower()
+    if group.provider == "gemini" or name.startswith("gemini-"):
+        if "hydrogen" in name:
+            return "Hydrogen"
+        if "neon" in name:
+            return "Neon"
+        if "flash" in name:
+            return "Flash"
+        return "Gemini"
     if "-sol" in name:
         claude_caller = driver == "claudeAgent" or (group.ua_group or "").lower() in CLAUDE_CALLERS
         return "Sol via wrappers" if claude_caller and driver != "codex" else "Codex"

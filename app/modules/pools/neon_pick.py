@@ -19,11 +19,20 @@ DEFAULT_SEED_CEILING: dict[str, Any] = {
 }
 
 FALLBACK_ORDER: list[dict[str, Any]] = [
-    {"providerInstanceId": "gemini", "model": "gemini-4-neon-medium", "options": []},
+    {
+        "providerInstanceId": "gemini",
+        "model": "gemini-4-neon-medium",
+        "options": [{"id": "thought_level", "value": "medium"}],
+    },
     {
         "providerInstanceId": "codex",
         "model": "sol-latest",
         "options": [{"id": "reasoningEffort", "value": "high"}],
+    },
+    {
+        "providerInstanceId": "claudeAgent",
+        "model": "claude-fable-5-2",
+        "options": [{"id": "effort", "value": "medium"}, {"id": "fastMode", "value": False}],
     },
     {
         "providerInstanceId": "claudeAgent",
@@ -123,6 +132,37 @@ def codex_exhausted(summaries: list[AccountSummary], at: datetime) -> dict[str, 
     return {name: state for name, state in out.items() if state} if all(out.values()) else None
 
 
+def _codex_health(summaries: list[AccountSummary], codex: list[dict[str, Any]]) -> dict[str, Any]:
+    rows = [summary for summary in summaries if normalize_provider_name(summary.provider) == "openai"]
+    reauth = sum(1 for summary in rows if str(summary.status) == AccountStatus.REAUTH_REQUIRED.value)
+    limited = sum(1 for summary in rows if str(summary.status) in _CODEX_LIMITED)
+    five_hour_vals = [plan["five_hour_used_pct"] for plan in codex if plan.get("five_hour_used_pct") is not None]
+    five_hour_avg = round(sum(five_hour_vals) / len(five_hour_vals), 2) if five_hour_vals else None
+    usable = len(codex)
+    fallback_eligible = usable >= 2 and (five_hour_avg is None or five_hour_avg < 85.0)
+    if usable == 0 and reauth > 0:
+        reason = "reauth_required"
+    elif usable == 0 and limited > 0:
+        reason = "rate_limited"
+    elif usable == 0:
+        reason = "no_usable_seats"
+    elif usable < 2:
+        reason = "below_min_usable_seats"
+    elif five_hour_avg is not None and five_hour_avg >= 85.0:
+        reason = "five_hour_above_85_pct"
+    else:
+        reason = None
+    return {
+        "total_seats": len(rows),
+        "usable_seats": usable,
+        "reauth_required_seats": reauth,
+        "rate_limited_seats": limited,
+        "auth_healthy": len(rows) > 0 and reauth == 0,
+        "fallback_eligible": fallback_eligible,
+        "unhealthy_reason": reason,
+    }
+
+
 def _blocking_resets(summary: AccountSummary) -> list[datetime | None]:
     blocking: list[datetime | None] = []
     for window, reset in (("primary", summary.reset_at_primary), ("secondary", summary.reset_at_secondary)):
@@ -161,8 +201,15 @@ def build_neon_pick(
         at = at.replace(tzinfo=timezone.utc)
     raw = reading if reading is not None else load_reading()
     codex = _codex_plans(summaries)
+    codex_health = _codex_health(summaries, codex)
     logins = neon_logins(summaries)
-    limit = dict(DEFAULT_SEED_CEILING)
+    seats = max(logins.count, 1)
+    limit = {
+        **DEFAULT_SEED_CEILING,
+        "seats": seats,
+        "tokens_5h": DEFAULT_SEED_CEILING["tokens_5h"] * seats,
+        "requests_5h": DEFAULT_SEED_CEILING["requests_5h"] * seats,
+    }
     rows: list[dict[str, Any]] = []
     if raw is not None or logins.count:
         view = gemini_view(raw, at, logins)
@@ -170,6 +217,7 @@ def build_neon_pick(
         tokens_5h = counts_5h.tokens if counts_5h is not None else None
         requests_5h = counts_5h.requests if counts_5h is not None else None
         quota_errors_5h = counts_5h.quota_errors if counts_5h is not None else None
+        runaway_breaker_errors_5h = counts_5h.runaway_breaker_errors if counts_5h is not None else None
         pace = (
             max(tokens_5h / limit["tokens_5h"], requests_5h / limit["requests_5h"])
             if tokens_5h is not None and requests_5h is not None
@@ -197,6 +245,7 @@ def build_neon_pick(
                 "tokens_5h": tokens_5h,
                 "requests_5h": requests_5h,
                 "quota_errors_5h": quota_errors_5h,
+                "runaway_breaker_errors_5h": runaway_breaker_errors_5h,
                 "last_quota_error_at": _iso_z(view.last_quota_error_at),
                 "last_request_at": _iso_z(view.last_request_at),
                 "weekly_resets_at": _iso_z(view.weekly_resets_at),
@@ -228,19 +277,17 @@ def build_neon_pick(
         else:
             reason = "Neon is not usable now"
         sol_out = None if codex else codex_exhausted(summaries, at)
-        if sol_out:
-            chosen = FALLBACK_ORDER[2]
-            plans_out = "; ".join(f"{name} {state}" for name, state in sol_out.items())
-            why = (
-                f"{reason}; Codex Sol is out of quota on every plan ({plans_out}); "
-                "using Claude Opus 5.5 at medium effort."
-            )
-        else:
+        if codex_health["fallback_eligible"]:
             chosen = FALLBACK_ORDER[1]
             count_label = "plan" if len(codex) == 1 else "plans"
-            below = f"{len(codex)} Codex {count_label} below the limits"
-            headroom = below if codex else "no fresh Codex plan below the limits, none shown out of quota"
-            why = f"{reason}; using Codex Sol at high effort ({headroom})."
+            why = f"{reason}; using Codex Sol at high effort ({len(codex)} Codex {count_label} below the limits)."
+        else:
+            chosen = FALLBACK_ORDER[2]
+            detail = (
+                f"Codex Sol unhealthy ({codex_health['usable_seats']}/{codex_health['total_seats']} usable, "
+                f"{codex_health['reauth_required_seats']} reauth_required, reason={codex_health['unhealthy_reason']})"
+            )
+            why = f"{reason}; {detail}; using Claude Fable 5.2 at medium effort."
     else:
         chosen = FALLBACK_ORDER[0]
         why = "Neon has no fresh reading; staying on Neon until quota exhaustion is observed."
@@ -256,6 +303,7 @@ def build_neon_pick(
                 "tokens_5h",
                 "requests_5h",
                 "quota_errors_5h",
+                "runaway_breaker_errors_5h",
                 "last_quota_error_at",
                 "last_request_at",
                 "hold",
@@ -277,6 +325,7 @@ def build_neon_pick(
             "tokens_5h": lead.get("tokens_5h"),
             "requests_5h": lead.get("requests_5h"),
             "quota_errors_5h": lead.get("quota_errors_5h"),
+            "runaway_breaker_errors_5h": lead.get("runaway_breaker_errors_5h"),
             "last_quota_error_at": lead.get("last_quota_error_at"),
             "last_request_at": lead.get("last_request_at"),
             "hold": lead.get("hold"),
@@ -285,5 +334,5 @@ def build_neon_pick(
             "plans": public_rows,
         },
         "fallback_order": FALLBACK_ORDER,
-        "codex": {"plans": codex, "out_of_quota": sol_out},
+        "codex": {"plans": codex, "out_of_quota": sol_out, "health": codex_health},
     }

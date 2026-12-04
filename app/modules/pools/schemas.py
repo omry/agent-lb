@@ -43,6 +43,9 @@ class PoolSummary(DashboardModel):
 
     accounts: int
     eligible_accounts: int
+    reauth_required_accounts: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    rate_limited_accounts: int | None = Field(default=None, exclude_if=lambda value: value is None)
+    auth_healthy: bool | None = Field(default=None, exclude_if=lambda value: value is None)
     weekly_empty_accounts: int = Field(default=0, exclude=True)
     refills: list[PoolRefill] | None = Field(default=None, exclude_if=lambda value: value is None)
     plan_count: int | None = Field(default=None, exclude=True)

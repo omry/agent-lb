@@ -11,6 +11,7 @@ LOOKBACK_DAYS = 30
 FIVE_HOUR_MINUTES = 300
 WEEKLY_MINUTES = 10080
 _UNREADABLE_STATUSES = {"reauth_required", "deactivated", "paused"}
+_LIMITED_STATUSES = {"rate_limited", "quota_exceeded"}
 
 _ACCOUNTS_SQL = """
 SELECT id, left(id, 8) AS account, plan_type, status::text AS status, owner_instance
@@ -78,19 +79,71 @@ def _entry(account: dict[str, Any], windows: dict[tuple[str, int], dict[str, Any
     if five_hour is None and weekly is not None:
         notes.append("no 5-hour window: OpenAI reports only a weekly window for this plan")
     read = [row["recorded_at"] for row in (five_hour, weekly) if row]
+    status = str(account["status"]).lower()
+    weekly_pct = _pct(weekly)
+    five_hour_pct = _pct(five_hour)
+    usable_now = (
+        status == "active"
+        and state == "fresh"
+        and (weekly_pct is None or weekly_pct < 100.0)
+        and (five_hour_pct is None or five_hour_pct < 100.0)
+    )
     return {
         "account": account["account"],
         "plan": account["plan_type"],
         "owner": "teammate-owned" if account["owner_instance"] else "primary",
         "status": account["status"],
-        "weekly_used_pct": _pct(weekly),
+        "weekly_used_pct": weekly_pct,
         "weekly_resets_at": _epoch(weekly["reset_at"]) if weekly else None,
-        "five_hour_used_pct": _pct(five_hour),
+        "five_hour_used_pct": five_hour_pct,
         "five_hour_resets_at": _epoch(five_hour["reset_at"]) if five_hour else None,
         "read_at": _iso(max(read)) if read else None,
         "state": state,
         "stale": state != "fresh",
+        "usable_now": usable_now,
         "note": "; ".join(notes) or None,
+    }
+
+
+def _health(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    reauth = sum(1 for entry in entries if str(entry["status"]).lower() == "reauth_required")
+    limited = sum(
+        1
+        for entry in entries
+        if str(entry["status"]).lower() in _LIMITED_STATUSES
+        or (
+            str(entry["status"]).lower() == "active"
+            and (
+                (entry["five_hour_used_pct"] is not None and entry["five_hour_used_pct"] >= 100.0)
+                or (entry["weekly_used_pct"] is not None and entry["weekly_used_pct"] >= 100.0)
+            )
+        )
+    )
+    usable = [entry for entry in entries if entry["usable_now"]]
+    five_hour_vals = [entry["five_hour_used_pct"] for entry in usable if entry["five_hour_used_pct"] is not None]
+    five_hour_avg = round(sum(five_hour_vals) / len(five_hour_vals), 2) if five_hour_vals else None
+    fallback_eligible = len(usable) >= 2 and (five_hour_avg is None or five_hour_avg < 85.0)
+    if not usable and reauth > 0:
+        reason = "reauth_required"
+    elif not usable and limited > 0:
+        reason = "rate_limited"
+    elif not usable:
+        reason = "no_usable_seats"
+    elif len(usable) < 2:
+        reason = "below_min_usable_seats"
+    elif five_hour_avg is not None and five_hour_avg >= 85.0:
+        reason = "five_hour_above_85_pct"
+    else:
+        reason = None
+    return {
+        "total_seats": len(entries),
+        "usable_seats": len(usable),
+        "reauth_required_seats": reauth,
+        "rate_limited_seats": limited,
+        "auth_healthy": len(entries) > 0 and reauth == 0,
+        "usable_now": bool(usable),
+        "fallback_eligible": fallback_eligible,
+        "unhealthy_reason": reason,
     }
 
 
@@ -105,5 +158,6 @@ def build(cursor: Any, now: datetime, source: str, generated_at: str) -> dict[st
         "source": source,
         "window": {"as_of_utc": _iso(now), "lookback_days": LOOKBACK_DAYS, "stale_minutes": FRESH_MINUTES},
         "rule": RULE,
+        "health": _health(entries),
         "plans": entries,
     }

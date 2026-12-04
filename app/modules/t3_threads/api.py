@@ -9,7 +9,7 @@ from app.core.utils.time import utcnow
 from app.dependencies import AccountsContext, get_accounts_context
 from app.modules.pools.pace_service import build_pace
 from app.modules.t3_threads import service
-from app.modules.t3_threads.repository import T3ThreadsRepository
+from app.modules.t3_threads.repository import POOL_PROVIDERS, T3ThreadsRepository
 from app.modules.t3_threads.schemas import BurnResponse, SyncRequest, SyncResponse
 
 router = APIRouter(
@@ -38,11 +38,11 @@ async def sync_threads(
 async def thread_burn(
     range: Literal["24h", "7d"] = "24h",
     host: str | None = Query(default=None, pattern=r"^[a-z0-9-]{1,32}$"),
-    pool: Literal["anthropic", "openai"] | None = None,
+    pool: Literal["anthropic", "openai", "gemini"] | None = None,
     root: str | None = None,
     context: AccountsContext = Depends(get_accounts_context),
 ) -> BurnResponse:
     summaries = await context.service.list_accounts()
     pace = await build_pace(summaries, context.session, utcnow())
-    b_star = {name: pace["pools"].get(name, {}).get("b_star") for name in ("anthropic", "openai")}
+    b_star = {name: pace["pools"].get(name, {}).get("b_star") for name in POOL_PROVIDERS}
     return await service.build_burn(context.session, summaries, b_star, window=range, host=host, pool=pool, root=root)

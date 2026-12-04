@@ -25,7 +25,7 @@ from app.modules.t3_threads.schemas import SyncNativeSession, SyncThread
 logger = logging.getLogger(__name__)
 
 UPSERT_CHUNK = 200
-POOL_PROVIDERS = ("anthropic", "openai")
+POOL_PROVIDERS = ("anthropic", "openai", "gemini")
 FABLE_QUOTA_KEY = "anthropic_fable_scoped_weekly"
 THREAD_FIELDS = (
     "environment_id",

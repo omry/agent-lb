@@ -45,6 +45,7 @@ class MeterCounts:
     requests: int = 0
     tokens: int = 0
     quota_errors: int = 0
+    runaway_breaker_errors: int = 0
     capacity_errors: int = 0
 
 
@@ -104,6 +105,7 @@ def _counts(windows: Any, name: str) -> MeterCounts:
         requests=int(row.get("requests") or 0),
         tokens=int(row.get("tokensIn") or 0) + int(row.get("tokensCached") or 0) + int(row.get("tokensOut") or 0),
         quota_errors=int(row.get("quotaErrors") or 0),
+        runaway_breaker_errors=int(row.get("runawayBreakerErrors") or 0),
         capacity_errors=int(row.get("capacityErrors") or 0),
     )
 

@@ -13,6 +13,7 @@ PERIOD_HOURS = 168.0
 PLAN_FACTORS = {
     "anthropic": {"claude": 1.0},
     "openai": {"pro": 1.0, "plus": 1 / 18},
+    "gemini": {"gemini": 1.0},
     "kimi": {"kimi-coding": 1.0},
 }
 MONTHLY_PROVIDERS = frozenset({"kimi"})
