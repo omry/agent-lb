@@ -15,7 +15,13 @@ from app.core.auth import (
     token_expiry_epoch_ms,
 )
 from app.core.plan_types import coerce_account_plan_type
-from app.core.providers import OPENAI_PROVIDER_NAME, get_anthropic_compat_profile, get_provider, normalize_provider_name
+from app.core.providers import (
+    ABLITERATION_PROVIDER_NAME,
+    OPENAI_PROVIDER_NAME,
+    get_anthropic_compat_profile,
+    get_provider,
+    normalize_provider_name,
+)
 from app.core.providers.openrouter import OPENROUTER_PROVIDER_NAME
 from app.core.utils.time import to_utc_naive, utcnow
 from app.db.models import Account, AccountStatus
@@ -196,7 +202,7 @@ class AccountsTransfer(AccountsQueries):
         email = (payload.email or default_email).strip().lower()
         raw_account_id = (payload.account_id or default_account_id).strip()
         account_id = generate_unique_account_id(raw_account_id, email)
-        if provider_name in {"kimi", "glm", OPENROUTER_PROVIDER_NAME}:
+        if provider_name in {"kimi", "glm", OPENROUTER_PROVIDER_NAME, ABLITERATION_PROVIDER_NAME}:
             for existing in await self._repo.list_accounts():
                 if normalize_provider_name(existing.provider) != provider_name:
                     continue

@@ -189,6 +189,7 @@ export function UsagePage() {
               "glm",
               "kimi",
               "openrouter",
+              "abliteration",
               "gemini",
               "ollama",
               "grok",

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from app.core.providers.abliteration import ABLITERATION_PROVIDER_NAME, AbliterationProvider
 from app.core.providers.anthropic import ANTHROPIC_PROVIDER_NAME, AnthropicProvider
 from app.core.providers.gemini import GEMINI_PROVIDER_NAME, GeminiProvider
 from app.core.providers.glm import GLM_PROVIDER_NAME, GlmProvider
@@ -15,6 +16,7 @@ class ProviderLookupError(ValueError):
 
 
 _PROVIDERS: dict[str, Provider] = {
+    ABLITERATION_PROVIDER_NAME: AbliterationProvider(),
     ANTHROPIC_PROVIDER_NAME: AnthropicProvider(),
     GEMINI_PROVIDER_NAME: GeminiProvider(),
     GLM_PROVIDER_NAME: GlmProvider(),

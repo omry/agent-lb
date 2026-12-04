@@ -8,6 +8,7 @@ const PROVIDER_ICON_URLS: Record<AccountProvider, string> = {
   glm: "/brand/openai.svg",
   kimi: "/brand/openai.svg",
   openrouter: "/brand/openai.svg",
+  abliteration: "/brand/providers/abliteration.svg",
 };
 
 export function ProviderIcon({

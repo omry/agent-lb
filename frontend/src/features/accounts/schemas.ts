@@ -1,6 +1,13 @@
 import { z } from "zod";
 
-export type AccountProvider = "openai" | "anthropic" | "gemini" | "glm" | "kimi" | "openrouter";
+export type AccountProvider =
+  | "openai"
+  | "anthropic"
+  | "gemini"
+  | "glm"
+  | "kimi"
+  | "openrouter"
+  | "abliteration";
 
 export const AccountProviderSchema = z.enum([
   "openai",
@@ -9,6 +16,7 @@ export const AccountProviderSchema = z.enum([
   "glm",
   "kimi",
   "openrouter",
+  "abliteration",
 ]);
 
 export const UsageTrendPointSchema = z.object({

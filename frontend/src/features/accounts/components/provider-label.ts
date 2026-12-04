@@ -7,6 +7,7 @@ const PROVIDER_LABELS: Record<AccountProvider, string> = {
   glm: "GLM",
   kimi: "Kimi",
   openrouter: "OpenRouter",
+  abliteration: "Abliteration",
 };
 
 export function providerLabel(provider: AccountProvider | undefined): string {

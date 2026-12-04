@@ -41,6 +41,16 @@
         "model": "k3.1-pro",
         "effort_option": "effort"
       },
+      "abliterated-large": {
+        "providerInstanceId": "claudeAgent",
+        "model": "abliterated-model-large-v2",
+        "effort_option": "effort"
+      },
+      "abliterated-flash": {
+        "providerInstanceId": "claudeAgent",
+        "model": "abliterated-model-large-flash",
+        "effort_option": "effort"
+      },
       "neon-latest": {
         "providerInstanceId": "gemini",
         "model": "gemini-4-neon",

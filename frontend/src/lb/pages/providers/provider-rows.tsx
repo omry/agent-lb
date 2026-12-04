@@ -20,6 +20,7 @@ const poolName: Record<string, string> = {
   glm: "GLM",
   kimi: "Kimi",
   openrouter: "OpenRouter",
+  abliteration: "Abliteration",
   cursor: "Cursor",
   "cursor-models": "Cursor models",
   "cursor-other": "Cursor · other models",
@@ -30,6 +31,7 @@ const poolName: Record<string, string> = {
 const poolModels: Record<string, string> = {
   "anthropic-general": "opus-latest · sonnet-latest",
   "openai-codex": "sol-latest · luna-latest",
+  abliteration: "abliterated-large · abliterated-flash",
   cursor: "Cursor seat",
   "cursor-models": "Grok · Composer",
   "cursor-other": "Cursor seat",
@@ -168,7 +170,7 @@ export function PoolRow({ pool, bestAccount }: { pool: Pool; bestAccount?: strin
   const seatMeters = seatPool ? seatPoolMeters(pool, now) : null;
   const no5h = seatPool
     ? !seatMeters?.session
-    : ["openai", "kimi", "openrouter"].includes(pool.provider);
+    : ["openai", "kimi", "openrouter", "abliteration"].includes(pool.provider);
   const long =
     pool.weeklyRemainingPercent ?? (pool.windowLabel ? pool.aggregateRemainingPercent : null);
   const reset = pool.weeklyResetAt || pool.resetAt;
@@ -292,7 +294,7 @@ export function ProxyAccountRow({
   const hideEmails = usePrivacyStore((state) => state.blurred);
   const [pauseOpen, setPauseOpen] = useState(false);
   const { resumeMutation, probeMutation } = useAccounts();
-  const no5h = ["openai", "kimi", "cursor", "devin", "muse", "openrouter"].includes(
+  const no5h = ["openai", "kimi", "cursor", "devin", "muse", "openrouter", "abliteration"].includes(
     a.provider || "",
   );
   const has5h = !no5h && a.windowMinutesPrimary === 300;

@@ -13,7 +13,7 @@ from app.core.auth.exchange_phase import ExchangePhase, aiohttp_exchange_phase
 from app.core.auth.refresh import RefreshError, TokenRefreshResult
 from app.core.clients.http import lease_http_session
 from app.core.config.settings import get_settings
-from app.core.providers.anthropic_compat import echo_api_key_refresh
+from app.core.providers.api_key_refresh import echo_api_key_refresh
 from app.core.providers.types import AccountMetadata, ProviderOAuthConfig
 
 KIMI_PROVIDER_NAME = "kimi"

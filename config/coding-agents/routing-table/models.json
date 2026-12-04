@@ -5,6 +5,16 @@
       "family": "kimi",
       "pinned": "k3.1-pro"
     },
+    "abliterated-large": {
+      "vendor": "abliteration",
+      "family": "abliterated",
+      "pinned": "abliterated-model-large-v2"
+    },
+    "abliterated-flash": {
+      "vendor": "abliteration",
+      "family": "abliterated",
+      "pinned": "abliterated-model-large-flash"
+    },
     "deepseek-flash": {
       "vendor": "openrouter",
       "family": "deepseek",

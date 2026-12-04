@@ -27,6 +27,7 @@ from app.modules.request_logs.repository import RequestLogsRepository
 
 GLM_POOL_PROVIDER = "glm"
 KIMI_POOL_PROVIDER = "kimi"
+ABLITERATION_POOL_PROVIDER = "abliteration"
 
 
 _OK_HEADROOM_PERCENT = 25.0
@@ -350,6 +351,11 @@ def build_pools(summaries: list[AccountSummary], *, generated_at: datetime | Non
                 _by_provider(summaries, GLM_POOL_PROVIDER),
                 pool_id="glm",
                 provider=GLM_POOL_PROVIDER,
+            ),
+            _primary_window_pool(
+                _by_provider(summaries, ABLITERATION_POOL_PROVIDER),
+                pool_id="abliteration",
+                provider=ABLITERATION_POOL_PROVIDER,
             ),
         ],
     )

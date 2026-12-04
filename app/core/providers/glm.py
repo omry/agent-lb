@@ -7,7 +7,7 @@ import aiohttp
 from app.core.anthropic import model_registry, models, parsing
 from app.core.anthropic import pricing as anthropic_pricing
 from app.core.auth.refresh import TokenRefreshResult
-from app.core.providers.anthropic_compat import echo_api_key_refresh
+from app.core.providers.api_key_refresh import echo_api_key_refresh
 from app.core.providers.types import AccountMetadata, ProviderOAuthConfig
 
 GLM_PROVIDER_NAME = "glm"

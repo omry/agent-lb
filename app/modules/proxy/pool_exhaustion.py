@@ -15,7 +15,7 @@ POOL_EXHAUSTED_HEADER = "x-agent-lb-pool-exhausted"
 USAGE_LIMIT_REACHED = "usage_limit_reached"
 _ANTHROPIC_COMPAT_PROVIDERS = {
     kind: provider
-    for provider in ("anthropic", "glm", "kimi", "openrouter")
+    for provider in ("anthropic", "glm", "kimi", "openrouter", "abliteration")
     for kind in (f"no_available_{provider}_accounts", f"{provider}_quota_cooldown")
 }
 _QUOTA_LIMITED_STATUSES = frozenset({"rate_limited", "quota_exceeded"})

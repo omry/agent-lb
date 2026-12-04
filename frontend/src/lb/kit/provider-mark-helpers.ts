@@ -9,6 +9,7 @@ export type ProviderId =
   | "glm"
   | "kimi"
   | "openrouter"
+  | "abliteration"
   | "gemini"
   | "ollama"
   | "grok"
@@ -24,6 +25,7 @@ const KNOWN: readonly ProviderId[] = [
   "glm",
   "kimi",
   "openrouter",
+  "abliteration",
   "gemini",
   "ollama",
   "grok",
@@ -35,6 +37,7 @@ export function modelMark(modelId: string): ProviderId | null {
   if (id.includes("grok")) return "grok";
   if (id.includes("glm")) return "glm";
   if (id.includes("kimi")) return "kimi";
+  if (id.includes("abliterat")) return "abliteration";
   if (id.includes("muse")) return "muse";
   if (/(swe-|devin)/.test(id)) return "devin";
   if (id.includes("composer")) return "cursor";
@@ -64,6 +67,7 @@ const VENDOR_NAMES: Record<string, string> = {
   glm: "GLM",
   kimi: "Kimi",
   openrouter: "OpenRouter",
+  abliteration: "Abliteration",
   gemini: "Gemini",
   ollama: "Ollama",
   grok: "Grok",

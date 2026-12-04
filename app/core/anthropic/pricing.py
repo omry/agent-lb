@@ -29,6 +29,27 @@ class AnthropicUsageCostBreakdown:
 
 
 DEFAULT_PRICING_MODELS: dict[str, AnthropicModelPrice] = {
+    "abliterated-model-large-v2": AnthropicModelPrice(
+        input_per_1m=3.0,
+        output_per_1m=5.0,
+        cache_creation_5m_input_per_1m=3.75,
+        cache_creation_1h_input_per_1m=6.0,
+        cache_read_input_per_1m=0.30,
+    ),
+    "abliterated-model-large-flash": AnthropicModelPrice(
+        input_per_1m=1.0,
+        output_per_1m=2.0,
+        cache_creation_5m_input_per_1m=1.25,
+        cache_creation_1h_input_per_1m=2.0,
+        cache_read_input_per_1m=0.10,
+    ),
+    "abliterated-model": AnthropicModelPrice(
+        input_per_1m=3.0,
+        output_per_1m=5.0,
+        cache_creation_5m_input_per_1m=3.75,
+        cache_creation_1h_input_per_1m=6.0,
+        cache_read_input_per_1m=0.30,
+    ),
     "kimi-k3.1-pro": AnthropicModelPrice(
         input_per_1m=2.0,
         output_per_1m=10.0,

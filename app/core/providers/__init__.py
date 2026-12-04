@@ -1,5 +1,10 @@
 from __future__ import annotations
 
+from app.core.providers.abliteration import (
+    ABLITERATION_DEFAULT_PLAN,
+    ABLITERATION_PROVIDER_NAME,
+    AbliterationProvider,
+)
 from app.core.providers.anthropic import ANTHROPIC_PROVIDER_NAME, AnthropicProvider
 from app.core.providers.anthropic_compat import (
     ANTHROPIC_COMPAT_PROFILES,
@@ -16,6 +21,8 @@ from app.core.providers.registry import ProviderLookupError, get_provider, list_
 from app.core.providers.types import AccountMetadata, Provider, ProviderOAuthConfig
 
 __all__ = [
+    "ABLITERATION_DEFAULT_PLAN",
+    "ABLITERATION_PROVIDER_NAME",
     "ANTHROPIC_COMPAT_PROFILES",
     "ANTHROPIC_PROVIDER_NAME",
     "GEMINI_PROVIDER_NAME",
@@ -24,6 +31,7 @@ __all__ = [
     "KIMI_DEFAULT_PLAN",
     "KIMI_PROVIDER_NAME",
     "OPENAI_PROVIDER_NAME",
+    "AbliterationProvider",
     "AccountMetadata",
     "AnthropicCompatImportDefaults",
     "AnthropicCompatProfile",

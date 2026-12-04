@@ -3,8 +3,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from hashlib import sha256
 
-from app.core.auth.refresh import TokenRefreshResult
-
 
 @dataclass(frozen=True, slots=True)
 class AnthropicCompatImportDefaults:
@@ -136,20 +134,36 @@ ANTHROPIC_COMPAT_PROFILES: tuple[AnthropicCompatProfile, ...] = (
         supports_upstream_count_tokens=False,
         serves_openai_chat=True,
     ),
+    AnthropicCompatProfile(
+        provider_name="abliteration",
+        model_prefixes=("abliterated-",),
+        messages_quota_key="abliteration",
+        messages_thinking_quota_key="abliteration_thinking",
+        count_tokens_quota_key="abliteration_count_tokens",
+        sticky_prefix="abliteration",
+        label="Abliteration",
+        no_available_accounts_code="no_available_abliteration_accounts",
+        quota_cooldown_code="abliteration_quota_cooldown",
+        other_provider_routing_message="OpenAI and Anthropic accounts are not eligible for Abliteration routing.",
+        upstream_settings_attr="abliteration_anthropic_upstream_base_url",
+        default_probe_model="abliterated-model-large-v2",
+        import_defaults=AnthropicCompatImportDefaults(
+            email="abliteration@abliteration.ai",
+            alias="Abliteration",
+            plan_type="abliteration",
+            account_id_seed="abliteration",
+        ),
+        supports_upstream_count_tokens=True,
+        serves_openai_chat=True,
+        listed_models=(
+            "abliterated-model-large-v2",
+            "abliterated-model-large-flash",
+            "abliterated-model",
+        ),
+    ),
 )
 
 _PROFILES_BY_PROVIDER = {profile.provider_name: profile for profile in ANTHROPIC_COMPAT_PROFILES}
-
-
-def echo_api_key_refresh(api_key: str, *, plan_type: str) -> TokenRefreshResult:
-    return TokenRefreshResult(
-        access_token=api_key,
-        refresh_token=api_key,
-        id_token=None,
-        account_id=None,
-        plan_type=plan_type,
-        email=None,
-    )
 
 
 def get_anthropic_compat_profile(provider_name: str) -> AnthropicCompatProfile:

@@ -20,6 +20,7 @@ type Provider =
   | "kimi"
   | "glm"
   | "openrouter"
+  | "abliteration"
   | "gemini"
   | "ollama";
 type Tile = { id: Provider; label: string; detail: string; disabled?: boolean };
@@ -45,6 +46,7 @@ const groups: { name: string; tiles: Tile[] }[] = [
       { id: "kimi", label: "Kimi", detail: "Paste a key" },
       { id: "glm", label: "GLM · Z.ai", detail: "Paste a key" },
       { id: "openrouter", label: "OpenRouter", detail: "Paste a key" },
+      { id: "abliteration", label: "Abliteration", detail: "Paste a key" },
     ],
   },
   {
@@ -56,7 +58,8 @@ const labels: Record<Provider, string> = Object.fromEntries(
   groups.flatMap((group) => group.tiles.map((tile) => [tile.id, tile.label])),
 ) as Record<Provider, string>;
 const Imported = z.object({ accountId: z.string(), email: z.string(), planType: z.string() });
-const isKeyProvider = (value: Provider) => ["kimi", "glm", "openrouter"].includes(value);
+const isKeyProvider = (value: Provider) =>
+  ["kimi", "glm", "openrouter", "abliteration"].includes(value);
 
 export function AddAccountPage() {
   const hideEmails = usePrivacyStore((state) => state.blurred);
