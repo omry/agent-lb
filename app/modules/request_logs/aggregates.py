@@ -215,7 +215,7 @@ class RequestLogAggregates:
         tokens_expr = func.coalesce(_reported_input(), 0) + output_tokens_expr
         cached_clamped = _least(dialect, _greatest(dialect, RequestLog.cached_input_tokens, 0), RequestLog.input_tokens)
         cached_expr = case(
-            (RequestLog.provider == "kimi", func.coalesce(RequestLog.cache_read_tokens, 0)),
+            (RequestLog.provider.in_(_SEPARATE_CACHE_PROVIDERS), func.coalesce(RequestLog.cache_read_tokens, 0)),
             (RequestLog.cached_input_tokens.is_(None), 0),
             (RequestLog.input_tokens.is_not(None), cached_clamped),
             else_=_greatest(dialect, RequestLog.cached_input_tokens, 0),
@@ -370,10 +370,13 @@ def _greatest(dialect: str, a: ColumnElement, b: ColumnElement) -> ColumnElement
     return func.max(a, b)
 
 
+_SEPARATE_CACHE_PROVIDERS = ("kimi", "abliteration")
+
+
 def _reported_input() -> ColumnElement:
     return case(
         (
-            RequestLog.provider == "kimi",
+            RequestLog.provider.in_(_SEPARATE_CACHE_PROVIDERS),
             RequestLog.input_tokens
             + func.coalesce(RequestLog.cache_creation_tokens, 0)
             + func.coalesce(RequestLog.cache_read_tokens, 0),
@@ -383,4 +386,7 @@ def _reported_input() -> ColumnElement:
 
 
 def _reported_cached() -> ColumnElement:
-    return case((RequestLog.provider == "kimi", RequestLog.cache_read_tokens), else_=RequestLog.cached_input_tokens)
+    return case(
+        (RequestLog.provider.in_(_SEPARATE_CACHE_PROVIDERS), RequestLog.cache_read_tokens),
+        else_=RequestLog.cached_input_tokens,
+    )

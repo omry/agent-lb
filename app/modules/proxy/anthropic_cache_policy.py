@@ -5,7 +5,7 @@ import re
 from typing import Any, Mapping
 
 from app.core.config.settings import get_settings
-from app.core.providers import ANTHROPIC_PROVIDER_NAME
+from app.core.providers import ABLITERATION_PROVIDER_NAME, ANTHROPIC_PROVIDER_NAME
 from app.core.utils.client_session import get_caller_seat
 from app.modules.proxy.anthropic_outbound_headers import merge_anthropic_beta_header
 
@@ -25,7 +25,7 @@ def apply_cache_tier(
 ) -> str | None:
     if provider_name == "kimi":
         return requested_cache_tier(body)
-    if provider_name != ANTHROPIC_PROVIDER_NAME:
+    if provider_name not in {ANTHROPIC_PROVIDER_NAME, ABLITERATION_PROVIDER_NAME}:
         return None
     target = _target_tier(inbound_headers)
     if target is None:

@@ -15,6 +15,7 @@ POOL_IDS = {
     "glm": "glm",
     "kimi": "kimi",
     "openrouter": "openrouter",
+    "abliteration": "abliteration",
 }
 
 
@@ -46,7 +47,10 @@ class ReceiptsRepository:
         read = func.coalesce(RequestLog.cache_read_tokens, RequestLog.cached_input_tokens, 0)
         write = func.coalesce(RequestLog.cache_creation_tokens, 0)
         raw = func.coalesce(RequestLog.input_tokens, 0)
-        uncached = case((RequestLog.provider == "anthropic", raw), else_=case((raw >= read, raw - read), else_=0))
+        uncached = case(
+            (RequestLog.provider.in_(("anthropic", "kimi", "abliteration")), raw),
+            else_=case((raw >= read, raw - read), else_=0),
+        )
         return uncached, func.coalesce(RequestLog.output_tokens, 0), read, write
 
     def conditions(self, filters: ReceiptFilters):

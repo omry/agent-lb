@@ -254,7 +254,7 @@ class T3ThreadsRepository:
         cache_creation = func.coalesce(RequestLog.cache_creation_tokens, 0)
         cache_read = func.coalesce(RequestLog.cache_read_tokens, RequestLog.cached_input_tokens, 0)
         input_tokens = case(
-            (RequestLog.provider == "anthropic", raw_input),
+            (RequestLog.provider.in_(("anthropic", "kimi", "abliteration")), raw_input),
             (raw_input > cache_read, raw_input - cache_read),
             else_=0,
         )

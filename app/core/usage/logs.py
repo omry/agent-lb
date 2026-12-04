@@ -10,7 +10,12 @@ from app.core.anthropic.pricing import (
 from app.core.anthropic.pricing import (
     get_pricing_for_model as get_anthropic_pricing_for_model,
 )
-from app.core.providers import ANTHROPIC_PROVIDER_NAME, KIMI_PROVIDER_NAME, OPENAI_PROVIDER_NAME
+from app.core.providers import (
+    ABLITERATION_PROVIDER_NAME,
+    ANTHROPIC_PROVIDER_NAME,
+    KIMI_PROVIDER_NAME,
+    OPENAI_PROVIDER_NAME,
+)
 from app.core.usage.pricing import (
     UsageCostBreakdown,
     UsageTokens,
@@ -18,6 +23,9 @@ from app.core.usage.pricing import (
     calculate_cost_from_usage,
     get_pricing_for_model,
 )
+
+_SEPARATE_CACHE_PROVIDERS = frozenset({KIMI_PROVIDER_NAME, ABLITERATION_PROVIDER_NAME})
+_ANTHROPIC_PRICING_PROVIDERS = frozenset({ANTHROPIC_PROVIDER_NAME, KIMI_PROVIDER_NAME, ABLITERATION_PROVIDER_NAME})
 
 
 class RequestLogLike(Protocol):
@@ -56,13 +64,13 @@ def input_tokens_from_log(log: RequestLogLike) -> int | None:
     if log.input_tokens is None:
         return None
     tokens = int(log.input_tokens)
-    if getattr(log, "provider", None) == KIMI_PROVIDER_NAME:
+    if getattr(log, "provider", None) in _SEPARATE_CACHE_PROVIDERS:
         tokens += int(log.cache_creation_tokens or 0) + int(log.cache_read_tokens or 0)
     return tokens
 
 
 def cached_input_tokens_from_log(log: RequestLogLike) -> int | None:
-    if getattr(log, "provider", None) == KIMI_PROVIDER_NAME:
+    if getattr(log, "provider", None) in _SEPARATE_CACHE_PROVIDERS:
         tokens = log.cache_read_tokens
         return max(0, int(tokens)) if tokens is not None else None
     cached_tokens = log.cached_input_tokens
@@ -104,15 +112,15 @@ def calculated_cost_from_log(log: RequestLogLike, *, precision: int | None = Non
     if not log.model:
         return None
     provider = getattr(log, "provider", None) or OPENAI_PROVIDER_NAME
-    if provider == KIMI_PROVIDER_NAME and (log.input_tokens is None or output_tokens_from_log(log) is None):
+    if provider in _SEPARATE_CACHE_PROVIDERS and (log.input_tokens is None or output_tokens_from_log(log) is None):
         return None
     if (
-        provider == KIMI_PROVIDER_NAME
+        provider in _SEPARATE_CACHE_PROVIDERS
         and getattr(log, "cache_creation_tier", None) == "mx"
         and log.cache_creation_tokens
     ):
         return None
-    if provider in {ANTHROPIC_PROVIDER_NAME, KIMI_PROVIDER_NAME}:
+    if provider in _ANTHROPIC_PRICING_PROVIDERS:
         resolved_anthropic = get_anthropic_pricing_for_model(log.model)
         if not resolved_anthropic:
             return None
@@ -165,7 +173,7 @@ def _totals_match(left: float | None, right: float | None, *, precision: int | N
 
 
 def cost_breakdown_from_log(log: RequestLogLike, *, precision: int | None = None) -> UsageCostBreakdown:
-    if getattr(log, "provider", None) == KIMI_PROVIDER_NAME:
+    if getattr(log, "provider", None) in _SEPARATE_CACHE_PROVIDERS:
         return _kimi_cost_breakdown(log, precision=precision)
     full_breakdown: UsageCostBreakdown | None = None
     input_usd: float | None = None
