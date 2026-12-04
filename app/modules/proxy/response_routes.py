@@ -36,6 +36,7 @@ from app.modules.proxy.request_policy import (
 )
 from app.modules.proxy.response_errors import logged_error_json_response
 from app.modules.proxy.response_requests import collect_responses, stream_responses, strip_internal_bridge_headers
+from app.modules.proxy.responses_tool_output import cap_responses_tool_outputs
 from app.modules.team.gate import check_member_gate
 
 response_routes_router = APIRouter(prefix="/backend-api/codex")
@@ -173,6 +174,7 @@ async def v1_responses(
         responses_payload = payload.to_responses_request()
         enforce_strict_text_format(responses_payload)
         enforce_strict_function_tools_format(responses_payload.tools)
+        cap_responses_tool_outputs(responses_payload)
     except ClientPayloadError as exc:
         error = openai_client_payload_error(exc)
         return logged_error_json_response(request, 400, error)
