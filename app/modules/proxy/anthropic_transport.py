@@ -9,7 +9,8 @@ import aiohttp
 
 from app.core.clients import upstream_body
 from app.core.config.settings import get_settings
-from app.core.providers import ANTHROPIC_PROVIDER_NAME
+from app.core.providers import ABLITERATION_PROVIDER_NAME, ANTHROPIC_PROVIDER_NAME
+from app.core.providers.abliteration_body import sanitize_abliteration_body
 from app.core.providers.anthropic_compat import get_anthropic_compat_profile
 
 
@@ -102,4 +103,6 @@ class AnthropicTransport:
         )
         if provider_name == ANTHROPIC_PROVIDER_NAME:
             return upstream_body.post_json(session, url, json_body=json_body, headers=headers, timeout=timeout)
+        if provider_name == ABLITERATION_PROVIDER_NAME:
+            json_body = sanitize_abliteration_body(dict(json_body))
         return session.post(url, json=json_body, headers=headers, timeout=timeout)
