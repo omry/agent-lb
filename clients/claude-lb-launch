@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from claude_lb_common import (  # pyrefly: ignore[missing-import]
     CA_CERT,
     CCGPT_MODE,
+    CCGPT_SMALL_FAST_MODEL,
     EXIT_CONFIG,
     EXIT_TEMPFAIL,
     SHIM_START_TIMEOUT_DEFAULT,
@@ -168,6 +169,9 @@ def main() -> None:
                 os.environ.pop("ANTHROPIC_API_KEY", None)
                 if not has_first_party_login():
                     os.environ["ANTHROPIC_AUTH_TOKEN"] = "agent-lb-routed"
+                if CCGPT_MODE:
+                    os.environ["ANTHROPIC_DEFAULT_HAIKU_MODEL"] = CCGPT_SMALL_FAST_MODEL
+                    os.environ["ANTHROPIC_SMALL_FAST_MODEL"] = CCGPT_SMALL_FAST_MODEL
                 routed = True
             except RuntimeError as error:
                 label = "ccgpt" if CCGPT_MODE else "cc"

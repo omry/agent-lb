@@ -27,7 +27,7 @@ from claude_lb_common import (  # pyrefly: ignore[missing-import]
     is_retryable_shim_connect_error,
     splice,
 )
-from claude_lb_models import CcgptModelViolation, ccgpt_upstream_path  # pyrefly: ignore[missing-import]
+from claude_lb_models import CcgptModelViolation, ccgpt_upstream_request  # pyrefly: ignore[missing-import]
 
 
 class LbApiHandler(http.server.BaseHTTPRequestHandler):
@@ -98,7 +98,9 @@ class LbApiHandler(http.server.BaseHTTPRequestHandler):
             return
 
         try:
-            upstream_path = ccgpt_upstream_path(self.path, body) if self.server.ccgpt_mode else self.path  # pyrefly: ignore[missing-attribute]
+            upstream_path, upstream_body = (
+                ccgpt_upstream_request(self.path, body) if self.server.ccgpt_mode else (self.path, body)  # pyrefly: ignore[missing-attribute]
+            )
         except CcgptModelViolation as error:
             message = json.dumps(
                 {
@@ -117,9 +119,13 @@ class LbApiHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(message)
             self.close_connection = True
             return
+        if upstream_body is not body:
+            headers = {key: value for key, value in headers.items() if key.lower() != "content-length"}
+            if upstream_body is not None:
+                headers["Content-Length"] = str(len(upstream_body))
         request = urllib.request.Request(
             f"{upstream_base_url}{upstream_path}",
-            data=body,
+            data=upstream_body,
             headers=headers,
             method=self.command,
         )

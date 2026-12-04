@@ -57,7 +57,13 @@ CCGPT_MODE = os.environ.get("CLAUDE_LB_CODEX_MODE") == "1" or (
 CCGPT_MODEL = REQUESTED_MODEL if REQUESTED_MODEL.startswith("gpt-") else "sol-latest"
 
 
+CCGPT_SMALL_FAST_MODEL = "sol-latest-low"
+
+
 CCGPT_MODEL_NAME = re.compile(r"^(?:gpt-[\w.-]+|[a-z]+-latest(?:-(?:low|medium|high|xhigh))?)$")
+
+
+CCGPT_HAIKU_MODEL_NAME = re.compile(r"^(?:claude-haiku-[\w.-]+|haiku)$")
 
 
 DEFAULT_CLAUDE_MODEL = "opus[1m]"
