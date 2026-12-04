@@ -152,8 +152,11 @@ _THREAD_HEADER = b"x-agent-lb-thread"
 CHILD_THREAD_PREFIX = "thread:delegated-task:"
 _THREAD_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9@._:/%=+-]{0,255}\Z")
 _THREAD: ContextVar[str | None] = ContextVar("thread_id", default=None)
+_INTENT_HEADER = b"x-agent-lb-intent"
+_TASK_CLASS_RE = re.compile(r"[a-z0-9][a-z0-9_.:/-]{0,63}\Z")
+_TASK_CLASS: ContextVar[str | None] = ContextVar("task_class", default=None)
 _JOB: ContextVar[str | None] = ContextVar("job", default=None)
-_SESSION_ATTRIBUTION: OrderedDict[str, tuple[str | None, str | None]] = OrderedDict()
+_SESSION_ATTRIBUTION: OrderedDict[str, tuple[str | None, str | None, str | None, str | None]] = OrderedDict()
 _SESSION_ATTRIBUTION_LIMIT = 4096
 
 
@@ -167,6 +170,10 @@ def get_job_id() -> str | None:
 
 def get_thread_id() -> str | None:
     return _THREAD.get()
+
+
+def get_task_class() -> str | None:
+    return _TASK_CLASS.get()
 
 
 class JobBodyScan:
@@ -203,36 +210,50 @@ def remember_job(job: str | None) -> None:
     session = get_client_session_id()
     if not session:
         return
-    lane, previous = _SESSION_ATTRIBUTION.pop(session, (None, None))
-    _SESSION_ATTRIBUTION[session] = (lane, _JOB.get() or previous or job)
+    lane, previous, thread, task_class = _SESSION_ATTRIBUTION.pop(session, (None, None, None, None))
+    _SESSION_ATTRIBUTION[session] = (lane, _JOB.get() or previous or job, thread, task_class)
     while len(_SESSION_ATTRIBUTION) > _SESSION_ATTRIBUTION_LIMIT:
         _SESSION_ATTRIBUTION.popitem(last=False)
 
 
-def set_attribution_from_scope(scope: Scope) -> tuple[Token[str | None], Token[str | None], Token[str | None]]:
+def set_attribution_from_scope(
+    scope: Scope,
+) -> tuple[Token[str | None], Token[str | None], Token[str | None], Token[str | None]]:
     headers = dict(scope.get("headers") or ())
-    thread = _THREAD.set(_header_value(headers, _THREAD_HEADER, _THREAD_RE))
+    thread = _header_value(headers, _THREAD_HEADER, _THREAD_RE)
+    task_class = _header_value(headers, _INTENT_HEADER, _TASK_CLASS_RE, lower=True)
     lane = _header_value(headers, _LANE_HEADER, _LANE_RE)
     job = _header_value(headers, _JOB_HEADER, _JOB_RE)
     session = get_client_session_id()
     if session:
-        if lane or job:
-            remembered = _SESSION_ATTRIBUTION.pop(session, (None, None))
-            _SESSION_ATTRIBUTION[session] = (lane or remembered[0], job or remembered[1])
+        if lane or job or thread or task_class:
+            remembered = _SESSION_ATTRIBUTION.pop(session, (None, None, None, None))
+            lane = lane or remembered[0]
+            job = job or remembered[1]
+            thread = thread or remembered[2]
+            task_class = task_class or remembered[3]
+            _SESSION_ATTRIBUTION[session] = (lane, job, thread, task_class)
             while len(_SESSION_ATTRIBUTION) > _SESSION_ATTRIBUTION_LIMIT:
                 _SESSION_ATTRIBUTION.popitem(last=False)
         else:
-            lane, job = _SESSION_ATTRIBUTION.get(session, (None, None))
-    return _LANE.set(lane), _JOB.set(job), thread
+            lane, job, thread, task_class = _SESSION_ATTRIBUTION.get(session, (None, None, None, None))
+    return _LANE.set(lane), _JOB.set(job), _THREAD.set(thread), _TASK_CLASS.set(task_class)
 
 
-def reset_attribution(tokens: tuple[Token[str | None], Token[str | None], Token[str | None]]) -> None:
+def reset_attribution(
+    tokens: tuple[Token[str | None], Token[str | None], Token[str | None], Token[str | None]],
+) -> None:
     _LANE.reset(tokens[0])
     _JOB.reset(tokens[1])
     _THREAD.reset(tokens[2])
+    _TASK_CLASS.reset(tokens[3])
 
 
-def _header_value(headers: dict[bytes, bytes], name: bytes, pattern: re.Pattern[str]) -> str | None:
+def _header_value(
+    headers: dict[bytes, bytes], name: bytes, pattern: re.Pattern[str], *, lower: bool = False
+) -> str | None:
     raw = headers.get(name)
     value = raw.decode("latin-1").strip() if raw else ""
+    if lower:
+        value = value.lower()
     return value if pattern.fullmatch(value) else None

@@ -25,12 +25,13 @@ async def sync_threads(
     context: AccountsContext = Depends(get_accounts_context),
 ) -> SyncResponse:
     moved = await T3ThreadsRepository(context.session).upsert(
-        payload.host, payload.threads, payload.native_sessions, utcnow()
+        payload.host, payload.threads, payload.native_sessions, utcnow(), payload.runs
     )
     return SyncResponse(
         threads=len(payload.threads),
         native_sessions=len(payload.native_sessions),
         moved_sessions=moved,
+        runs=len(payload.runs) if payload.runs else None,
     )
 
 

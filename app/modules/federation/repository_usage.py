@@ -180,6 +180,7 @@ class FederationUsageRepository:
                     job_id=row.job_id,
                     lane=row.lane,
                     thread_id=row.thread_id,
+                    task_class=row.task_class,
                     unified_5h_utilization=row.unified_5h_utilization,
                     unified_7d_utilization=row.unified_7d_utilization,
                     request_id=row.request_id,

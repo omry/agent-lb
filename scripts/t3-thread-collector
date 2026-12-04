@@ -15,8 +15,26 @@ from urllib.request import Request, urlopen
 
 OVERLAP = timedelta(minutes=15)
 FULL_EVERY_SECONDS = 6 * 3600
+RUNS_FULL_LOOKBACK = timedelta(days=14)
 CHUNK = 1000
+TURN_BATCH = 400
 PENDING_PREFIX = "pending:"
+RUNS_TABLE = "orchestration_v2_projection_runs"
+TURNS_TABLE = "orchestration_v2_projection_provider_turns"
+OPTIONAL_SCHEMA = {
+    RUNS_TABLE: {
+        "run_id",
+        "thread_id",
+        "ordinal",
+        "provider",
+        "provider_instance_id",
+        "status",
+        "requested_at",
+        "completed_at",
+        "payload_json",
+    },
+    TURNS_TABLE: {"thread_id", "run_attempt_id", "ordinal", "payload_json"},
+}
 SCHEMA = {
     "orchestration_v2_projection_threads": {
         "thread_id",
@@ -69,8 +87,23 @@ def open_readonly(path):
     return connection
 
 
+def table_exists(connection, table):
+    row = connection.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        (table,),
+    ).fetchone()
+    return row is not None
+
+
 def check_schema(connection):
     for table, wanted in SCHEMA.items():
+        have = {row[1] for row in connection.execute("PRAGMA table_info(%s)" % table)}
+        missing = wanted - have
+        if missing:
+            raise Drift("T3 schema drift in %s: missing %s" % (table, ",".join(sorted(missing))))
+    for table, wanted in OPTIONAL_SCHEMA.items():
+        if not table_exists(connection, table):
+            continue
         have = {row[1] for row in connection.execute("PRAGMA table_info(%s)" % table)}
         missing = wanted - have
         if missing:
@@ -215,16 +248,111 @@ def post(base_url, body):
             raise URLError("HTTP %s" % response.status)
 
 
-def send(base_url, host, threads, sessions):
-    for start in range(0, max(len(threads), len(sessions), 1), CHUNK):
-        post(
-            base_url,
-            {
-                "host": host,
-                "threads": threads[start : start + CHUNK],
-                "nativeSessions": sessions[start : start + CHUNK],
-            },
+def option_effort(options):
+    if not isinstance(options, list):
+        return None
+    for item in options:
+        if not isinstance(item, dict):
+            continue
+        if item.get("id") in ("thought_level", "effort", "reasoningEffort"):
+            value = item.get("value")
+            if isinstance(value, str) and value.strip():
+                return value.strip().lower()[:32]
+    return None
+
+
+def collect_runs(connection, since):
+    if not table_exists(connection, RUNS_TABLE):
+        return [], "", False
+    cutoff = since or format_time(datetime.now(timezone.utc) - RUNS_FULL_LOOKBACK)
+    query = (
+        "SELECT run_id, thread_id, ordinal, provider, provider_instance_id, status, requested_at, completed_at,"
+        " payload_json FROM " + RUNS_TABLE + " WHERE completed_at IS NOT NULL AND completed_at >= ?"
+        " ORDER BY completed_at ASC"
+    )
+    rows = list(connection.execute(query, (cutoff,)))
+    turn_usage = {}
+    if rows and table_exists(connection, TURNS_TABLE):
+        thread_ids = sorted({row["thread_id"] for row in rows if row["thread_id"]})
+        for start in range(0, len(thread_ids), TURN_BATCH):
+            batch = thread_ids[start : start + TURN_BATCH]
+            placeholders = ",".join("?" for _ in batch)
+            turn_query = (
+                "SELECT thread_id, run_attempt_id, ordinal, payload_json FROM "
+                + TURNS_TABLE
+                + " WHERE thread_id IN ("
+                + placeholders
+                + ") ORDER BY thread_id ASC, ordinal ASC"
+            )
+            for trow in connection.execute(turn_query, batch):
+                attempt = trow["run_attempt_id"]
+                if not attempt:
+                    continue
+                usage = payload_of(trow).get("turnTokenUsage")
+                if isinstance(usage, dict):
+                    turn_usage[(trow["thread_id"], attempt)] = usage
+    runs, newest = [], ""
+    for row in rows:
+        payload = payload_of(row)
+        selection = payload.get("modelSelection") or {}
+        options = selection.get("options") if isinstance(selection.get("options"), list) else None
+        attempt = payload.get("activeAttemptId")
+        usage = turn_usage.get((row["thread_id"], attempt)) if isinstance(attempt, str) else None
+        user_msg = payload.get("userMessageId")
+        is_fallback = bool(payload.get("isQuotaFallback")) or (
+            isinstance(user_msg, str) and user_msg.startswith("quota-fallback:")
         )
+        raw_class = payload.get("taskClass") or payload.get("task_class")
+        task_class = raw_class.strip().lower()[:64] if isinstance(raw_class, str) and raw_class.strip() else None
+        stop_reason = clip(payload.get("stopReason") or payload.get("cancellationReason"), 64)
+        started_at = payload.get("startedAt") if isinstance(payload.get("startedAt"), str) else None
+        completed_at = row["completed_at"]
+        requested_at = row["requested_at"]
+        duration_ms = None
+        start_dt = parse_time(started_at) or parse_time(requested_at)
+        end_dt = parse_time(completed_at)
+        if start_dt and end_dt:
+            delta = int((end_dt - start_dt).total_seconds() * 1000)
+            if delta >= 0:
+                duration_ms = delta
+        runs.append(
+            {
+                "runId": row["run_id"],
+                "threadId": row["thread_id"],
+                "ordinal": int(row["ordinal"] or 0),
+                "provider": clip(row["provider"], 64),
+                "providerInstance": clip(row["provider_instance_id"] or selection.get("instanceId"), 64),
+                "model": clip(selection.get("model"), 128),
+                "effort": option_effort(options),
+                "options": options,
+                "status": clip(row["status"], 32) or "completed",
+                "stopReason": stop_reason,
+                "isQuotaFallback": is_fallback,
+                "taskClass": task_class,
+                "turnTokenUsage": usage,
+                "requestedAt": requested_at,
+                "startedAt": started_at,
+                "completedAt": completed_at,
+                "durationMs": duration_ms,
+            }
+        )
+        newest = max(newest, completed_at or "")
+    return runs, newest, True
+
+
+def send(base_url, host, threads, sessions, runs=None):
+    runs = runs or []
+    total = max(len(threads), len(sessions), len(runs), 1)
+    for start in range(0, total, CHUNK):
+        body = {
+            "host": host,
+            "threads": threads[start : start + CHUNK],
+            "nativeSessions": sessions[start : start + CHUNK],
+        }
+        chunk_runs = runs[start : start + CHUNK]
+        if chunk_runs:
+            body["runs"] = chunk_runs
+        post(base_url, body)
 
 
 def t3_service_active():
@@ -265,7 +393,10 @@ def main(argv=None):
             check_schema(connection)
             state = load_state(args.state)
             full = args.full or time.time() - state.get("lastFull", 0) >= FULL_EVERY_SECONDS
-            threads, sessions, newest = collect(connection, since_of(state, full))
+            since = since_of(state, full)
+            threads, sessions, newest = collect(connection, since)
+            runs, newest_run, has_runs = collect_runs(connection, since)
+            newest = max(newest, newest_run)
         finally:
             connection.close()
         environment = environment_of(args.db) if not args.dry_run else None
@@ -273,16 +404,20 @@ def main(argv=None):
         print("t3-thread-collector: %s" % error, file=sys.stderr)
         return 3
     summary = {"host": args.host, "full": full, "threads": len(threads), "nativeSessions": len(sessions)}
+    if has_runs:
+        summary["runs"] = len(runs)
     if args.dry_run:
         summary["sampleThreads"] = threads[:5]
         summary["sampleNativeSessions"] = sessions[:5]
+        if has_runs:
+            summary["sampleRuns"] = runs[:5]
         print(json.dumps(summary, indent=2))
         return 0
     if environment:
         for thread in threads:
             thread["environmentId"] = environment
     try:
-        send(args.base_url, args.host, threads, sessions)
+        send(args.base_url, args.host, threads, sessions, runs)
     except (HTTPError, URLError, OSError) as error:
         print("t3-thread-collector: sync failed: %s" % error, file=sys.stderr)
         return 1

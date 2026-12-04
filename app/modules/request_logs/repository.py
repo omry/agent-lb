@@ -28,6 +28,7 @@ from app.core.utils.client_session import (  # noqa: I001  # fmt: skip
     get_job_id,
     get_lane,
     get_room,
+    get_task_class,
     get_thread_id,
 )
 from app.core.utils.request_id import get_request_id
@@ -198,6 +199,7 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
                 "room": get_room(),
                 "lane": get_lane(),
                 "thread_id": get_thread_id(),
+                "task_class": get_task_class(),
                 "job_id": get_job_id(),
                 "dispatch_id": get_dispatch_id(),
                 "unified_5h_utilization": unified_5h_utilization,

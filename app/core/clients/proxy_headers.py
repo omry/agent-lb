@@ -12,6 +12,7 @@ IGNORE_INBOUND_HEADERS = {
     "x-agent-lb-machine",
     "x-agent-lb-intent",
     "x-agent-lb-lane",
+    "x-agent-lb-thread",
     "x-agent-lb-seat",
     "x-agent-lb-room",
     "x-agent-lb-agent",

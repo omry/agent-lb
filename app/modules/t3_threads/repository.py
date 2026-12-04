@@ -13,14 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.db.models import AdditionalUsageHistory
 from app.db.request_models import RequestLog
 from app.db.session import sqlite_writer_section
-from app.db.t3_models import T3NativeSession, T3Thread
+from app.db.t3_models import T3NativeSession, T3Run, T3Thread
 from app.modules.t3_threads.attribution import (
     CACHE_CREATION_WEIGHT,
     CACHE_READ_WEIGHT,
     HOUR_SECONDS,
     OUTPUT_WEIGHT,
 )
-from app.modules.t3_threads.schemas import SyncNativeSession, SyncThread
+from app.modules.t3_threads.schemas import SyncNativeSession, SyncRun, SyncThread
 
 logger = logging.getLogger(__name__)
 
@@ -45,6 +45,38 @@ THREAD_FIELDS = (
     "archived_at",
     "deleted_at",
 )
+
+
+RUN_FIELDS = (
+    "thread_id",
+    "ordinal",
+    "provider",
+    "provider_instance",
+    "model",
+    "effort",
+    "options_json",
+    "status",
+    "stop_reason",
+    "is_quota_fallback",
+    "task_class",
+    "input_tokens",
+    "cached_input_tokens",
+    "cache_creation_tokens",
+    "output_tokens",
+    "reasoning_tokens",
+    "turn_token_usage_json",
+    "requested_at",
+    "started_at",
+    "completed_at",
+    "duration_ms",
+)
+
+
+def _token_int(usage: dict | None, key: str) -> int | None:
+    if not isinstance(usage, dict):
+        return None
+    value = usage.get(key)
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
 
 
 @dataclass(frozen=True)
@@ -85,10 +117,12 @@ class T3ThreadsRepository:
         threads: Sequence[SyncThread],
         sessions: Sequence[SyncNativeSession],
         now: datetime,
+        runs: Sequence[SyncRun] = (),
     ) -> int:
         insert_fn = _insert(self._session)
         threads = list({thread.thread_id: thread for thread in threads}.values())
         sessions = list({item.native_id: item for item in sessions}.values())
+        runs = list({item.run_id: item for item in runs}.values())
         moved = await self._moved_sessions(host, sessions)
         async with sqlite_writer_section(self._session):
             for start in range(0, len(threads), UPSERT_CHUNK):
@@ -133,6 +167,44 @@ class T3ThreadsRepository:
                             name: statement.excluded[name]
                             for name in ("host", "thread_id", "driver", "provider_instance", "last_seen_at")
                         },
+                    )
+                )
+            for start in range(0, len(runs), UPSERT_CHUNK):
+                rows = [
+                    {
+                        "host": host,
+                        "run_id": run.run_id,
+                        "thread_id": run.thread_id,
+                        "ordinal": run.ordinal,
+                        "provider": run.provider,
+                        "provider_instance": run.provider_instance,
+                        "model": run.model,
+                        "effort": run.effort,
+                        "options_json": run.options,
+                        "status": run.status,
+                        "stop_reason": run.stop_reason,
+                        "is_quota_fallback": run.is_quota_fallback,
+                        "task_class": run.task_class,
+                        "input_tokens": _token_int(run.turn_token_usage, "inputTokens"),
+                        "cached_input_tokens": _token_int(run.turn_token_usage, "cachedInputTokens"),
+                        "cache_creation_tokens": _token_int(run.turn_token_usage, "cacheCreationTokens"),
+                        "output_tokens": _token_int(run.turn_token_usage, "outputTokens"),
+                        "reasoning_tokens": _token_int(run.turn_token_usage, "reasoningTokens"),
+                        "turn_token_usage_json": run.turn_token_usage,
+                        "requested_at": run.requested_at,
+                        "started_at": run.started_at,
+                        "completed_at": run.completed_at,
+                        "duration_ms": run.duration_ms,
+                        "first_seen_at": now,
+                        "last_seen_at": now,
+                    }
+                    for run in runs[start : start + UPSERT_CHUNK]
+                ]
+                statement = insert_fn(T3Run).values(rows)
+                await self._session.execute(
+                    statement.on_conflict_do_update(
+                        index_elements=[T3Run.host, T3Run.run_id],
+                        set_={name: statement.excluded[name] for name in (*RUN_FIELDS, "last_seen_at")},
                     )
                 )
             await self._session.commit()

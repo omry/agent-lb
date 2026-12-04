@@ -266,6 +266,7 @@ def _request_log_row(log: RequestLog) -> FederationRequestLogRow:
         job_id=_clip(getattr(log, "job_id", None), 160),
         lane=_clip(log.lane, 128),
         thread_id=_clip(log.thread_id, 256),
+        task_class=_clip(getattr(log, "task_class", None), 64),
         unified_5h_utilization=log.unified_5h_utilization,
         unified_7d_utilization=log.unified_7d_utilization,
         request_id=log.request_id,

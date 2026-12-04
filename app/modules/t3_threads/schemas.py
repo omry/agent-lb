@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import Field, StringConstraints, model_validator
 
@@ -48,16 +48,61 @@ class SyncNativeSession(DashboardModel):
     provider_instance: str | None = Field(default=None, max_length=64)
 
 
+class SyncRun(DashboardModel):
+    run_id: str = Field(min_length=1)
+    thread_id: str = Field(min_length=1)
+    ordinal: int = 0
+    provider: str | None = Field(default=None, max_length=64)
+    provider_instance: str | None = Field(default=None, max_length=64)
+    model: str | None = Field(default=None, max_length=128)
+    effort: str | None = Field(default=None, max_length=32)
+    options: list[dict[str, Any]] | None = None
+    status: str = Field(min_length=1, max_length=32)
+    stop_reason: str | None = Field(default=None, max_length=64)
+    is_quota_fallback: bool = False
+    task_class: str | None = Field(default=None, max_length=64)
+    turn_token_usage: dict[str, Any] | None = None
+    requested_at: datetime | None = None
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    duration_ms: int | None = None
+
+    @model_validator(mode="after")
+    def _normalize(self) -> SyncRun:
+        for name in ("requested_at", "started_at", "completed_at"):
+            value = getattr(self, name)
+            if value is not None:
+                setattr(self, name, to_utc_naive(value))
+        if self.effort is None and self.options:
+            for item in self.options:
+                if not isinstance(item, dict):
+                    continue
+                if item.get("id") in ("thought_level", "effort", "reasoningEffort"):
+                    raw = item.get("value")
+                    if isinstance(raw, str) and raw.strip():
+                        self.effort = raw.strip().lower()[:32]
+                        break
+        if self.duration_ms is None and self.completed_at is not None:
+            origin = self.started_at or self.requested_at
+            if origin is not None:
+                delta = int((self.completed_at - origin).total_seconds() * 1000)
+                if delta >= 0:
+                    self.duration_ms = delta
+        return self
+
+
 class SyncRequest(DashboardModel):
     host: Host
     threads: list[SyncThread] = Field(default_factory=list, max_length=SYNC_LIMIT)
     native_sessions: list[SyncNativeSession] = Field(default_factory=list, max_length=SYNC_LIMIT)
+    runs: list[SyncRun] = Field(default_factory=list, max_length=SYNC_LIMIT)
 
 
 class SyncResponse(DashboardModel):
     threads: int
     native_sessions: int
     moved_sessions: int
+    runs: int | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class NativeSessionRef(DashboardModel):
