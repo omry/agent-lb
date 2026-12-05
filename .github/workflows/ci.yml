@@ -1,0 +1,279 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    name: Plan checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      guards: ${{ steps.plan.outputs.guards }}
+      python: ${{ steps.plan.outputs.python }}
+      frontend: ${{ steps.plan.outputs.frontend }}
+      macos_menubar: ${{ steps.plan.outputs.macos_menubar }}
+      base: ${{ steps.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - name: Classify changed paths
+        id: plan
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PUSH_BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          python3 - <<'PY'
+          import os
+          import subprocess
+          from pathlib import Path
+
+          event = os.environ["EVENT_NAME"]
+          zero = "0" * 40
+
+          def git(*args: str) -> str:
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          def ref_exists(ref: str) -> bool:
+              return bool(ref) and ref != zero and subprocess.run(
+                  ["git", "rev-parse", "--verify", f"{ref}^{{commit}}"],
+                  stdout=subprocess.DEVNULL,
+                  stderr=subprocess.DEVNULL,
+              ).returncode == 0
+
+          if event == "pull_request":
+              candidate = os.environ.get("PR_BASE_SHA", "")
+              base = git("merge-base", candidate, "HEAD") if ref_exists(candidate) else ""
+          else:
+              candidate = os.environ.get("PUSH_BEFORE_SHA", "")
+              if ref_exists(candidate):
+                  base = candidate
+              elif ref_exists("HEAD~1"):
+                  base = git("rev-parse", "HEAD~1")
+              else:
+                  base = ""
+
+          changed = git("diff", "--name-only", base, "HEAD").splitlines() if base else []
+          changed = [p for p in changed if p]
+
+          def matches(prefixes: tuple[str, ...], exact: set[str] = set()) -> bool:
+              return any(p in exact or p.startswith(prefixes) for p in changed)
+
+          macos_changed = matches(("clients/macos-menubar/",))
+
+          if event == "push" or not base:
+              python_job = "run"
+              frontend_job = "run"
+              macos_job = "run" if macos_changed else "skip"
+          else:
+              workflow_or_root = matches(
+                  (),
+                  {".github/workflows/ci.yml", "Makefile", "check", "pyproject.toml", "uv.lock", "Dockerfile"},
+              )
+              python_changed = workflow_or_root or matches(
+                  ("app/", "tests/", "scripts/", "alembic/", "migrations/"),
+              ) or any(
+                  p.startswith("clients/") and not p.startswith("clients/macos-menubar/")
+                  for p in changed
+              )
+              frontend_changed = workflow_or_root or matches(("frontend/",))
+              python_job = "run" if python_changed else "skip"
+              frontend_job = "run" if frontend_changed else "skip"
+              macos_job = "run" if macos_changed else "skip"
+
+          outputs = {
+              "guards": "run",
+              "python": python_job,
+              "frontend": frontend_job,
+              "macos_menubar": macos_job,
+              "base": base,
+          }
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a", encoding="utf-8") as fh:
+              for key, value in outputs.items():
+                  fh.write(f"{key}={value}\n")
+          print("plan:", outputs)
+          print("changed files:", len(changed))
+          PY
+
+  guards:
+    name: Repo guards
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.guards != 'skip' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      CHECK_BASE: ${{ needs.plan.outputs.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: OSS hygiene guard
+        run: python3 scripts/check_oss_hygiene.py --all
+      - name: File size cap guard
+        run: python3 scripts/check_file_size.py --all
+      - name: Test policy guard
+        run: |
+          if [ -n "$CHECK_BASE" ]; then
+            python3 scripts/check_test_policy.py --base "$CHECK_BASE"
+          else
+            python3 scripts/check_test_policy.py
+          fi
+      - name: Zero-comment hygiene guard
+        run: python3 scripts/check_no_comments.py
+      - name: AGENTS.md context budget (<= 50 lines)
+        run: |
+          lines="$(wc -l < AGENTS.md | tr -d ' ')"
+          echo "AGENTS.md lines: $lines (budget: 50)"
+          test "$lines" -le 50
+      - name: Secret scan (gitleaks)
+        run: |
+          GITLEAKS_VERSION="8.24.2"
+          curl -fsSL "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz" \
+            | tar -xz -C /tmp gitleaks
+          if [ -n "$CHECK_BASE" ]; then
+            /tmp/gitleaks git --no-banner --log-opts="${CHECK_BASE}..HEAD" .
+          else
+            /tmp/gitleaks dir --no-banner .
+          fi
+
+  python:
+    name: Python lint, architecture, migrations, floor, e2e & package
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.python != 'skip' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install Python dependencies
+        run: uv sync --dev --frozen
+      - name: Ruff lint
+        run: uv run ruff check app clients config scripts tests
+      - name: Architecture check
+        run: make architecture-check
+      - name: Migration check (SQLite)
+        run: make migration-check
+      - name: Core floor tests
+        run: |
+          PYTHONFAULTHANDLER=1 uv run pytest -v -ra \
+            -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true \
+            --timeout=180 --timeout-method=thread --durations=20 \
+            tests/floor \
+            --ignore=tests/floor/test_codex_seat_home.py \
+            --ignore=tests/floor/test_hook_dispatcher.py \
+            --ignore=tests/floor/test_hook_dispatcher_destructive_policy.py \
+            --ignore=tests/floor/test_hook_dispatcher_floor_failures.py \
+            --ignore=tests/floor/test_hook_dispatcher_guard_policy.py \
+            --ignore=tests/floor/test_hook_dispatcher_install_guards.py \
+            --ignore=tests/floor/test_hook_dispatcher_matchers.py \
+            --ignore=tests/floor/test_hook_dispatcher_processes.py \
+            --ignore=tests/floor/test_hook_dispatcher_registry.py \
+            --ignore=tests/floor/test_host_credential_guard.py \
+            --ignore=tests/floor/test_lb_reboot_drill_guard.py \
+            --ignore=tests/floor/test_policy_core.py \
+            --ignore=tests/floor/test_provider_cli_guard.py \
+            --ignore=tests/floor/test_railway_guard_pre_ga.py \
+            --ignore=tests/floor/test_railway_write_guard.py \
+            --ignore=tests/floor/test_relay_launcher_heredoc.py \
+            --ignore=tests/floor/test_skill_guard.py \
+            --ignore=tests/floor/test_t3_threads_burn.py \
+            --ignore=tests/floor/test_wrapped_agent_home_hooks.py
+      - name: E2E tests
+        run: make test-e2e
+      - name: Package wheel & verify assets
+        run: make package
+
+  frontend:
+    name: Frontend lint, typecheck & build
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.frontend != 'skip' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Lint and typecheck
+        run: bun run lint
+      - name: Build bundle
+        run: bun run build
+
+  macos-menubar:
+    name: macOS menubar Swift build
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.macos_menubar != 'skip' }}
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build Swift package
+        working-directory: clients/macos-menubar
+        run: swift build
+      - name: Lint Info.plist
+        run: plutil -lint clients/macos-menubar/Resources/Info.plist
+
+  passed:
+    name: CI passed
+    needs: [plan, guards, python, frontend, macos-menubar]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Verify every job passed or was skipped by plan
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import sys
+
+          needs = json.loads(os.environ["NEEDS"])
+          plan = (needs.get("plan") or {}).get("outputs") or {}
+          bad = []
+          if (needs.get("plan") or {}).get("result") != "success":
+              bad.append(f"plan: {(needs.get('plan') or {}).get('result', 'missing')}")
+          for job, info in needs.items():
+              result = info.get("result")
+              print(f"{job}: {result}")
+              if job == "plan" or result == "success":
+                  continue
+              key = job.replace("-", "_")
+              if result == "skipped" and plan.get(key) == "skip":
+                  continue
+              bad.append(f"{job}: {result}")
+          if bad:
+              print("Not passed:\n  " + "\n  ".join(bad), file=sys.stderr)
+              sys.exit(1)
+          PY
