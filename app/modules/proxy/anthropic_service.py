@@ -3,23 +3,17 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import sys
 import time
-from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Coroutine, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from functools import partial
 from typing import Any
 
 import aiohttp
-from yarl import URL
 
 from app.core import upload_admission
 from app.core.anthropic.entrypoint_label import relabel_billing_block
 from app.core.anthropic.extra_usage import EXTRA_USAGE_QUOTA_KEY as _ANTHROPIC_EXTRA_USAGE_QUOTA_KEY
-from app.core.anthropic.extra_usage import (
-    extra_usage_blocked,
-)
 from app.core.anthropic.extra_usage import (
     extra_usage_tripwire_error as _extra_usage_tripwire_error,
 )
@@ -30,7 +24,6 @@ from app.core.anthropic.models import (
     AnthropicErrorEvent,
     AnthropicMessageRequest,
     AnthropicUsage,
-    cache_creation_1h_tokens,
 )
 from app.core.anthropic.parsing import (
     AnthropicResponseMetadata,
@@ -43,36 +36,20 @@ from app.core.anthropic.parsing import (
 )
 from app.core.anthropic.quota_headers import capture_unified_headers
 from app.core.anthropic.quota_headers import parse_unified_utilization as _parse_unified_utilization
-from app.core.anthropic.quota_keys import model_quota_key
 from app.core.anthropic.response_observability import observe_anthropic_response, upstream_requested_model
 from app.core.auth.refresh import classify_refresh_error
-from app.core.balancer import TRAFFIC_CLASS_FOREGROUND, TrafficClass
 from app.core.balancer.error_rules import match_error_rule
-from app.core.balancer.exclusions import active_model_exclusions
 from app.core.balancer.types import UpstreamError
-from app.core.clients import upstream_body
-from app.core.clients.http import lease_http_session
 from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.eval_guard import strip_eval_web_tools
-from app.core.identity import RequestIdentity, attach_member, get_request_identity
 from app.core.providers import (
     ANTHROPIC_PROVIDER_NAME,
-    get_anthropic_compat_profile,
 )
 from app.core.providers.request_body import prepare_provider_body
-from app.core.utils.client_session import get_dispatch_id
 from app.core.utils.request_id import ensure_request_id
-from app.core.utils.time import naive_utc_to_epoch, utcnow
-from app.db.models import Account, AccountStatus, AdditionalUsageHistory, StickySessionKind, UsageHistory
-from app.modules.accounts.credits import (
-    CREDITS_USAGE_WINDOW,
-    OPENROUTER_PROVIDER_NAME,
-    credits_exhausted,
-    window_from_usage,
-)
+from app.db.models import Account
 from app.modules.accounts.subscription_status import ANTHROPIC_OAUTH_ORGANIZATION_BLOCK
-from app.modules.api_keys.service import ApiKeysService
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy import limit_backoff, quota_cooldown_store, selection_refusal
 from app.modules.proxy._service.support import _request_log_useragent_fields
@@ -86,13 +63,7 @@ from app.modules.proxy.anthropic_account_guard import (
     anthropic_fast_mode_requested,
     anthropic_reasoning_effort,
     anthropic_request_session_id,
-    anthropic_session_header,
-    circuit_open_error,
     close_async_iterator,
-    count_tokens_quota_key,
-    derive_anthropic_session_material,
-    frame_end_to_end_headers,
-    hash_for_key,
     is_client_stream_error,
     is_fable_model,
     messages_provider_name,
@@ -100,14 +71,11 @@ from app.modules.proxy.anthropic_account_guard import (
     messages_sticky_key,
     no_available_accounts_code,
     provider_label,
-    provider_name_for_model,
-    quota_cooldown_code,
     release_upstream_response,
     request_id_from_headers,
     resolve_planner_model,
     sse_event_boundary,
     stall_bounded_chunks,
-    sticky_prefix,
 )
 from app.modules.proxy.anthropic_account_guard import (
     messages_affinity_quota_key as _messages_affinity_quota_key,
@@ -116,7 +84,21 @@ from app.modules.proxy.anthropic_cache_policy import apply_cache_tier as _apply_
 from app.modules.proxy.anthropic_connect_retry import (
     ConnectRetryingResponse,
     UpstreamStallTimeout,
-    compression_deadline_error,
+)
+from app.modules.proxy.anthropic_count_tokens import (
+    _FRAME_UNAVAILABLE_STATUSES,
+    AnthropicCountTokensMixin,
+    AnthropicCountTokensResult,
+    AnthropicFrameResult,
+    AnthropicResolvedCountTokensRequest,
+    _upload_admission_error,
+)
+from app.modules.proxy.anthropic_eligibility import (
+    _ANTHROPIC_FABLE_ACCESS_QUOTA_KEY,
+    _ANTHROPIC_FABLE_ACCESS_WINDOW,
+    _ANTHROPIC_FABLE_SCOPED_WEEKLY_QUOTA_KEY,
+    _ANTHROPIC_FABLE_SCOPED_WEEKLY_WINDOW,
+    _FABLE_SCOPED_FRESH_SECONDS,
 )
 from app.modules.proxy.anthropic_outbound_headers import build_anthropic_headers
 from app.modules.proxy.anthropic_pool_wait import (
@@ -130,17 +112,14 @@ from app.modules.proxy.anthropic_rate_limits import (
     rate_limit_error_from_response,
 )
 from app.modules.proxy.anthropic_retry_backoff import overloaded_backoff_jitter
-from app.modules.proxy.anthropic_selection_details import AnthropicSelectionDetails
+from app.modules.proxy.anthropic_selection import _anthropic_sticky_key
 from app.modules.proxy.anthropic_thread_anchor import ThreadAnchor
 from app.modules.proxy.anthropic_transient_status import TRANSIENT_UPSTREAM_STATUSES, exhausted_error_code
-from app.modules.proxy.anthropic_transport import AnthropicTransport, upstream_base_url
 from app.modules.proxy.anthropic_upstream_error_body import (
     error_type_for_status,
     read_error_details,
     read_error_message,
 )
-from app.modules.proxy.caller_policy import resolve_caller_selection_policy
-from app.modules.proxy.claude_codex_bridge import estimate_claude_input_tokens
 from app.modules.proxy.claude_model_identity import with_route_model_identity
 from app.modules.proxy.compat_errors import STOP_STATUS, pool_exhausted, refresh_due, refuses_plan, rejects_key
 from app.modules.proxy.error_rule_actions import (
@@ -149,14 +128,10 @@ from app.modules.proxy.error_rule_actions import (
     rule_error_code,
     rule_error_message,
 )
-from app.modules.proxy.load_balancer import LoadBalancer, selectable_accounts
-from app.modules.proxy.mirror_tokens import MirrorTokenRefresh
+from app.modules.proxy.load_balancer import LoadBalancer
 from app.modules.proxy.openrouter_usage import chat_usage, collect_chat_usage
-from app.modules.proxy.quota_eligibility_cache import AnthropicQuotaEligibility, get_quota_eligibility_cache
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
-from app.modules.proxy.request_policy import resolve_model_alias
-from app.modules.proxy.runtime_state import AccountLease, AccountLeaseKind
-from app.modules.request_logs.pending import track_request_log_task
+from app.modules.proxy.runtime_state import AccountLease
 from app.modules.usage.anthropic_live_quota import observe_anthropic_quota
 
 logger = logging.getLogger(__name__)
@@ -164,27 +139,8 @@ logger = logging.getLogger(__name__)
 _STREAM_CHUNK_SIZE = 8192
 _MAX_SELECTION_ATTEMPTS = 4
 
-
-_ANTHROPIC_FABLE_ACCESS_QUOTA_KEY = "anthropic_fable_access"
-_ANTHROPIC_FABLE_ACCESS_WINDOW = "primary"
-
-
-_ANTHROPIC_FABLE_SCOPED_WEEKLY_QUOTA_KEY = "anthropic_fable_scoped_weekly"
-_ANTHROPIC_FABLE_SCOPED_WEEKLY_WINDOW = "primary"
-
-
-_FABLE_SCOPED_FRESH_SECONDS = 21600
-_FRAME_UNAVAILABLE_STATUSES = frozenset(
-    {AccountStatus.PAUSED, AccountStatus.REAUTH_REQUIRED, AccountStatus.EXCHANGE_UNCERTAIN, AccountStatus.DEACTIVATED}
-)
-
-
 _OVERLOADED_RETRY_SLEEP: Callable[[float], Awaitable[None]] = asyncio.sleep
-
-
 _CONNECT_RETRY_SLEEP: Callable[[float], Awaitable[None]] = asyncio.sleep
-
-
 _OVERLOADED_RETRY_JITTER: Callable[[], float] = overloaded_backoff_jitter
 
 
@@ -206,37 +162,7 @@ class AnthropicResolvedMessageRequest:
     quota_key: str
 
 
-@dataclass(frozen=True, slots=True)
-class AnthropicResolvedCountTokensRequest:
-    body: Mapping[str, Any]
-    model: str
-    provider_name: str
-
-
-@dataclass(frozen=True, slots=True)
-class AnthropicCountTokensResult:
-    status_code: int
-    body: bytes
-    media_type: str
-
-
-@dataclass(frozen=True, slots=True)
-class AnthropicFrameResult:
-    status_code: int
-    body: bytes
-    headers: Mapping[str, str]
-
-
-def _upload_admission_error(exc: upload_admission.UploadAdmissionTimeout) -> tuple[str, str]:
-    code = (
-        "upload_admission_rejected"
-        if isinstance(exc, upload_admission.UploadAdmissionRejected)
-        else "upload_admission_timeout"
-    )
-    return code, upload_admission.failure_message(exc)
-
-
-class AnthropicProxyService(AnthropicSelectionDetails, MirrorTokenRefresh, AnthropicTransport):
+class AnthropicProxyService(AnthropicCountTokensMixin):
     def __init__(self, repo_factory: ProxyRepoFactory) -> None:
         self._repo_factory = repo_factory
         self._load_balancer = LoadBalancer(repo_factory)
@@ -1104,971 +1030,22 @@ class AnthropicProxyService(AnthropicSelectionDetails, MirrorTokenRefresh, Anthr
             quota_key=quota_key,
         )
 
-    async def frame_request(
-        self,
-        method: str,
-        path_and_query: str,
-        body: bytes,
-        inbound_headers: Mapping[str, str],
-        *,
-        api_key: ApiKeyData | None = None,
-    ) -> AnthropicFrameResult:
-        normalized_headers = {key.lower(): value for key, value in inbound_headers.items()}
-        session_id = anthropic_session_header(inbound_headers) or normalized_headers.get("x-agent-lb-seat")
-        useragent, useragent_group = _request_log_useragent_fields(inbound_headers)
-        require_claude_code_client(useragent_group)
-        account = await self._frame_account()
-        started_at = time.monotonic()
-        status = "error"
-        error_code = "upstream_error"
-        unified_headers: dict[str, str] | None = None
-        quota_observed_at: datetime | None = None
-        try:
-            token = await self._fresh_access_token(account)
-            url = URL(upstream_base_url(ANTHROPIC_PROVIDER_NAME).rstrip("/") + path_and_query, encoded=True)
-            async with lease_http_session() as session:
-                for attempt in range(2):
-                    headers = build_anthropic_headers(inbound_headers, token)
-                    seat = normalized_headers.get("x-agent-lb-seat")
-                    if seat:
-                        headers["x-agent-lb-seat"] = seat
-                    headers = frame_end_to_end_headers(headers)
-                    async with session.request(
-                        method,
-                        url,
-                        headers=headers,
-                        data=body,
-                        timeout=aiohttp.ClientTimeout(total=30),
-                        allow_redirects=False,
-                        auto_decompress=False,
-                    ) as resp:
-                        unified_headers = capture_unified_headers(resp.headers)
-                        quota_observed_at = datetime.now(timezone.utc).replace(tzinfo=None)
-                        raw = await resp.read()
-                        result = AnthropicFrameResult(resp.status, raw, frame_end_to_end_headers(resp.headers))
-                    if result.status_code != 401 or attempt == 1:
-                        status = "success" if result.status_code < 400 else "error"
-                        error_code = None if status == "success" else f"http_{result.status_code}"
-                        return result
-                    token = await self._fresh_access_token(account, rejected_access_token=token)
-        except AnthropicProxyError as exc:
-            error_code = exc.code
-            raise
-        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-            raise AnthropicProxyError(502, "Anthropic frame upstream request failed", code="upstream_error") from exc
-        finally:
-            await self._persist_request_log(
-                account=account,
-                provider_name=ANTHROPIC_PROVIDER_NAME,
-                request_id=ensure_request_id(request_id_from_headers(inbound_headers)),
-                model="frame",
-                started_at=started_at,
-                status=status,
-                error_code=error_code,
-                api_key=api_key,
-                session_id=session_id,
-                useragent=useragent,
-                useragent_group=useragent_group,
-                unified_headers=unified_headers,
-                quota_observed_at=quota_observed_at,
-                unified_5h_utilization=_parse_unified_utilization(
-                    (unified_headers or {}).get("anthropic-ratelimit-unified-5h-utilization")
-                ),
-                unified_7d_utilization=_parse_unified_utilization(
-                    (unified_headers or {}).get("anthropic-ratelimit-unified-7d-utilization")
-                ),
-                request_kind="frame",
-            )
-        raise AssertionError("Frame retry loop exhausted")
-
-    async def count_tokens(
-        self,
-        body: Mapping[str, Any],
-        inbound_headers: Mapping[str, str],
-        *,
-        model: str,
-        api_key: ApiKeyData | None = None,
-    ) -> AnthropicCountTokensResult:
-        resolved_request = await self.resolve_count_tokens_request(body, model=model)
-        body = resolved_request.body
-        model = resolved_request.model
-        provider_name = resolved_request.provider_name
-        if not get_anthropic_compat_profile(provider_name).supports_upstream_count_tokens:
-            estimated = estimate_claude_input_tokens(body)
-            return AnthropicCountTokensResult(
-                status_code=200,
-                body=json.dumps({"input_tokens": estimated}).encode(),
-                media_type="application/json",
-            )
-
-        if provider_name == ANTHROPIC_PROVIDER_NAME:
-            require_claude_code_client(_request_log_useragent_fields(inbound_headers)[1])
-        started_at = time.monotonic()
-        session_id = anthropic_session_header(inbound_headers)
-        nbytes = len(json.dumps(body, separators=(",", ":")).encode())
-        upload_class = upload_admission.upload_class(inbound_headers)
-        excluded_account_ids: set[str] = set()
-        last_result: AnthropicCountTokensResult | None = None
-        last_error: AnthropicProxyError | None = None
-        for _ in range(3):
-            try:
-                account, lease = await self._select_account(
-                    model,
-                    provider_name=provider_name,
-                    exclude_account_ids=excluded_account_ids,
-                    sticky_key=None,
-                    quota_key=count_tokens_quota_key(provider_name),
-                    api_key=api_key,
-                    lease_kind="response_create",
-                )
-            except (selection_refusal.SelectionRefusal, AnthropicProxyError):
-                if last_result is not None:
-                    return last_result
-                if last_error is not None:
-                    raise last_error
-                raise
-            excluded_account_ids.add(account.id)
-            lease_holder = AccountLeaseHolder(self._load_balancer, lease)
-            circuit_guard = AnthropicCircuitGuard(account.id, provider_name)
-            try:
-                try:
-                    await circuit_guard.enter()
-                except CircuitBreakerOpenError:
-                    last_error = circuit_open_error(provider_label(provider_name))
-                    continue
-                access_token = await self._fresh_access_token(account)
-                headers = build_anthropic_headers(inbound_headers, access_token, provider_name=provider_name)
-                async with admitted_http_session(account, session_id, nbytes, upload_class) as (
-                    session,
-                    admission_stack,
-                ):
-                    async with self._open_count_tokens_response(
-                        session,
-                        provider_name=provider_name,
-                        headers=headers,
-                        json_body=body,
-                    ) as resp:
-                        await admission_stack.aclose()
-                        raw = await resp.read()
-                        await circuit_guard.record_http_status(resp.status)
-                        media_type = resp.headers.get("content-type") or "application/json"
-                        result = AnthropicCountTokensResult(
-                            status_code=resp.status, body=raw, media_type=media_type
-                        )
-                        if resp.status in {401, 429} or resp.status >= 500:
-                            last_result = result
-                            continue
-                        return result
-            except WarmupBusy as exc:
-                raise AnthropicProxyError(503, "Warm-up concurrency is full", code="warmup_concurrency") from exc
-            except upload_admission.UploadAdmissionTimeout as exc:
-                code, message = _upload_admission_error(exc)
-                useragent, useragent_group = _request_log_useragent_fields(inbound_headers)
-                await self._persist_request_log(
-                    account=account,
-                    provider_name=provider_name,
-                    request_id=ensure_request_id(request_id_from_headers(inbound_headers)),
-                    model=model,
-                    started_at=started_at,
-                    status="error",
-                    error_code=code,
-                    error_message=message,
-                    api_key=api_key,
-                    session_id=session_id,
-                    useragent=useragent,
-                    useragent_group=useragent_group,
-                )
-                raise AnthropicProxyError(503, message, code=code) from exc
-            except upstream_body.CompressionDeadlineExceeded as exc:
-                raise compression_deadline_error() from exc
-            except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
-                await circuit_guard.record_failure(exc)
-                last_error = AnthropicProxyError(
-                    502,
-                    f"{provider_label(provider_name)} count_tokens upstream request failed: {exc}",
-                    code="upstream_error",
-                )
-                continue
-            finally:
-                await circuit_guard.release()
-                await lease_holder.release()
-        if last_result is not None:
-            return last_result
-        if last_error is not None:
-            raise last_error
-        raise AnthropicProxyError(503, f"No available {provider_label(provider_name)} account", code="no_accounts")
-
-    async def resolve_count_tokens_request(
-        self,
-        body: Mapping[str, Any],
-        *,
-        model: str,
-    ) -> AnthropicResolvedCountTokensRequest:
-        provider_name = provider_name_for_model(model)
-        effective_model = resolve_planner_model(model)
-        if effective_model != model:
-            model = effective_model
-            provider_name = provider_name_for_model(model)
-            body = {**body, "model": model}
-        return AnthropicResolvedCountTokensRequest(
-            body=body,
-            model=model,
-            provider_name=provider_name,
-        )
-
-    async def _frame_account(self) -> Account:
-        account_id = get_settings().anthropic_frame_account_id
-        async with self._repo_factory() as repos:
-            account = await repos.accounts.get_by_id(account_id)
-            if account is not None:
-                repos.accounts.session.expunge(account)
-        if (
-            account is None
-            or account.provider != ANTHROPIC_PROVIDER_NAME
-            or account.status in _FRAME_UNAVAILABLE_STATUSES
-        ):
-            raise AnthropicProxyError(
-                503,
-                f"Frame account {account_id} is unavailable; set AGENT_LB_ANTHROPIC_FRAME_ACCOUNT_ID "
-                "to an active Anthropic account that owns the artifact.",
-                code="frame_account_unavailable",
-            )
-        return account
-
-    async def _select_account(
-        self,
-        model: str,
-        *,
-        provider_name: str,
-        exclude_account_ids: set[str],
-        sticky_key: str | None,
-        quota_key: str,
-        api_key: ApiKeyData | None = None,
-        traffic_class: TrafficClass = TRAFFIC_CLASS_FOREGROUND,
-        lease_kind: AccountLeaseKind | None = None,
-    ) -> tuple[Account, AccountLease | None]:
-        if provider_name == ANTHROPIC_PROVIDER_NAME:
-            quota_key = model_quota_key(model, quota_key)
-        eligibility = await self._provider_quota_eligibility(
-            provider_name, quota_key, model=model, attempted_account_ids=exclude_account_ids
-        )
-        if provider_name == ANTHROPIC_PROVIDER_NAME and not eligibility.account_ids and eligibility.blocked_count == 0:
-            async with self._repo_factory() as repos:
-                has_accounts = any(
-                    account.provider == provider_name for account in await repos.accounts.list_accounts()
-                )
-            if has_accounts:
-                raise selection_refusal.SelectionRefusal(
-                    429, "No selectable Anthropic account", code=no_available_accounts_code(provider_name)
-                )
-        if not eligibility.account_ids and eligibility.blocked_count == 0 and provider_name in {"glm", "kimi"}:
-            async with self._repo_factory() as repos:
-                has_no_balance = any(
-                    account.provider == provider_name
-                    and account.status == AccountStatus.PAUSED
-                    and (account.deactivation_reason or "").startswith("balance_exhausted:")
-                    for account in await repos.accounts.list_accounts()
-                )
-            if has_no_balance:
-                raise selection_refusal.SelectionRefusal(
-                    503,
-                    f"No balance for {provider_label(provider_name)}; restore balance and reactivate the account.",
-                    code="balance_exhausted",
-                )
-        if not eligibility.account_ids and eligibility.blocked_count > 0:
-            reset_suffix = (
-                f" Reset at {datetime.fromtimestamp(eligibility.next_reset_at, tz=timezone.utc).isoformat()}."
-                if eligibility.next_reset_at is not None
-                else ""
-            )
-            hold_suffix = (
-                f" Operator holds exclude {eligibility.model_hold_count} of those accounts."
-                if eligibility.model_hold_count
-                else ""
-            )
-            weekly_suffix = (
-                f" All-model weekly quota is exhausted on {eligibility.weekly_exhausted_count} of those accounts."
-                if eligibility.weekly_exhausted_count
-                else ""
-            )
-            raise selection_refusal.SelectionRefusal(
-                429,
-                (
-                    f"All {provider_label(provider_name)} accounts are cooling down "
-                    f"for quota '{quota_key}'.{reset_suffix}"
-                    if eligibility.cooldown_blocked_count == eligibility.blocked_count
-                    else f"No {provider_label(provider_name)} accounts are currently eligible "
-                    f"for quota '{quota_key}'.{weekly_suffix}{hold_suffix}{reset_suffix}"
-                ),
-                code=quota_cooldown_code(provider_name),
-                retry_at=eligibility.next_reset_at,
-            )
-        app_settings = get_settings()
-        caller_policy = resolve_caller_selection_policy(api_key, traffic_class=traffic_class)
-        scoped_account_ids = caller_policy.scoped_account_ids
-
-        hold_until_exhausted = app_settings.anthropic_sticky_hold_until_exhausted
-        select = partial(
-            self._load_balancer.select_account,
-            model=model,
-            provider=provider_name,
-            exclude_account_ids=exclude_account_ids,
-            ignore_primary_quota_account_ids=eligibility.paid_fallback_account_ids,
-            burn_first_account_ids=eligibility.burn_first_account_ids,
-            burn_first_sticky_drain=bool(eligibility.burn_first_account_ids)
-            and app_settings.anthropic_fable_sticky_drain_enabled
-            and not hold_until_exhausted,
-            sticky_key=sticky_key,
-            sticky_kind=StickySessionKind.CODEX_SESSION if sticky_key else None,
-            prefer_earlier_reset_accounts=True,
-            prefer_earlier_reset_window="secondary",
-            routing_strategy="usage_weighted",
-            budget_threshold_pct=100.0 if hold_until_exhausted else 95.0,
-            headroom_reallocate=app_settings.anthropic_sticky_headroom_reallocation_enabled
-            and not hold_until_exhausted,
-            caller_policy=caller_policy,
-            lease_kind=lease_kind,
-        )
-        eligible_account_ids = (
-            [account_id for account_id in eligibility.account_ids if account_id in scoped_account_ids]
-            if scoped_account_ids is not None
-            else eligibility.account_ids
-        )
-        preferred = (
-            [account_id for account_id in eligibility.preferred_account_ids if account_id in scoped_account_ids]
-            if scoped_account_ids is not None
-            else eligibility.preferred_account_ids
-        )
-        selection = await select(account_ids=preferred if preferred else eligible_account_ids)
-        if selection.account is None and preferred and len(preferred) < len(eligible_account_ids):
-            selection = await select(account_ids=eligible_account_ids)
-        if selection.account is None:
-            labeled = f"No available {provider_label(provider_name)} accounts"
-            raw_fallback = selection.error_message or labeled
-            fallback = labeled if raw_fallback.startswith("No available accounts") else raw_fallback
-            message, retry_at = await self._selection_failure_details(
-                model=model,
-                quota_key=quota_key,
-                provider_name=provider_name,
-                fallback=fallback,
-                quota_reset_at=eligibility.next_reset_at,
-                quota_blocked_count=eligibility.blocked_count,
-                quota_candidate_count=len(eligibility.account_ids),
-                quota_cooldown_blocked_count=eligibility.cooldown_blocked_count,
-                quota_cooldown_reset_at=eligibility.cooldown_reset_at,
-                model_hold_count=eligibility.model_hold_count,
-                weekly_exhausted_count=eligibility.weekly_exhausted_count,
-                selection_error_code=selection.error_code,
-                selection_error_message=selection.error_message,
-                selection_retry_at=int(selection.retry_at.timestamp()) if selection.retry_at is not None else None,
-                selection_cooldown_count=sum(
-                    1
-                    for excluded in selection.excluded_accounts
-                    if excluded.cooldown_until is not None and excluded.cooldown_until.timestamp() > time.time()
-                ),
-            )
-            raise selection_refusal.SelectionRefusal(
-                503,
-                message,
-                code=selection.error_code or no_available_accounts_code(provider_name),
-                retry_at=retry_at,
-            )
-        return selection.account, selection.lease
-
-    async def _provider_quota_eligibility(
-        self,
-        provider_name: str,
-        quota_key: str,
-        *,
-        model: str | None = None,
-        attempted_account_ids: Collection[str] = (),
-    ) -> AnthropicQuotaEligibility:
-        if provider_name == ANTHROPIC_PROVIDER_NAME:
-            quota_key = model_quota_key(model, quota_key)
-        if provider_name == OPENROUTER_PROVIDER_NAME:
-            return await self._openrouter_credit_eligibility()
-        quota_as_of = utcnow()
-        now = naive_utc_to_epoch(quota_as_of)
-        cache = get_quota_eligibility_cache()
-        key = (provider_name, quota_key, model)
-        cached = cache.get(key, now=now, attempted_account_ids=attempted_account_ids)
-        if cached is not None:
-            return cached
-        gen = cache.generation
-        settings = get_settings()
-        fable_routing = provider_name == ANTHROPIC_PROVIDER_NAME and settings.anthropic_fable_routing_enabled
-
-        extra_usage_gate = provider_name == ANTHROPIC_PROVIDER_NAME and quota_key != count_tokens_quota_key(
-            provider_name
-        )
-        async with self._repo_factory() as repos:
-            provider_accounts = [
-                account for account in await repos.accounts.list_accounts() if account.provider.lower() == provider_name
-            ]
-
-            account_ids = [account.id for account in selectable_accounts(provider_accounts)]
-            request_quota_cooldowns = await quota_cooldown_store.latest(
-                repos.additional_usage, quota_key, account_ids, seat_wide=extra_usage_gate
-            )
-            extra_usage_tripwires: dict[str, AdditionalUsageHistory] = {}
-            if extra_usage_gate:
-                extra_usage_tripwires = await repos.additional_usage.latest_by_account(
-                    _ANTHROPIC_EXTRA_USAGE_QUOTA_KEY,
-                    quota_cooldown_store.COOLDOWN_WINDOW,
-                    account_ids=account_ids,
-                )
-
-            primary_usage: dict[str, UsageHistory] = {}
-            primary_exhaustion: dict[str, int] = {}
-            primary_headroom_recorded_at: dict[str, int] = {}
-            credit_enabled_exhausted_account_ids: frozenset[str] = frozenset()
-            if extra_usage_gate:
-                primary_usage = await repos.usage.latest_by_account(window="primary", account_ids=account_ids)
-                primary_headroom_recorded_at = {
-                    account_id: naive_utc_to_epoch(entry.recorded_at)
-                    for account_id, entry in primary_usage.items()
-                    if entry.used_percent is not None and float(entry.used_percent) < 100.0
-                }
-                primary_exhaustion = {
-                    account_id: int(entry.reset_at)
-                    for account_id, entry in primary_usage.items()
-                    if entry.used_percent is not None
-                    and float(entry.used_percent) >= 100.0
-                    and entry.reset_at is not None
-                    and int(entry.reset_at) > now
-                }
-                credit_enabled_exhausted_account_ids = frozenset(
-                    account_id
-                    for account_id, entry in primary_usage.items()
-                    if account_id in primary_exhaustion
-                    and (
-                        entry.credits_unlimited is True
-                        or (
-                            entry.credits_has is True
-                            and entry.credits_balance is not None
-                            and float(entry.credits_balance) > 0.0
-                        )
-                    )
-                )
-            weekly_usage_used_percent: dict[str, float] = {}
-            secondary_exhaustion: dict[str, int | None] = {}
-            secondary_usage: dict[str, UsageHistory] = {}
-            if extra_usage_gate or fable_routing:
-                secondary_usage = await repos.usage.latest_by_account(window="secondary", account_ids=account_ids)
-                weekly_usage_used_percent = {
-                    account_id: float(entry.used_percent) for account_id, entry in secondary_usage.items()
-                }
-                secondary_exhaustion = {
-                    account_id: int(entry.reset_at) if entry.reset_at is not None else None
-                    for account_id, entry in secondary_usage.items()
-                    if entry.used_percent is not None
-                    and float(entry.used_percent) >= 100.0
-                    and (entry.reset_at is None or int(entry.reset_at) > now)
-                }
-            extra_usage_blocks = {
-                account_id: tripwire.reset_at
-                for account_id, tripwire in extra_usage_tripwires.items()
-                if extra_usage_blocked(
-                    tripwire,
-                    primary_usage.get(account_id),
-                    secondary_usage.get(account_id),
-                    now=quota_as_of,
-                    route_paid_extra=settings.anthropic_route_to_extra_usage,
-                )
-            }
-            fable_access_markers: dict[str, tuple[float, int | None]] = {}
-            fable_scoped_markers: dict[str, tuple[float, int | None, int]] = {}
-            if fable_routing:
-                fable_access = await repos.additional_usage.latest_by_account(
-                    _ANTHROPIC_FABLE_ACCESS_QUOTA_KEY,
-                    _ANTHROPIC_FABLE_ACCESS_WINDOW,
-                    account_ids=account_ids,
-                )
-                fable_access_markers = {
-                    account_id: (float(entry.used_percent), entry.reset_at)
-                    for account_id, entry in fable_access.items()
-                }
-                fable_scoped = await repos.additional_usage.latest_by_account(
-                    _ANTHROPIC_FABLE_SCOPED_WEEKLY_QUOTA_KEY,
-                    _ANTHROPIC_FABLE_SCOPED_WEEKLY_WINDOW,
-                    account_ids=account_ids,
-                )
-
-                fable_scoped_markers = {
-                    account_id: (
-                        float(entry.used_percent),
-                        entry.reset_at,
-                        naive_utc_to_epoch(entry.recorded_at),
-                    )
-                    for account_id, entry in fable_scoped.items()
-                }
-
-        fable_request = fable_routing and is_fable_model(model)
-        model_holds = active_model_exclusions(resolve_model_alias(model), now) if fable_request else {}
-        threshold = settings.anthropic_fable_weekly_max_used_percent if fable_routing else 0.0
-        scoped_threshold = settings.anthropic_fable_scoped_max_used_percent if fable_routing else 0.0
-
-        def _weekly_used(account_id: str) -> float:
-            return weekly_usage_used_percent.get(account_id, 0.0)
-
-        def _fresh_scoped_percent(account_id: str) -> float | None:
-
-            marker = fable_scoped_markers.get(account_id)
-            if marker is None:
-                return None
-            scoped_used_percent, _scoped_reset_at, recorded_epoch = marker
-            if now - recorded_epoch >= _FABLE_SCOPED_FRESH_SECONDS:
-                return None
-            return scoped_used_percent
-
-        def _has_fresh_capable_fable_marker(account_id: str) -> bool:
-            marker = fable_access_markers.get(account_id)
-            if marker is None:
-                return False
-            marker_used_percent, marker_reset_at = marker
-            if marker_used_percent >= 100.0:
-                return False
-            return marker_reset_at is None or marker_reset_at > now
-
-        model_scope_account_ids = account_ids
-        preferred_fable_account_ids: frozenset[str] = frozenset()
-        if fable_request:
-            model_scope_account_ids = []
-            preferred_ids: set[str] = set()
-            for account_id in account_ids:
-                scoped_percent = _fresh_scoped_percent(account_id)
-
-                model_scope_account_ids.append(account_id)
-                if (
-                    scoped_percent is not None
-                    or _weekly_used(account_id) < threshold
-                    or _has_fresh_capable_fable_marker(account_id)
-                ):
-                    preferred_ids.add(account_id)
-            preferred_fable_account_ids = frozenset(preferred_ids)
-
-        eligible_ids: list[str] = []
-        blocked_reset_by_account_id: dict[str, int] = {}
-        blocked_count = 0
-        model_hold_count = 0
-        weekly_exhausted_count = 0
-        request_quota_blocked_account_ids: set[str] = set()
-
-        route_paid_extra = settings.anthropic_route_to_extra_usage
-
-        for account_id in model_scope_account_ids:
-            if account_id in model_holds:
-                model_hold_count += 1
-                blocked_count += 1
-                blocked_reset_by_account_id[account_id] = int(model_holds[account_id])
-                continue
-
-            held = limit_backoff.hold_until(
-                account_id, request_quota_cooldowns.get(account_id), now, primary_headroom_recorded_at.get(account_id)
-            )
-            if held is not None:
-                blocked_count += 1
-                request_quota_blocked_account_ids.add(account_id)
-                blocked_reset_by_account_id[account_id] = held
-                continue
-
-            if extra_usage_gate and not route_paid_extra and account_id in secondary_exhaustion:
-                blocked_count += 1
-                if fable_request:
-                    weekly_exhausted_count += 1
-                weekly_reset = secondary_exhaustion[account_id]
-                if weekly_reset is not None:
-                    blocked_reset_by_account_id[account_id] = int(weekly_reset)
-                continue
-            tripwire_reset = extra_usage_blocks.get(account_id)
-            if tripwire_reset is not None:
-                blocked_count += 1
-                blocked_reset_by_account_id[account_id] = tripwire_reset
-                continue
-            eligible_ids.append(account_id)
-
-        pool_primary_exhausted = bool(model_scope_account_ids) and all(
-            account_id in primary_exhaustion for account_id in model_scope_account_ids
-        )
-        paid_fallback_account_ids: frozenset[str] = frozenset()
-        if not eligible_ids and pool_primary_exhausted and settings.anthropic_route_to_extra_usage:
-            paid_candidates = [
-                account_id
-                for account_id in model_scope_account_ids
-                if account_id in credit_enabled_exhausted_account_ids
-                and account_id not in model_holds
-                and account_id not in request_quota_blocked_account_ids
-                and account_id not in secondary_exhaustion
-            ]
-            eligible_ids = paid_candidates
-            paid_fallback_account_ids = frozenset(paid_candidates)
-            blocked_count -= len(eligible_ids)
-            for account_id in eligible_ids:
-                blocked_reset_by_account_id.pop(account_id, None)
-
-        burn_first_account_ids: frozenset[str] = frozenset()
-
-        if fable_routing and settings.anthropic_fable_burn_first_enabled and not fable_request and eligible_ids:
-
-            def _is_over_fable_threshold(account_id: str) -> bool:
-                scoped_percent = _fresh_scoped_percent(account_id)
-                if scoped_percent is not None:
-                    return scoped_percent >= scoped_threshold
-                return _weekly_used(account_id) >= threshold
-
-            burn_first_account_ids = frozenset(
-                account_id for account_id in eligible_ids if _is_over_fable_threshold(account_id)
-            )
-
-        cooling_account_ids = request_quota_blocked_account_ids - set(eligible_ids)
-        cooldown_resets = [
-            blocked_reset_by_account_id[account_id]
-            for account_id in cooling_account_ids
-            if account_id in blocked_reset_by_account_id
-        ]
-        return cache.store_and_filter(
-            key,
-            AnthropicQuotaEligibility(
-                account_ids=eligible_ids,
-                preferred_account_ids=tuple(
-                    account_id for account_id in eligible_ids if account_id in preferred_fable_account_ids
-                ),
-                blocked_count=blocked_count,
-                next_reset_at=min(blocked_reset_by_account_id.values()) if blocked_reset_by_account_id else None,
-                cooldown_blocked_count=len(cooling_account_ids),
-                cooldown_reset_at=min(cooldown_resets) if cooldown_resets else None,
-                model_hold_count=model_hold_count,
-                weekly_exhausted_count=weekly_exhausted_count,
-                paid_fallback_account_ids=paid_fallback_account_ids,
-                burn_first_account_ids=burn_first_account_ids,
-            ),
-            gen,
-            attempted_account_ids,
-        )
-
-    async def _persist_request_log(
-        self,
-        *,
-        account: Account | None,
-        provider_name: str,
-        request_id: str,
-        model: str,
-        reasoning_effort: str | None = None,
-        started_at: float,
-        status: str,
-        api_key: ApiKeyData | None,
-        session_id: str | None,
-        useragent: str | None,
-        useragent_group: str | None,
-        error_code: str | None = None,
-        error_message: str | None = None,
-        usage: AnthropicUsage | None = None,
-        cache_creation_tier: str | None = None,
-        latency_first_token_ms: int | None = None,
-        unified_5h_utilization: float | None = None,
-        unified_7d_utilization: float | None = None,
-        unified_headers: dict[str, str] | None = None,
-        quota_observed_at: datetime | None = None,
-        request_kind: str = "normal",
-        response_metadata: AnthropicResponseMetadata | None = None,
-    ) -> None:
-
-        task = asyncio.create_task(
-            self._persist_request_log_row(
-                account=account,
-                provider_name=provider_name,
-                request_id=request_id,
-                model=model,
-                reasoning_effort=reasoning_effort,
-                started_at=started_at,
-                status=status,
-                api_key=api_key,
-                session_id=session_id,
-                useragent=useragent,
-                useragent_group=useragent_group,
-                error_code=error_code,
-                error_message=error_message,
-                usage=usage,
-                cache_creation_tier=cache_creation_tier,
-                latency_first_token_ms=latency_first_token_ms,
-                identity=get_request_identity(),
-                unified_5h_utilization=unified_5h_utilization,
-                unified_7d_utilization=unified_7d_utilization,
-                unified_headers=unified_headers,
-                quota_observed_at=quota_observed_at,
-                request_kind=request_kind,
-                response_metadata=response_metadata,
-            )
-        )
-        if "pytest" not in sys.modules:
-            track_request_log_task(task, request_id=request_id)
-            return
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            track_request_log_task(task, request_id=request_id)
-            raise
-
-    async def _persist_request_log_row(
-        self,
-        *,
-        account: Account | None,
-        provider_name: str,
-        request_id: str,
-        model: str,
-        reasoning_effort: str | None = None,
-        started_at: float,
-        status: str,
-        api_key: ApiKeyData | None,
-        session_id: str | None,
-        useragent: str | None,
-        useragent_group: str | None,
-        error_code: str | None = None,
-        error_message: str | None = None,
-        usage: AnthropicUsage | None = None,
-        cache_creation_tier: str | None = None,
-        latency_first_token_ms: int | None = None,
-        unified_5h_utilization: float | None = None,
-        unified_7d_utilization: float | None = None,
-        unified_headers: dict[str, str] | None = None,
-        quota_observed_at: datetime | None = None,
-        identity: RequestIdentity | None = None,
-        request_kind: str = "normal",
-        response_metadata: AnthropicResponseMetadata | None = None,
-    ) -> None:
-        try:
-            dispatch_id = get_dispatch_id()
-            if dispatch_id:
-                unified_headers = {**(unified_headers or {}), "x-agent-lb-dispatch": dispatch_id}
-            latency_ms = int((time.monotonic() - started_at) * 1000)
-            identity = await attach_member(identity, api_key.member_id if api_key else None)
-            async with self._repo_factory() as repos:
-                await repos.request_logs.add_log(
-                    identity=identity,
-                    account_id=account.id if account else None,
-                    api_key_id=api_key.id if api_key else None,
-                    request_id=request_id,
-                    model=model,
-                    response_model=response_metadata.response_model if response_metadata else None,
-                    stop_reason=response_metadata.stop_reason if response_metadata else None,
-                    stop_details_category=response_metadata.stop_details_category if response_metadata else None,
-                    reasoning_effort=reasoning_effort,
-                    input_tokens=usage.input_tokens if usage else None,
-                    output_tokens=usage.output_tokens if usage else None,
-                    cached_input_tokens=usage.cache_read_input_tokens if usage else None,
-                    cache_creation_tokens=usage.cache_creation_input_tokens if usage else None,
-                    cache_creation_tier=cache_creation_tier,
-                    cache_read_tokens=usage.cache_read_input_tokens if usage else None,
-                    latency_ms=latency_ms,
-                    latency_first_token_ms=latency_first_token_ms,
-                    status=status,
-                    error_code=error_code,
-                    error_message=error_message,
-                    plan_type=account.plan_type if account else None,
-                    provider=provider_name,
-                    upstream_cost_usd=usage.cost if usage else None,
-                    unified_5h_utilization=unified_5h_utilization,
-                    unified_7d_utilization=unified_7d_utilization,
-                    unified_headers=unified_headers,
-                    quota_observed_at=quota_observed_at,
-                    transport="http",
-                    session_id=session_id,
-                    useragent=useragent,
-                    useragent_group=useragent_group,
-                    request_kind=request_kind,
-                )
-        except Exception:
-            logger.warning("Failed to persist Anthropic request log request_id=%s", request_id, exc_info=True)
-
-    async def _finalize_api_key_reservation(
-        self,
-        reservation: ApiKeyUsageReservationData | None,
-        *,
-        model: str,
-        usage: AnthropicUsage | None,
-        cache_creation_tier: str | None = None,
-    ) -> None:
-        if reservation is None:
-            return
-        if usage is None:
-            await self._release_api_key_reservation(reservation)
-            return
-        async with self._repo_factory() as repos:
-            service = ApiKeysService(repos.api_keys)
-            cached_tokens = (usage.cache_creation_input_tokens or 0) + (usage.cache_read_input_tokens or 0)
-            await service.finalize_usage_reservation(
-                reservation.reservation_id,
-                model=model,
-                input_tokens=usage.input_tokens or 0,
-                output_tokens=usage.output_tokens or 0,
-                cached_input_tokens=cached_tokens,
-                cache_creation_input_tokens=usage.cache_creation_input_tokens or 0,
-                cache_read_input_tokens=usage.cache_read_input_tokens or 0,
-                cache_creation_tier=cache_creation_tier,
-                cache_creation_1h_input_tokens=cache_creation_1h_tokens(usage),
-            )
-
-    async def _record_stall(
-        self,
-        account: Account,
-        stall: UpstreamStallTimeout,
-        *,
-        reservation: ApiKeyUsageReservationData | None,
-        provider_name: str,
-        request_id: str,
-        model: str,
-        reasoning_effort: str | None = None,
-        started_at: float,
-        api_key: ApiKeyData | None,
-        session_id: str | None,
-        useragent: str | None,
-        useragent_group: str | None,
-        usage: AnthropicUsage | None,
-        latency_first_token_ms: int | None,
-        cache_creation_tier: str | None = None,
-        unified_headers: dict[str, str] | None = None,
-        quota_observed_at: datetime | None = None,
-        unified_5h_utilization: float | None = None,
-        unified_7d_utilization: float | None = None,
-        response_metadata: AnthropicResponseMetadata | None = None,
-    ) -> None:
-        await self._finalize_api_key_reservation(
-            reservation, model=model, usage=usage, cache_creation_tier=cache_creation_tier
-        )
-        await self._load_balancer.record_error(account)
-        await self._persist_request_log(
-            account=account,
-            provider_name=provider_name,
-            request_id=request_id,
-            model=model,
-            reasoning_effort=reasoning_effort,
-            started_at=started_at,
-            status="error",
-            error_code=stall.code,
-            error_message=str(stall),
-            api_key=api_key,
-            session_id=session_id,
-            useragent=useragent,
-            useragent_group=useragent_group,
-            unified_headers=unified_headers,
-            quota_observed_at=quota_observed_at,
-            unified_5h_utilization=unified_5h_utilization,
-            unified_7d_utilization=unified_7d_utilization,
-            usage=usage,
-            latency_first_token_ms=latency_first_token_ms,
-            response_metadata=response_metadata,
-        )
-
-    async def _release_on_early_disconnect(
-        self,
-        body: AsyncIterator[bytes],
-        reservation: ApiKeyUsageReservationData | None,
-        lease_holder: AccountLeaseHolder | None = None,
-        close_target: AsyncIterator[bytes] | None = None,
-    ) -> AsyncIterator[bytes]:
-        forwarded = False
-        try:
-            async for chunk in body:
-                forwarded = True
-                yield chunk
-        except asyncio.CancelledError:
-            if not forwarded and reservation is not None:
-                await self._shielded(self._release_api_key_reservation(reservation))
-            raise
-        finally:
-            await close_async_iterator(body)
-            await close_async_iterator(close_target)
-            if lease_holder is not None:
-                await lease_holder.release()
-
-    async def _shielded(self, work: Coroutine[Any, Any, None]) -> None:
-
-        task = asyncio.create_task(work)
-        try:
-            await asyncio.shield(task)
-        except asyncio.CancelledError:
-            self._pending_bookkeeping.add(task)
-            task.add_done_callback(self._bookkeeping_finished)
-            raise
-
-    def _bookkeeping_finished(self, task: asyncio.Task[None]) -> None:
-        self._pending_bookkeeping.discard(task)
-        try:
-            task.result()
-        except asyncio.CancelledError:
-            logger.warning("Anthropic bookkeeping task cancelled")
-        except Exception:
-            logger.warning("Anthropic bookkeeping task failed", exc_info=True)
-
-    async def _release_api_key_reservation(self, reservation: ApiKeyUsageReservationData | None) -> None:
-        if reservation is None:
-            return
-        async with self._repo_factory() as repos:
-            service = ApiKeysService(repos.api_keys)
-            await service.release_usage_reservation(reservation.reservation_id)
-
-    async def _openrouter_credit_eligibility(self) -> AnthropicQuotaEligibility:
-        async with self._repo_factory() as repos:
-            provider_accounts = [
-                account
-                for account in await repos.accounts.list_accounts()
-                if account.provider.lower() == OPENROUTER_PROVIDER_NAME
-            ]
-            selectable = selectable_accounts(provider_accounts)
-            account_ids = [account.id for account in selectable]
-            credits_usage = await repos.usage.latest_by_account(
-                window=CREDITS_USAGE_WINDOW,
-                account_ids=account_ids,
-            )
-            eligible: list[str] = []
-            blocked = 0
-            for account in selectable:
-                if account.status == AccountStatus.QUOTA_EXCEEDED:
-                    blocked += 1
-                    continue
-                window = window_from_usage(credits_usage.get(account.id))
-                if window is not None and credits_exhausted(window):
-                    blocked += 1
-                    continue
-                eligible.append(account.id)
-            return AnthropicQuotaEligibility(account_ids=eligible, blocked_count=blocked)
-
-    async def claim_session_route(
-        self,
-        *,
-        session_id: str,
-        model: str,
-        quota_key: str,
-        affinity_quota_key: str | None = None,
-        provider_name: str = ANTHROPIC_PROVIDER_NAME,
-        api_key: ApiKeyData | None = None,
-    ) -> Account:
-        sticky_quota_key = affinity_quota_key or quota_key
-        sticky_key = f"{sticky_prefix(provider_name)}:{sticky_quota_key}:session:{hash_for_key(session_id)}"
-        account, _ = await self._select_account(
-            model,
-            provider_name=provider_name,
-            exclude_account_ids=set(),
-            sticky_key=sticky_key,
-            quota_key=quota_key,
-            api_key=api_key,
-            lease_kind=None,
-        )
-        async with self._repo_factory() as repos:
-            await repos.sticky_sessions.upsert(sticky_key, account.id, kind=StickySessionKind.CODEX_SESSION)
-        return account
-
-
-def _anthropic_sticky_key(
-    payload: AnthropicMessageRequest,
-    headers: Mapping[str, str],
-    *,
-    quota_key: str,
-) -> str | None:
-    header_value = anthropic_session_header(headers)
-    if header_value:
-        return f"claude:{quota_key}:session:{hash_for_key(header_value)}"
-    derived = derive_anthropic_session_material(payload)
-    if not derived:
-        return None
-    return f"claude:{quota_key}:derived:{hash_for_key(derived)}"
+__all__ = [
+    "AnthropicCountTokensResult",
+    "AnthropicFrameResult",
+    "AnthropicProxyService",
+    "AnthropicProxyStream",
+    "AnthropicResolvedCountTokensRequest",
+    "AnthropicResolvedMessageRequest",
+    "_ANTHROPIC_EXTRA_USAGE_QUOTA_KEY",
+    "_ANTHROPIC_FABLE_ACCESS_QUOTA_KEY",
+    "_ANTHROPIC_FABLE_ACCESS_WINDOW",
+    "_ANTHROPIC_FABLE_SCOPED_WEEKLY_QUOTA_KEY",
+    "_ANTHROPIC_FABLE_SCOPED_WEEKLY_WINDOW",
+    "_FABLE_SCOPED_FRESH_SECONDS",
+    "_FRAME_UNAVAILABLE_STATUSES",
+    "_anthropic_sticky_key",
+    "_upload_admission_error",
+    "anthropic_request_session_id",
+    "is_fable_model",
+]
