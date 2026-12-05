@@ -13,6 +13,7 @@ from typing import Any
 
 from app import usage_export, usage_export_codex, usage_export_gemini
 from app.core.config.service_database import LOCAL_DATABASE_URL, primary_database_url
+from app.usage_export_points import is_usage_reset
 from app.usage_export_routing_sql import (
     FIVE_HOUR_MINUTES,
     HOURLY_WEIGHTS_SQL,
@@ -86,7 +87,7 @@ def _usage_deltas(cursor: Any, since: datetime, now: datetime) -> dict[tuple[dat
         if prior is None:
             continue
         prev_used, prev_reset = prior
-        if prev_reset is not None and reset_at is not None and reset_at != prev_reset:
+        if is_usage_reset(prev_used, prev_reset, used, reset_at):
             rise = max(0.0, used)
         else:
             rise = max(0.0, used - prev_used)

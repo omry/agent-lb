@@ -43,11 +43,24 @@ def _iso(value: datetime) -> str:
     return value.isoformat() + "Z"
 
 
-def _is_reset(previous: dict[str, Any], current: dict[str, Any]) -> bool:
-    before, after = previous["reset_at"], current["reset_at"]
-    if before is not None and after is not None and after - before > RESET_SHIFT_SECONDS:
+def is_usage_reset(
+    prev_used: float,
+    prev_reset: int | None,
+    used: float,
+    reset_at: int | None,
+) -> bool:
+    if prev_reset is not None and reset_at is not None and reset_at - prev_reset > RESET_SHIFT_SECONDS:
         return True
-    return float(current["used_percent"]) < float(previous["used_percent"]) - RESET_DROP_POINTS
+    return used < prev_used - RESET_DROP_POINTS
+
+
+def _is_reset(previous: dict[str, Any], current: dict[str, Any]) -> bool:
+    return is_usage_reset(
+        float(previous["used_percent"]),
+        previous["reset_at"],
+        float(current["used_percent"]),
+        current["reset_at"],
+    )
 
 
 def _measure(readings: list[dict[str, Any]], start: datetime, now: datetime) -> tuple[float | None, dict[str, Any]]:
