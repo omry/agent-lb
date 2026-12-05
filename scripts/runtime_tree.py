@@ -243,10 +243,10 @@ def apply_live(paths: Paths, rels: list[str], deleted: list[str]) -> None:
         )
         if done.returncode:
             raise RuntimeError(f"live rsync rc={done.returncode}: {done.stderr.strip()[-200:]}")
-    for rel in sorted(deleted, key=lambda name: name.count("/"), reverse=True):
+    for rel in sorted(deleted, key=lambda name: (not name.endswith("/"), name.rstrip("/").count("/")), reverse=True):
         target = paths.runtime / rel
         if target.is_dir() and not target.is_symlink():
-            target.rmdir()
+            shutil.rmtree(target, ignore_errors=True)
         else:
             target.unlink(missing_ok=True)
 
