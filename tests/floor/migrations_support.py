@@ -21,10 +21,6 @@ _DATABASE_URL = get_settings().database_url
 _HEAD_REVISION = inspect_migration_state(_DATABASE_URL).head_revision
 
 
-def _is_postgresql_database_url(url: str) -> bool:
-    return url.startswith("postgresql+")
-
-
 def _make_account(account_id: str, email: str, plan_type: str) -> Account:
     encryptor = TokenEncryptor()
     return Account(

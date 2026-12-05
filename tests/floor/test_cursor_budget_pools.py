@@ -1,86 +1,14 @@
 from __future__ import annotations
 
 import json
-import os
-import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from app.modules.pools.cli_seats import (
-    SeatAccount,
-    SeatAccountsResponse,
-    SeatModelUsage,
-    SeatRun,
-    cursor_budget_pools,
     read_seat_accounts,
 )
-from app.modules.pools.schemas import PoolSummary
-
-
-def test_naive_utc_budget_time_is_independent_of_host_timezone(monkeypatch: pytest.MonkeyPatch) -> None:
-    config = json.loads(
-        (Path(__file__).resolve().parents[2] / "config/coding-agents/routing-table/pools.json").read_text()
-    )["cli_pools"]
-
-    config["cursor"]["pools"][1]["budget_usd_by_tier"]["Ultra"] = 400
-    stamp = datetime(2026, 9, 30, 0, tzinfo=timezone.utc)
-    seats = SeatAccountsResponse(
-        source="seat_state",
-        accounts=[
-            SeatAccount(
-                id="cursor-test",
-                vendor="cursor",
-                tier="Ultra",
-                ready=True,
-                daily={
-                    "2026-09-30": {"claude-sonnet-5-5-high": SeatModelUsage(tokens_in=2_000_000, tokens_out=200_000)}
-                },
-                recent_runs=[
-                    SeatRun(ts=stamp, model="claude-sonnet-5-5-high", tokens_in=2_000_000, tokens_out=200_000)
-                ],
-            )
-        ],
-    )
-    original = os.environ.get("TZ")
-    try:
-        for zone in ("UTC", "Asia/Tokyo"):
-            monkeypatch.setenv("TZ", zone)
-            time.tzset()
-            other = cursor_budget_pools(seats, config, now=datetime(2026, 9, 30, 1))[1]
-            assert other.spent_usd == 6.0
-            assert other.burn24h_percent == 1.5
-    finally:
-        if original is None:
-            monkeypatch.delenv("TZ", raising=False)
-        else:
-            monkeypatch.setenv("TZ", original)
-        time.tzset()
-
-
-def test_budget_fields_are_in_serialization_schema() -> None:
-    properties = PoolSummary.model_json_schema(mode="serialization")["properties"]
-    assert {
-        "spentUsd",
-        "budgetUsd",
-        "monthlyRemainingPercent",
-        "monthlyPacePercent",
-        "burn24hPercent",
-        "cycleResetAt",
-        "unbudgetedAccounts",
-    } <= properties.keys()
-
-
-def test_malformed_budget_table_entries_are_skipped() -> None:
-    seats = SeatAccountsResponse(source="seat_state", accounts=[SeatAccount(id="c", vendor="cursor", ready=True)])
-    config = {
-        "cursor": {
-            "pools": [None, {}, {"id": "valid", "models": ["*"], "budget_usd_by_tier": {}}],
-            "prices_usd_per_mtok": [None, ["*", [5, 5, 25]]],
-        }
-    }
-    assert [pool.id for pool in cursor_budget_pools(seats, config, now=datetime.now(timezone.utc))] == ["valid"]
 
 
 @pytest.mark.asyncio

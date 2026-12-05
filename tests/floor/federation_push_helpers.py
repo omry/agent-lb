@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import importlib
 import json
-import os
 import time
 from pathlib import Path
 from types import ModuleType
@@ -50,10 +49,6 @@ def _push_auth() -> ModuleType:
     return importlib.import_module("app.modules.federation.push_auth")
 
 
-def _push_receiver() -> ModuleType:
-    return importlib.import_module("app.modules.federation.push_receiver")
-
-
 def _now_ms() -> int:
     return int(time.time() * 1000)
 
@@ -87,12 +82,6 @@ def _nate_source(max_accounts: int | None = None) -> dict[str, Any]:
     if max_accounts is not None:
         source["max_accounts"] = max_accounts
     return source
-
-
-def _bump_mtime(path: Path) -> None:
-
-    stamp = path.stat().st_mtime + 5
-    os.utime(path, (stamp, stamp))
 
 
 async def _seed_account(
@@ -158,11 +147,6 @@ def sources_path(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 @pytest.fixture
-def state_path(sources_path: Path) -> Path:
-    return sources_path.with_name("federation-push-state.json")
-
-
-@pytest.fixture
 def whois_calls(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, str], list[str]]:
 
     table: dict[str, str] = {_NATE_IP: "Nate@Example.com", _STRANGER_IP: "stranger@example.com"}
@@ -184,37 +168,3 @@ def _peer(app_instance: Any, ip: str) -> AsyncClient:
 async def _push(app_instance: Any, body: dict[str, Any], *, ip: str = _NATE_IP, headers: dict[str, str] | None = None):
     async with _peer(app_instance, ip) as peer:
         return await peer.post(_PUSH, json=body, headers=headers or {})
-
-
-@pytest.fixture
-def fake_tailscale(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
-
-    log = tmp_path / "whois-calls.log"
-    healed = tmp_path / "healed"
-    script = tmp_path / "tailscale"
-    profile = json.dumps({"Node": {"Name": "nate-mac"}, "UserProfile": {"LoginName": "Nate@Example.com"}})
-    script.write_text(
-        "#!/bin/sh\n"
-        f'echo "$*" >> "{log}"\n'
-        '[ "$1" = "whois" ] && [ "$2" = "--json" ] || exit 2\n'
-        'case "$3" in\n'
-        "  100.64.77.201)\n"
-        '    echo \'Warning: client version "1.80.0" != tailscaled server version "1.82.0"\'\n'
-        f"    echo '{profile}' ;;\n"
-        "  100.64.77.202)\n"
-        f'    [ -f "{healed}" ] || exit 1\n'
-        f"    echo '{profile}' ;;\n"
-        "  100.64.77.203) echo 'no peer found' ;;\n"
-        "  *) exit 1 ;;\n"
-        "esac\n"
-    )
-    script.chmod(0o755)
-    monkeypatch.setenv("AGENT_LB_FEDERATION_TAILSCALE_BIN", str(script))
-    get_settings.cache_clear()
-    return log, healed
-
-
-def _whois_count(log: Path, ip: str) -> int:
-    if not log.exists():
-        return 0
-    return sum(1 for line in log.read_text().splitlines() if line.split()[-1:] == [ip])

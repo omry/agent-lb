@@ -4,12 +4,9 @@ import base64
 import json
 
 from app.core.auth import generate_unique_account_id
-from app.core.openai.model_registry import ReasoningLevel, UpstreamModel, get_model_registry
+from app.core.openai.model_registry import ReasoningLevel, UpstreamModel
 
 _TEST_MODELS = ["model-alpha", "model-beta"]
-
-
-_HIDDEN_MODEL = "model-hidden"
 
 
 def _make_upstream_model(slug: str, *, supported_in_api: bool = True) -> UpstreamModel:
@@ -32,12 +29,6 @@ def _make_upstream_model(slug: str, *, supported_in_api: bool = True) -> Upstrea
         available_in_plans=frozenset({"plus", "pro"}),
         raw={},
     )
-
-
-async def _populate_test_registry() -> None:
-    registry = get_model_registry()
-    models = [_make_upstream_model(slug) for slug in _TEST_MODELS]
-    await registry.update({"plus": models, "pro": models})
 
 
 def _encode_jwt(payload: dict) -> str:

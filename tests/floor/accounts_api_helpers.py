@@ -2,23 +2,10 @@ from __future__ import annotations
 
 import base64
 import json
-from datetime import datetime, timezone
-
-import pytest
 
 from app.core.crypto import TokenEncryptor
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus
-
-
-@pytest.fixture
-def openai_credit_override(monkeypatch):
-    monkeypatch.setenv("AGENT_LB_OPENAI_ROUTE_TO_CREDITS", "true")
-    from app.core.config.settings import get_settings
-
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
 
 
 def _encode_jwt(payload: dict) -> str:
@@ -71,15 +58,4 @@ def _make_account(account_id: str, email: str, plan_type: str = "plus") -> Accou
         last_refresh=utcnow(),
         status=AccountStatus.ACTIVE,
         deactivation_reason=None,
-    )
-
-
-def _iso_utc(epoch_seconds: int) -> str:
-    return (
-        datetime.fromtimestamp(epoch_seconds, tz=timezone.utc)
-        .isoformat()
-        .replace(
-            "+00:00",
-            "Z",
-        )
     )

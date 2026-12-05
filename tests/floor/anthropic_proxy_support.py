@@ -1,21 +1,16 @@
 from __future__ import annotations
 
 import asyncio
-import time
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 
-import pytest
-
 import app.modules.proxy.anthropic_service as anthropic_proxy_module
 from app.core.anthropic.models import AnthropicMessageRequest
-from app.core.auth.dependencies import validate_proxy_api_key
 from app.core.crypto import TokenEncryptor
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory, StickySessionKind
 from app.db.session import SessionLocal
 from app.db.session_models import StickySession
-from app.modules.api_keys.service_data import ApiKeyData
 
 ANTHROPIC_SSE_BYTES = (
     b'event: message_start\ndata: {"type":"message_start","message":{"id":"msg_123","type":"message",'
@@ -29,24 +24,6 @@ ANTHROPIC_SSE_BYTES = (
     b'"usage":{"output_tokens":5}}\n\n'
     b'event: message_stop\ndata: {"type":"message_stop"}\n\n'
 )
-
-
-def _override_proxy_api_key(app_instance, *, allowed_models: list[str]) -> ApiKeyData:
-    api_key = ApiKeyData(
-        id="planner-test-key",
-        name="planner-test-key",
-        key_prefix="sk-planner-test",
-        allowed_models=allowed_models,
-        enforced_model=None,
-        enforced_reasoning_effort=None,
-        enforced_service_tier=None,
-        expires_at=None,
-        is_active=True,
-        created_at=utcnow(),
-        last_used_at=None,
-    )
-    app_instance.dependency_overrides[validate_proxy_api_key] = lambda: api_key
-    return api_key
 
 
 class _FakeContent:
@@ -156,26 +133,6 @@ async def _insert_quota_cooldown(
         await session.commit()
 
 
-@pytest.fixture
-def fable_burn_first_enabled(monkeypatch):
-
-    from app.core.config.settings import get_settings
-
-    monkeypatch.setenv("AGENT_LB_ANTHROPIC_FABLE_BURN_FIRST_ENABLED", "true")
-    get_settings.cache_clear()
-    yield
-    get_settings.cache_clear()
-
-
-@pytest.fixture
-def eastern_local_time(monkeypatch):
-    monkeypatch.setenv("TZ", "America/New_York")
-    time.tzset()
-    yield
-    monkeypatch.undo()
-    time.tzset()
-
-
 ANTHROPIC_JSON_BYTES = (
     b'{"id":"msg_456","type":"message","role":"assistant","model":"claude-sonnet-4-20250514",'
     b'"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn",'
@@ -202,28 +159,6 @@ async def _insert_weekly_usage(
                 reset_at=effective_reset_at,
                 window_minutes=10080,
                 recorded_at=utcnow(),
-            )
-        )
-        await session.commit()
-
-
-async def _insert_fable_access_marker(
-    *,
-    account_id: str,
-    used_percent: float,
-    reset_at: int | None,
-) -> None:
-    async with SessionLocal() as session:
-        session.add(
-            AdditionalUsageHistory(
-                account_id=account_id,
-                quota_key="anthropic_fable_access",
-                limit_name="anthropic_fable_access",
-                metered_feature="anthropic_fable_probe",
-                window="primary",
-                used_percent=used_percent,
-                reset_at=reset_at,
-                window_minutes=None,
             )
         )
         await session.commit()
@@ -346,17 +281,3 @@ async def _pin_sticky(account_id: str, payload: dict[str, object]) -> None:
             )
         )
         await session.commit()
-
-
-_OVERLOADED_529_BODY = b'{"error":{"type":"overloaded_error","message":"Overloaded"}}'
-
-
-class _FailingConnectContext:
-    def __init__(self, error: BaseException) -> None:
-        self._error = error
-
-    async def __aenter__(self):
-        raise self._error
-
-    async def __aexit__(self, exc_type, exc, tb) -> None:
-        return None

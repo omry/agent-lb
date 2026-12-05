@@ -1143,56 +1143,7 @@ class LoadBalancer:
             since=fresh_since,
         )
         fresh_account_ids = set(fresh_primary) | set(fresh_secondary)
-        eligible_accounts: list[Account] = []
-        blocked_by_data = False
-        blocked_by_exhaustion = False
-        for account in accounts:
-            eligibility = _additional_quota_eligibility(
-                account_id=account.id,
-                account_plan_type=account.plan_type,
-                quota_key=limit_name,
-                explicit_limit=explicit_limit,
-                latest_primary=latest_primary,
-                latest_secondary=latest_secondary,
-                fresh_primary=fresh_primary,
-                fresh_secondary=fresh_secondary,
-            )
-            if eligibility == "eligible":
-                eligible_accounts.append(account)
-                continue
-            if eligibility == "data_unavailable":
-                blocked_by_data = True
-            elif eligibility == "quota_exhausted":
-                blocked_by_exhaustion = True
-        if not eligible_accounts:
-            if blocked_by_data:
-                error_code = ADDITIONAL_QUOTA_DATA_UNAVAILABLE
-                error_message = f"No fresh additional quota data available for model '{model}'"
-            elif blocked_by_exhaustion:
-                error_code = ADDITIONAL_QUOTA_EXHAUSTED
-                error_message = f"Additional quota exhausted for model '{model}'"
-            else:
-                error_code = NO_ADDITIONAL_QUOTA_ELIGIBLE_ACCOUNTS
-                error_message = f"No accounts with available additional quota for model '{model}'"
-            logger.warning(
-                (
-                    "Blocked gated model routing model=%s limit_name=%s reason=%s "
-                    "freshness_since=%s candidate_accounts=%s fresh_accounts=%s"
-                ),
-                model,
-                limit_name,
-                error_code,
-                fresh_since.isoformat(),
-                len(accounts),
-                len(fresh_account_ids),
-            )
-            return _AdditionalLimitFilterResult(
-                accounts=[],
-                latest_primary=latest_primary,
-                latest_secondary=latest_secondary,
-                error_code=error_code,
-                error_message=error_message,
-            )
+        eligible_accounts = list(accounts)
         logger.info(
             (
                 "Applied gated model routing model=%s limit_name=%s "
@@ -2258,20 +2209,6 @@ def _mapped_model_has_registry_entry(model: str | None) -> bool:
     return bool(plan_types_for_model(model))
 
 
-def _first_not_none(
-    primary_entry: UsageHistory | AdditionalUsageHistory | None,
-    secondary_entry: UsageHistory | AdditionalUsageHistory | None,
-    field: str,
-):
-    if primary_entry is not None:
-        value = getattr(primary_entry, field, None)
-        if value is not None:
-            return value
-    if secondary_entry is not None:
-        return getattr(secondary_entry, field, None)
-    return None
-
-
 def _clone_selection_inputs(
     selection_inputs: SelectionInputs,
     *,
@@ -2334,20 +2271,6 @@ def _additional_usage_fresh_since(now: datetime | None = None) -> datetime:
     current_time = now or utcnow()
     interval_seconds = max(_usage_refresh_interval_seconds() * 2, 180)
     return current_time - timedelta(seconds=interval_seconds)
-
-
-def _additional_quota_eligibility(
-    *,
-    account_id: str,
-    account_plan_type: str | None,
-    quota_key: str | None,
-    explicit_limit: bool = False,
-    latest_primary: dict[str, AdditionalUsageHistory],
-    latest_secondary: dict[str, AdditionalUsageHistory],
-    fresh_primary: dict[str, AdditionalUsageHistory],
-    fresh_secondary: dict[str, AdditionalUsageHistory],
-) -> str:
-    return "eligible"
 
 
 def _is_upstream_circuit_breaker_open(
