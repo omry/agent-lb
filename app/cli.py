@@ -21,7 +21,80 @@ class _CliHelpFormatter(argparse.HelpFormatter):
         super().__init__(prog, max_help_position=36, width=120)
 
 
+_SERVER_VALUE_FLAGS = frozenset(
+    {"--host", "--port", "--ssl-certfile", "--ssl-keyfile", "--timeout-keep-alive", "--timeout-graceful-shutdown"}
+)
+_INLINE_COMMANDS = frozenset({"pace", "threads", "status", "accounts", "resets", "throttle", "codex-sessions"})
+_EXTERNAL_COMMAND_MODULES = {
+    "latency": "app.latency_cli",
+    "retention": "app.retention_cli",
+    "profiles": "app.profiles_cli",
+    "reauth": "app.profiles_cli",
+    "add-account": "app.add_account_cli",
+    "subscriptions": "app.subscriptions_cli",
+    "reauth-auto": "app.reauth_auto_cli",
+    "recard": "app.recard_cli",
+    "solo": "app.solo_cli",
+}
+
+
+def _leading_command_hint(raw_argv: Sequence[str]) -> tuple[str | None, bool]:
+    i = 0
+    while i < len(raw_argv):
+        tok = raw_argv[i]
+        if tok in {"-h", "--help"}:
+            return None, True
+        if tok in _SERVER_VALUE_FLAGS:
+            i += 2
+        elif tok.startswith("-"):
+            i += 1
+        else:
+            return tok, False
+    return None, False
+
+
+def _add_audit_parser(subparsers) -> None:
+    audit = subparsers.add_parser("audit", help="Read-only receipt audits.")
+    commands = audit.add_subparsers(dest="audit_command", required=True)
+    for mod in ("app.audit_routing", "app.audit_forwarded"):
+        __import__(mod, fromlist=["add_parser"]).add_parser(commands)
+    tokens = commands.add_parser("tokens", help="Account for tokens and list-price dollars.")
+    tokens.add_argument("--window", default="7d")
+    tokens.add_argument("--since")
+    tokens.add_argument("--until")
+    tokens.add_argument("--by", default="provider,account,purpose,lane,seat,model")
+    output = tokens.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true")
+    output.add_argument("--html", action="store_true")
+    tokens.add_argument("--out", type=Path)
+    tokens.add_argument("--db")
+    tokens.add_argument("--top", type=int, default=30)
+    tokens.add_argument("--snapshot-panes-only", action="store_true")
+    for mod in ("app.audit_tabs", "app.audit_jobs"):
+        __import__(mod, fromlist=["add_parser"]).add_parser(commands)
+
+
+def _add_external_parsers(subparsers, command_hint: str | None, *, load_all: bool) -> None:
+    if load_all or command_hint == "audit":
+        _add_audit_parser(subparsers)
+    modules = (
+        dict.fromkeys(_EXTERNAL_COMMAND_MODULES.values())
+        if load_all
+        else ((_EXTERNAL_COMMAND_MODULES[command_hint],) if command_hint in _EXTERNAL_COMMAND_MODULES else ())
+    )
+    for mod in modules:
+        __import__(mod, fromlist=["add_parser"]).add_parser(subparsers)
+
+
 def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
+    raw_argv = sys.argv[1:] if argv is None else list(argv)
+    command_hint, wants_top_help = _leading_command_hint(raw_argv)
+    load_all = wants_top_help or (
+        command_hint is not None
+        and command_hint not in _INLINE_COMMANDS
+        and command_hint != "audit"
+        and command_hint not in _EXTERNAL_COMMAND_MODULES
+    )
     parser = argparse.ArgumentParser(
         description="Run the agent-lb API server.",
         formatter_class=_CliHelpFormatter,
@@ -42,58 +115,7 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     threads.add_argument("--base-url", default=None)
     threads.add_argument("--timeout", type=float, default=60.0)
 
-    audit = subparsers.add_parser("audit", help="Read-only receipt audits.")
-    commands = audit.add_subparsers(dest="audit_command", required=True)
-    from app.audit_routing import add_parser
-
-    add_parser(commands)
-    from app.audit_forwarded import add_parser as add_forwarded_parser
-
-    add_forwarded_parser(commands)
-    tokens = commands.add_parser("tokens", help="Account for tokens and list-price dollars.")
-    tokens.add_argument("--window", default="7d")
-    tokens.add_argument("--since")
-    tokens.add_argument("--until")
-    tokens.add_argument("--by", default="provider,account,purpose,lane,seat,model")
-    output = tokens.add_mutually_exclusive_group()
-    output.add_argument("--json", action="store_true")
-    output.add_argument("--html", action="store_true")
-    tokens.add_argument("--out", type=Path)
-    tokens.add_argument("--db")
-    tokens.add_argument("--top", type=int, default=30)
-    tokens.add_argument("--snapshot-panes-only", action="store_true")
-
-    from app.audit_tabs import add_parser as add_tabs_parser
-
-    add_tabs_parser(commands)
-    from app.audit_jobs import add_parser as add_jobs_parser
-
-    add_jobs_parser(commands)
-
-    from app.latency_cli import add_parser as add_latency_parser
-
-    add_latency_parser(subparsers)
-    from app.retention_cli import add_parser as add_retention_parser
-
-    add_retention_parser(subparsers)
-    from app.profiles_cli import add_parser as add_profiles_parser
-
-    add_profiles_parser(subparsers)
-    from app.add_account_cli import add_parser as add_account_parser
-
-    add_account_parser(subparsers)
-    from app.subscriptions_cli import add_parser as add_subscriptions_parser
-
-    add_subscriptions_parser(subparsers)
-    from app.reauth_auto_cli import add_parser as add_reauth_auto_parser
-
-    add_reauth_auto_parser(subparsers)
-    from app.recard_cli import add_parser as add_recard_parser
-
-    add_recard_parser(subparsers)
-    from app.solo_cli import add_parser as add_solo_parser
-
-    add_solo_parser(subparsers)
+    _add_external_parsers(subparsers, command_hint, load_all=load_all)
 
     status = subparsers.add_parser(
         "status",

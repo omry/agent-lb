@@ -26,6 +26,8 @@ logger = logging.getLogger(__name__)
 
 _SQLITE_BUSY_TIMEOUT_MS = 30_000
 _SQLITE_BUSY_TIMEOUT_SECONDS = _SQLITE_BUSY_TIMEOUT_MS / 1000
+_SQLITE_CACHE_SIZE_KIB = -65_536
+_SQLITE_MMAP_SIZE_BYTES = 268_435_456
 
 
 def _is_sqlite_url(url: str) -> bool:
@@ -83,6 +85,10 @@ def _configure_sqlite_engine(engine: Engine, *, enable_wal: bool) -> None:
             cursor.execute("PRAGMA synchronous=NORMAL")
             cursor.execute("PRAGMA foreign_keys=ON")
             cursor.execute(f"PRAGMA busy_timeout={_SQLITE_BUSY_TIMEOUT_MS}")
+            cursor.execute("PRAGMA temp_store=MEMORY")
+            cursor.execute(f"PRAGMA cache_size={_SQLITE_CACHE_SIZE_KIB}")
+            if enable_wal:
+                cursor.execute(f"PRAGMA mmap_size={_SQLITE_MMAP_SIZE_BYTES}")
         finally:
             cursor.close()
 
@@ -332,11 +338,12 @@ async def init_db() -> None:
         logger.info("Startup database migration is disabled and database schema is current")
         return
 
-    if sqlite_path is not None and _settings.database_sqlite_pre_migrate_backup_enabled and sqlite_path.exists():
-        migration_state = await to_thread.run_sync(
+    existing_migration_state: MigrationState | None = None
+    if sqlite_path is not None and sqlite_path.exists():
+        existing_migration_state = await to_thread.run_sync(
             lambda: inspect_migration_state(_settings.database_url),
         )
-        if migration_state.needs_upgrade:
+        if _settings.database_sqlite_pre_migrate_backup_enabled and existing_migration_state.needs_upgrade:
             try:
                 create_sqlite_pre_migration_backup = _load_sqlite_backup_creator()
             except ModuleNotFoundError as exc:
@@ -354,13 +361,17 @@ async def init_db() -> None:
             logger.info(
                 "Created SQLite pre-migration backup path=%s target_revision=%s",
                 backup_path,
-                migration_state.head_revision,
+                existing_migration_state.head_revision,
             )
 
     try:
-        result = await run_startup_migrations(_settings.database_url)
-        if result.current_revision is not None:
-            logger.info("Database migration complete revision=%s", result.current_revision)
+        if existing_migration_state is not None and not existing_migration_state.needs_upgrade:
+            current_revision = existing_migration_state.current_revision
+        else:
+            result = await run_startup_migrations(_settings.database_url)
+            current_revision = result.current_revision
+        if current_revision is not None:
+            logger.info("Database migration complete revision=%s", current_revision)
         if _settings.database_validate_schema_drift_on_startup:
             drift = await to_thread.run_sync(lambda: check_schema_drift(_settings.database_url))
             if drift:

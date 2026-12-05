@@ -3,7 +3,7 @@ from __future__ import annotations
 from logging.config import fileConfig
 
 from alembic import context
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, event, pool
 
 from app.core.config.settings import get_settings
 from app.db.base import Base
@@ -50,7 +50,8 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     section = config.get_section(config.config_ini_section, {})
-    section["sqlalchemy.url"] = _sync_database_url()
+    url = _sync_database_url()
+    section["sqlalchemy.url"] = url
 
     connectable = engine_from_config(
         section,
@@ -58,6 +59,20 @@ def run_migrations_online() -> None:
         poolclass=pool.NullPool,
         future=True,
     )
+    if url.startswith("sqlite"):
+        enable_wal = ":memory:" not in url
+
+        @event.listens_for(connectable, "connect")
+        def _set_migration_sqlite_pragmas(dbapi_connection, _: object) -> None:
+            cursor = dbapi_connection.cursor()
+            try:
+                if enable_wal:
+                    cursor.execute("PRAGMA journal_mode=WAL")
+                cursor.execute("PRAGMA synchronous=NORMAL")
+                cursor.execute("PRAGMA temp_store=MEMORY")
+                cursor.execute("PRAGMA cache_size=-65536")
+            finally:
+                cursor.close()
 
     with connectable.connect() as connection:
         context.configure(

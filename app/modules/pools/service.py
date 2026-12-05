@@ -366,9 +366,10 @@ class PoolsService:
         self._accounts_service = accounts_service
         self._request_logs = request_logs
 
-    async def get_pools(self) -> PoolsResponse:
+    async def get_pools(self, *, summaries: list[AccountSummary] | None = None) -> PoolsResponse:
 
-        summaries = await self._accounts_service.list_accounts()
+        if summaries is None:
+            summaries = await self._accounts_service.list_accounts()
         response = build_pools(summaries)
 
         seats = read_seat_accounts()

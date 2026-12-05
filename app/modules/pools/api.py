@@ -26,8 +26,11 @@ router = APIRouter(
 async def list_pools(
     context: AccountsContext = Depends(get_accounts_context),
 ) -> PoolsResponse:
-    response = await PoolsService(context.service, RequestLogsRepository(context.session)).get_pools()
-    shadow = await build_pace(await context.service.list_accounts(), context.session, response.generated_at)
+    summaries = await context.service.list_accounts()
+    response = await PoolsService(context.service, RequestLogsRepository(context.session)).get_pools(
+        summaries=summaries
+    )
+    shadow = await build_pace(summaries, context.session, response.generated_at)
     return response.model_copy(
         update={
             "pools": [
