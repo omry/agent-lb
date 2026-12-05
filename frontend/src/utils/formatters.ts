@@ -1,16 +1,5 @@
-import { RESET_ERROR_LABEL } from "@/utils/constants";
 import { getTimeFormatPreference, type TimeFormatPreference } from "@/hooks/use-time-format";
 
-const compactFormatter = new Intl.NumberFormat("en-US", {
-  notation: "compact",
-  maximumFractionDigits: 2,
-});
-const currencyFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
 const dateFormatter = new Intl.DateTimeFormat("en-US", {
   year: "numeric",
   month: "2-digit",
@@ -40,20 +29,6 @@ function getTimeFormatter(): Intl.DateTimeFormat {
   return timeFormatterMap[getTimeFormatPreference()];
 }
 
-type TokenState = {
-  state?: string | null;
-};
-
-type AccessTokenState = {
-  expiresAt?: string | null;
-};
-
-export type AccountAuthStatus = {
-  access?: AccessTokenState | null;
-  refresh?: TokenState | null;
-  idToken?: TokenState | null;
-};
-
 export function formatSlug(value: string): string {
   if (!value) return "";
   const words = value.split("_");
@@ -61,7 +36,7 @@ export function formatSlug(value: string): string {
   return words.join(" ");
 }
 
-export function toNumber(value: unknown): number | null {
+function toNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
     return value;
   }
@@ -80,16 +55,6 @@ export function parseDate(iso: string | null | undefined): Date | null {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export function formatCompactNumber(value: unknown): string {
-  const numeric = toNumber(value);
-  return numeric === null ? "--" : compactFormatter.format(numeric);
-}
-
-export function formatCurrency(value: unknown): string {
-  const numeric = toNumber(value);
-  return numeric === null ? "--" : currencyFormatter.format(numeric);
-}
-
 export function formatPercentNullable(value: unknown): string {
   const numeric = toNumber(value);
   if (numeric === null) {
@@ -98,7 +63,7 @@ export function formatPercentNullable(value: unknown): string {
   return `${Math.round(numeric)}%`;
 }
 
-export function formatWindowMinutes(value: unknown): string {
+function formatWindowMinutes(value: unknown): string {
   const minutes = toNumber(value);
   if (minutes === null || minutes <= 0) {
     return "--";
@@ -129,33 +94,6 @@ export function formatWindowLabel(
   return "--";
 }
 
-export function formatTokensWithCached(totalTokens: unknown, cachedInputTokens: unknown): string {
-  const total = toNumber(totalTokens);
-  if (total === null) {
-    return "--";
-  }
-  const cached = toNumber(cachedInputTokens);
-  if (cached === null || cached <= 0) {
-    return formatCompactNumber(total);
-  }
-  return `${formatCompactNumber(total)} (${formatCompactNumber(cached)} Cached)`;
-}
-
-export function formatModelLabel(
-  model: string | null | undefined,
-  reasoningEffort: string | null | undefined,
-  serviceTier?: string | null | undefined,
-): string {
-  const base = (model || "").trim();
-  if (!base) {
-    return "--";
-  }
-  const effort = (reasoningEffort || "").trim();
-  const tier = (serviceTier || "").trim();
-  const suffix = [effort, tier].filter(Boolean).join(", ");
-  return suffix ? `${base} (${suffix})` : base;
-}
-
 export function formatTimeLong(iso: string | null | undefined): FormattedDateTime {
   const date = parseDate(iso);
   if (!date) {
@@ -167,147 +105,9 @@ export function formatTimeLong(iso: string | null | undefined): FormattedDateTim
   };
 }
 
-export function formatDateTimeInline(iso: string | null | undefined): string {
-  const formatted = formatTimeLong(iso);
-  return formatted.time === "--" ? "--" : `${formatted.time} ${formatted.date}`;
-}
-
-export function formatRelative(ms: number): string {
-  const minutes = Math.ceil(ms / 60_000);
-  if (minutes < 60) {
-    return `in ${minutes}m`;
-  }
-  const hours = Math.ceil(minutes / 60);
-  if (hours < 24) {
-    return `in ${hours}h`;
-  }
-  const days = Math.ceil(hours / 24);
-  return `in ${days}d`;
-}
-
-export function formatResetRelative(ms: number): string {
-  if (ms <= 60_000) {
-    return "in 1m";
-  }
-
-  const totalMinutes = Math.floor(ms / 60_000);
-  if (totalMinutes < 60) {
-    return `in ${totalMinutes}m`;
-  }
-
-  if (totalMinutes < 1440) {
-    const hours = Math.floor(totalMinutes / 60);
-    const minutes = totalMinutes % 60;
-    return minutes > 0 ? `in ${hours}h ${minutes}m` : `in ${hours}h`;
-  }
-
-  const totalHours = Math.floor(ms / 3_600_000);
-  const days = Math.floor(totalHours / 24);
-  const hours = totalHours % 24;
-  return hours > 0 ? `in ${days}d ${hours}h` : `in ${days}d`;
-}
-
 export function formatCountdown(seconds: number): string {
   const clamped = Math.max(0, Math.floor(seconds || 0));
   const minutes = Math.floor(clamped / 60);
   const remainder = clamped % 60;
   return `${minutes}:${String(remainder).padStart(2, "0")}`;
-}
-
-export function formatQuotaResetLabel(resetAt: string | null | undefined): string {
-  const date = parseDate(resetAt);
-  if (!date || date.getTime() <= 0) {
-    return RESET_ERROR_LABEL;
-  }
-  const diffMs = date.getTime() - Date.now();
-  if (diffMs <= 0) {
-    return "now";
-  }
-  return formatResetRelative(diffMs);
-}
-
-export function formatAccessTokenLabel(auth: AccountAuthStatus | null | undefined): string {
-  const expiresAt = auth?.access?.expiresAt;
-  if (!expiresAt) {
-    return "Missing";
-  }
-  const expiresDate = parseDate(expiresAt);
-  if (!expiresDate) {
-    return "Unknown";
-  }
-  const diffMs = expiresDate.getTime() - Date.now();
-  if (diffMs <= 0) {
-    return "Expired";
-  }
-  return `Valid (${formatRelative(diffMs)})`;
-}
-
-export function formatRefreshTokenLabel(auth: AccountAuthStatus | null | undefined): string {
-  const state = auth?.refresh?.state;
-  const labelMap: Record<string, string> = {
-    stored: "Stored",
-    missing: "Missing",
-    expired: "Expired",
-  };
-  return state && labelMap[state] ? labelMap[state] : "Unknown";
-}
-
-export function formatIdTokenLabel(auth: AccountAuthStatus | null | undefined): string {
-  const state = auth?.idToken?.state;
-  const labelMap: Record<string, string> = {
-    parsed: "Parsed",
-    unknown: "Unknown",
-  };
-  return state && labelMap[state] ? labelMap[state] : "Unknown";
-}
-
-export function toModels(value: string): string[] | undefined {
-  const values = value
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  return values.length > 0 ? values : undefined;
-}
-
-export function toModelsNullable(value: string): string[] | null {
-  const values = value
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-  return values.length > 0 ? values : null;
-}
-
-export function toIsoDateTime(value: string): string | undefined {
-  if (!value) {
-    return undefined;
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return undefined;
-  }
-  return date.toISOString();
-}
-
-export function toIsoDateTimeNullable(value: string): string | null {
-  if (!value) {
-    return null;
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return null;
-  }
-  return date.toISOString();
-}
-
-export function toLocalDateTime(value: string | null): string {
-  if (!value) {
-    return "";
-  }
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
-  const offset = date.getTimezoneOffset();
-  const adjusted = new Date(date.getTime() - offset * 60_000);
-  return adjusted.toISOString().slice(0, 16);
 }

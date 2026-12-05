@@ -25,9 +25,6 @@ T = TypeVar("T")
 
 _UPSTREAM_RESPONSE_CREATE_MAX_BYTES = get_settings().upstream_response_create_max_bytes
 _UPSTREAM_RESPONSE_CREATE_WARN_BYTES = int(_UPSTREAM_RESPONSE_CREATE_MAX_BYTES * 0.8)
-_RESPONSE_CREATE_HISTORY_OMISSION_NOTICE = (
-    "[agent-lb omitted {count} historical input items to fit upstream websocket budget]"
-)
 _RESPONSE_CREATE_TOOL_OUTPUT_OMISSION_NOTICE = (
     "[agent-lb omitted historical tool output ({bytes} bytes) to fit upstream websocket budget]"
 )
@@ -352,18 +349,6 @@ def _response_create_inline_image_notice_part() -> dict[str, JsonValue]:
 
 def _response_create_inline_image_notice_item() -> dict[str, JsonValue]:
     return {"role": "user", "content": [_response_create_inline_image_notice_part()]}
-
-
-def _response_create_history_omission_notice_item(count: int) -> dict[str, JsonValue]:
-    return {
-        "role": "assistant",
-        "content": [
-            {
-                "type": "output_text",
-                "text": _RESPONSE_CREATE_HISTORY_OMISSION_NOTICE.format(count=count),
-            }
-        ],
-    }
 
 
 def _is_inline_image_reference(value: JsonValue) -> bool:

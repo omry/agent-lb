@@ -187,12 +187,6 @@ def _rebuild_ewma_state(history: list) -> EWMAState | None:
     return state
 
 
-def attach_depletion_history_signature(history: Iterable) -> list:
-
-    rows = list(history)
-    return _signed_history_from_rows(rows)
-
-
 def filter_depletion_history_since(history: Iterable, cutoff: datetime) -> list:
 
     rows = [entry for entry in history if entry.recorded_at >= cutoff]
@@ -206,10 +200,6 @@ def _history_signature(history: list) -> _HistorySignature:
     if isinstance(attached, _HistorySignature):
         return attached
     return _history_signature_from_edges(history)
-
-
-def _signed_history_from_rows(history: list) -> list:
-    return _SignedHistory(history, _history_signature_from_edges(history))
 
 
 def _history_signature_from_edges(history: Sequence) -> _HistorySignature:

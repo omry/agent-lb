@@ -252,16 +252,6 @@ def _has_credit_override(
     )
 
 
-def _first_not_none(primary_usage: UsageHistory | None, secondary_usage: UsageHistory | None, field: str):
-    if primary_usage is not None:
-        value = getattr(primary_usage, field)
-        if value is not None:
-            return value
-    if secondary_usage is not None:
-        return getattr(secondary_usage, field)
-    return None
-
-
 def _usage_entry_is_recent_enough(recorded_at: datetime | None) -> bool:
     if recorded_at is None:
         return False

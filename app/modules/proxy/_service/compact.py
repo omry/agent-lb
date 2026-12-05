@@ -289,14 +289,6 @@ def _no_security_work_authorized_accounts_code() -> str:
     return cast(str, _service_global("_NO_SECURITY_WORK_AUTHORIZED_ACCOUNTS_CODE"))
 
 
-def _sticky_key_from_compact_payload(payload: ResponsesCompactRequest) -> str | None:
-    value = _prompt_cache_key_from_request_model(payload)
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    return stripped or None
-
-
 def _sticky_key_for_compact_request(
     payload: ResponsesCompactRequest,
     headers: Mapping[str, str],

@@ -64,18 +64,64 @@ def _recreate_test_schema(sync_conn) -> None:
     Base.metadata.create_all(sync_conn)
 
 
+_SCHEMA_INITIALIZED = False
+
+
+def _clear_test_rows(sync_conn) -> None:
+    tables = list(reversed(Base.metadata.sorted_tables))
+    if sync_conn.dialect.name == "sqlite":
+        sync_conn.execute(text("PRAGMA foreign_keys = OFF"))
+        try:
+            for table in tables:
+                sync_conn.execute(table.delete())
+            has_seq = sync_conn.execute(
+                text("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sqlite_sequence'")
+            ).first()
+            if has_seq is not None:
+                sync_conn.execute(text("DELETE FROM sqlite_sequence"))
+        finally:
+            sync_conn.execute(text("PRAGMA foreign_keys = ON"))
+        return
+    if tables:
+        quoted = ", ".join(sync_conn.dialect.identifier_preparer.quote(table.name) for table in tables)
+        sync_conn.execute(text(f"TRUNCATE TABLE {quoted} RESTART IDENTITY CASCADE"))
+
+
 def _reset_test_database(sync_conn) -> None:
-    _recreate_test_schema(sync_conn)
+    global _SCHEMA_INITIALIZED
+    if not _SCHEMA_INITIALIZED:
+        _recreate_test_schema(sync_conn)
+        _SCHEMA_INITIALIZED = True
+        return
+    _clear_test_rows(sync_conn)
 
 
 @pytest_asyncio.fixture
 async def _reset_db_state():
-    from app.db.session import close_db
+    if not _SCHEMA_INITIALIZED:
+        from app.db.session import close_db
 
-    await close_db()
+        await close_db()
     async with engine.begin() as conn:
         await conn.run_sync(_reset_test_database)
     return True
+
+
+_CACHED_APPS: dict[tuple[object, ...], object] = {}
+
+
+def _middleware_settings_key() -> tuple[object, ...]:
+    from app.core.config.settings import get_settings
+
+    settings = get_settings()
+    return (
+        settings.metrics_enabled,
+        settings.backpressure_max_concurrent_requests,
+        settings.bulkhead_proxy_http_limit,
+        settings.bulkhead_proxy_websocket_limit,
+        settings.bulkhead_proxy_compact_limit,
+        settings.bulkhead_dashboard_limit,
+    )
 
 
 @pytest_asyncio.fixture
@@ -87,8 +133,18 @@ async def app_instance(_reset_db_state, monkeypatch):
         return None
 
     monkeypatch.setattr(main_module, "init_db", _noop_init_db)
-    app = create_app()
-    return app
+    key = _middleware_settings_key()
+    app = _CACHED_APPS.get(key)
+    if app is None:
+        app = create_app()
+        _CACHED_APPS[key] = app
+    app.dependency_overrides.clear()
+    app.state._state.clear()
+    try:
+        yield app
+    finally:
+        app.dependency_overrides.clear()
+        app.state._state.clear()
 
 
 @pytest_asyncio.fixture(scope="session", autouse=True)

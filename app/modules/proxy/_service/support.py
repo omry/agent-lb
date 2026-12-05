@@ -449,18 +449,6 @@ def _copy_websocket_route_metadata_from_session(
         setattr(request_state, attr, getattr(session, attr))
 
 
-def _websocket_route_log_kwargs(request_state: _WebSocketRequestState) -> dict[str, str | bool | None]:
-    return {
-        "upstream_proxy_route_mode": request_state.upstream_proxy_route_mode,
-        "upstream_proxy_pool_id": request_state.upstream_proxy_pool_id,
-        "upstream_proxy_endpoint_id": request_state.upstream_proxy_endpoint_id,
-        "upstream_proxy_fallback_used": (
-            request_state.upstream_proxy_fallback_used if request_state.upstream_proxy_endpoint_id else None
-        ),
-        "upstream_proxy_fail_closed_reason": request_state.upstream_proxy_fail_closed_reason,
-    }
-
-
 @dataclass(slots=True)
 class _PreparedWebSocketRequest:
     text_data: str

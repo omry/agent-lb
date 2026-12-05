@@ -37,7 +37,3 @@ function isHardBlockedStatus(status: string): boolean {
 export function isAccountAssignmentSelectable(status: string): boolean {
   return !isHardBlockedStatus(status);
 }
-
-export function isSingleAccountRoutingSelectable(status: string): boolean {
-  return !isHardBlockedStatus(status);
-}

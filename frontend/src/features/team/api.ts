@@ -7,9 +7,7 @@ import {
   TeamMemberListSchema,
   TeamMemberSchema,
   TeamMemberUpdateRequestSchema,
-  TeamMemberUsageSchema,
   TeamOnboardingSchema,
-  type TeamWindow,
 } from "@/features/team/schemas";
 
 export const TEAM_BASE_PATH = "/api/team";
@@ -40,13 +38,6 @@ export function issueTeamMemberKey(memberId: string, payload: unknown = {}) {
     `${TEAM_BASE_PATH}/members/${encodeURIComponent(memberId)}/keys`,
     TeamMemberKeyCreateResponseSchema,
     { body: validated },
-  );
-}
-
-export function getTeamMemberUsage(memberId: string, window: TeamWindow) {
-  return get(
-    `${TEAM_BASE_PATH}/members/${encodeURIComponent(memberId)}/usage?window=${window}`,
-    TeamMemberUsageSchema,
   );
 }
 

@@ -175,48 +175,6 @@ def get_circuit_breaker_for_account(
     return breaker
 
 
-async def record_account_circuit_success(
-    account_id: str,
-    settings: Settings,
-    *,
-    provider: str = "openai",
-) -> None:
-    breaker = get_circuit_breaker_for_account(account_id, settings, provider=provider)
-    if breaker is not None:
-        await breaker.record_success()
-
-
-async def record_account_circuit_failure(
-    account_id: str,
-    exc: Exception,
-    settings: Settings,
-    *,
-    provider: str = "openai",
-) -> None:
-    breaker = get_circuit_breaker_for_account(account_id, settings, provider=provider)
-    if breaker is not None:
-        await breaker.record_failure(exc)
-
-
-def is_account_circuit_open(
-    account_id: str,
-    settings: Settings,
-    *,
-    provider: str = "openai",
-) -> bool:
-    if not getattr(settings, "circuit_breaker_enabled", False):
-        return False
-    breaker = _account_circuit_breakers.get(_normalize_provider(provider), {}).get(account_id)
-    return breaker is not None and breaker.state == CircuitState.OPEN
-
-
-def clear_account_circuit_breakers(provider: str | None = None) -> None:
-    if provider is None:
-        _account_circuit_breakers.clear()
-        return
-    _account_circuit_breakers.pop(_normalize_provider(provider), None)
-
-
 def are_all_account_circuit_breakers_open(
     *,
     provider: str | None = None,

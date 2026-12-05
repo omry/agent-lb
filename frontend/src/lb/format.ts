@@ -21,8 +21,6 @@ export const dayTime = (value: string | number | Date) =>
     minute: "2-digit",
     hour12: false,
   }).format(date(value));
-export const resetText = (value: string | number | Date) =>
-  `resets in ${duration(date(value).getTime() - Date.now())} · ${clock(value)}`;
 export function compact(value: number) {
   const abs = Math.abs(value);
   if (abs < 1000) return new Intl.NumberFormat("en-US").format(value);

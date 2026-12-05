@@ -322,12 +322,3 @@ const MODEL_LABELS: Record<string, string> = {
 export function modelLabel(id: string): string {
   return MODEL_LABELS[id] ?? id;
 }
-
-export function planFooter(plan: AccountPlan | null | undefined): string | null {
-  if (!plan) return null;
-  const level = plan.levels[plan.recommended];
-  const code = level?.ladders.implement?.[0]?.model;
-  const edits = level?.ladders.mechanical?.[0]?.model;
-  if (!code || !edits) return null;
-  return `Code → ${modelLabel(code)} · Edits → ${modelLabel(edits)}`;
-}

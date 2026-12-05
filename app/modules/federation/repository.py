@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
 
 from cryptography.fernet import InvalidToken
 from sqlalchemy import ColumnElement, delete, func, or_, select, update
@@ -423,4 +423,8 @@ def _without_custody_intents(*, open_transfers_only: bool) -> tuple[ColumnElemen
 
 
 def _expiry_from_ms(expires_at_ms: int | None) -> datetime | None:
-    return datetime.utcfromtimestamp(expires_at_ms / 1000) if expires_at_ms is not None else None
+    return (
+        datetime.fromtimestamp(expires_at_ms / 1000, tz=timezone.utc).replace(tzinfo=None)
+        if expires_at_ms is not None
+        else None
+    )

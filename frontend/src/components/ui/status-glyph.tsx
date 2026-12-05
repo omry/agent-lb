@@ -57,10 +57,6 @@ function fallbackLabel(status: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export function statusLabel(status: AccountStatus): string {
-  return STATUS_CONFIG[status]?.label ?? fallbackLabel(status);
-}
-
 export type StatusGlyphProps = {
   status: AccountStatus;
   showLabel?: boolean;

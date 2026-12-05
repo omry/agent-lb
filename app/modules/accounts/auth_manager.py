@@ -6,7 +6,7 @@ import sys
 import time
 from collections.abc import Awaitable, Callable, Coroutine
 from contextlib import AbstractAsyncContextManager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from typing import Protocol, TypeAlias
 
 from app.core.auth import token_expiry_epoch_ms
@@ -471,7 +471,7 @@ def expiry_datetime(
 ) -> datetime | None:
     expires_ms = token_expiry_epoch_ms(access_token)
     if expires_ms is not None:
-        return datetime.utcfromtimestamp(expires_ms / 1000)
+        return datetime.fromtimestamp(expires_ms / 1000, tz=timezone.utc).replace(tzinfo=None)
     if expires_in is not None and expires_in > 0:
         return (now or utcnow()) + timedelta(seconds=expires_in)
     return None
