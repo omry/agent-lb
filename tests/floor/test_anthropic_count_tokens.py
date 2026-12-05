@@ -9,7 +9,13 @@ import app.modules.proxy.anthropic_service as anthropic_proxy_module
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory
 from app.db.request_models import RequestLog
 from app.db.session import SessionLocal
-from tests.floor.anthropic_proxy_support import ANTHROPIC_JSON_BYTES, ANTHROPIC_SSE_BYTES, _FakeResponse, _FakeResponseContext, _insert_account  # noqa: I001  # fmt: skip
+from tests.floor.anthropic_proxy_support import (
+    ANTHROPIC_JSON_BYTES,
+    ANTHROPIC_SSE_BYTES,
+    _FakeResponse,
+    _FakeResponseContext,
+    _insert_account,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -81,6 +87,7 @@ async def test_anthropic_count_tokens_forwards_verbatim_without_usage_writes(asy
         headers={
             "anthropic-beta": "oauth-2025-04-20",
             "authorization": "Bearer client-token",
+            "user-agent": "claude-cli/2.1.210 (external, sdk-cli)",
             "x-api-key": "client-placeholder",
         },
     )
@@ -124,7 +131,10 @@ async def test_anthropic_count_tokens_passes_through_upstream_error_envelope(asy
     response = await async_client.post(
         "/v1/messages/count_tokens",
         json={"model": "claude-fable-5", "messages": [{"role": "user", "content": "hello"}]},
-        headers={"anthropic-beta": "oauth-2025-04-20"},
+        headers={
+            "anthropic-beta": "oauth-2025-04-20",
+            "user-agent": "claude-cli/2.1.210 (external, sdk-cli)",
+        },
     )
 
     assert response.status_code == 429
@@ -168,7 +178,12 @@ async def test_anthropic_fast_mode_adds_required_oauth_and_fast_betas(async_clie
         "messages": [{"role": "user", "content": "hello"}],
         "speed": "fast",
     }
-    async with async_client.stream("POST", "/v1/messages", json=payload, headers={}) as response:
+    async with async_client.stream(
+        "POST",
+        "/v1/messages",
+        json=payload,
+        headers={"user-agent": "claude-cli/2.1.210 (external, sdk-cli)"},
+    ) as response:
         assert response.status_code == 200
         await response.aread()
 

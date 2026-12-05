@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import timedelta, timezone
 
@@ -255,18 +256,26 @@ async def test_pool_share_existing_websocket_emits_over_cap_on_next_turn(async_c
     key = (await async_client.post(f"/api/team/members/{member['id']}/keys", json={"assignedAccountIds": ["a"]})).json()
     assert (await async_client.put("/api/settings", json={"teamModeEnabled": True})).status_code == 200
     reset_pool_share_cache()
-    for route in ("/backend-api/codex/responses", "/v1/responses"):
+    loop = asyncio.get_running_loop()
+
+    async def add_over_cap_log() -> None:
+        async with SessionLocal() as session:
+            session.add(_log("a", key["id"], now, 10, 100))
+            await session.commit()
+
+    def exchange(route: str) -> dict:
         with TestClient(app_instance, client=("127.0.0.1", 50000)) as client:
             with client.websocket_connect(route, headers={"Authorization": f"Bearer {key['key']}"}) as websocket:
-                async with SessionLocal() as session:
-                    session.add(_log("a", key["id"], now, 10, 100))
-                    await session.commit()
+                asyncio.run_coroutine_threadsafe(add_over_cap_log(), loop).result(timeout=10)
                 invalidate_team_member_caches()
                 websocket.send_text(json.dumps({"type": "response.create", "model": "gpt-5.4", "input": "hello"}))
-                error = json.loads(websocket.receive_text())
-                assert error["type"] == "error"
-                assert error["status"] == 429
-                assert error["error"]["type"] == "team_member_over_cap"
+                return json.loads(websocket.receive_text())
+
+    for route in ("/backend-api/codex/responses", "/v1/responses"):
+        error = await asyncio.to_thread(exchange, route)
+        assert error["type"] == "error"
+        assert error["status"] == 429
+        assert error["error"]["type"] == "team_member_over_cap"
         async with SessionLocal() as session:
             await session.execute(delete(RequestLog).where(RequestLog.account_id == "a"))
             await session.commit()

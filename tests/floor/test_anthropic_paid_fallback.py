@@ -31,6 +31,7 @@ async def test_fable_extra_usage_tripwire_excludes_paid_rows_while_headroom_rout
     from app.core.config.settings import get_settings
 
     monkeypatch.setenv("AGENT_LB_ANTHROPIC_ROUTE_TO_EXTRA_USAGE", "true")
+    monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_HEADROOM_FLOOR_PERCENT", "0")
     get_settings.cache_clear()
 
     headroom_ids = [f"anthropic-fable-scoped-exhausted-{index}" for index in range(3)]
@@ -125,6 +126,7 @@ async def test_fable_soft_headroom_blocks_paid_fallback(async_client, monkeypatc
     from app.core.config.settings import get_settings
 
     monkeypatch.setenv("AGENT_LB_ANTHROPIC_ROUTE_TO_EXTRA_USAGE", "true")
+    monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_HEADROOM_FLOOR_PERCENT", "0")
     get_settings.cache_clear()
 
     await _insert_account(
@@ -184,6 +186,7 @@ async def test_route_to_extra_usage_paid_only_eligibility_has_no_blocked_reset(a
     from app.core.config.settings import get_settings
 
     monkeypatch.setenv("AGENT_LB_ANTHROPIC_ROUTE_TO_EXTRA_USAGE", "true")
+    monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_HEADROOM_FLOOR_PERCENT", "0")
     get_settings.cache_clear()
 
     await _insert_account(
@@ -228,6 +231,7 @@ async def test_route_to_extra_usage_requires_positive_finite_credit_balance(
     from app.core.config.settings import get_settings
 
     monkeypatch.setenv("AGENT_LB_ANTHROPIC_ROUTE_TO_EXTRA_USAGE", "true")
+    monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_HEADROOM_FLOOR_PERCENT", "0")
     get_settings.cache_clear()
 
     await _insert_account(
@@ -268,6 +272,7 @@ async def test_route_to_extra_usage_does_not_bypass_real_request_quota_cooldown(
     from app.core.config.settings import get_settings
 
     monkeypatch.setenv("AGENT_LB_ANTHROPIC_ROUTE_TO_EXTRA_USAGE", "true")
+    monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_HEADROOM_FLOOR_PERCENT", "0")
     get_settings.cache_clear()
 
     await _insert_account(
@@ -308,6 +313,7 @@ async def test_route_to_extra_usage_does_not_bypass_secondary_exhaustion(async_c
     from app.core.config.settings import get_settings
 
     monkeypatch.setenv("AGENT_LB_ANTHROPIC_ROUTE_TO_EXTRA_USAGE", "true")
+    monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_HEADROOM_FLOOR_PERCENT", "0")
     get_settings.cache_clear()
 
     await _insert_account(
@@ -367,7 +373,10 @@ async def test_route_to_extra_usage_does_not_bypass_secondary_exhaustion(async_c
             "messages": [{"role": "user", "content": "hello"}],
             "thinking": {"type": "adaptive"},
         },
-        headers={"anthropic-beta": "oauth-2025-04-20"},
+        headers={
+            "anthropic-beta": "oauth-2025-04-20",
+            "user-agent": "claude-cli/2.1.210 (external, sdk-cli)",
+        },
     )
 
     assert response.status_code == 429
@@ -377,6 +386,10 @@ async def test_route_to_extra_usage_does_not_bypass_secondary_exhaustion(async_c
 
 @pytest.mark.asyncio
 async def test_count_tokens_stays_exempt_from_message_quota_cooldowns(async_client, monkeypatch):
+    from app.core.config.settings import get_settings
+
+    monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_HEADROOM_FLOOR_PERCENT", "0")
+    get_settings.cache_clear()
 
     await _insert_account(
         account_id="anthropic-exhausted-count",
@@ -410,6 +423,7 @@ async def test_count_tokens_stays_exempt_from_message_quota_cooldowns(async_clie
             "model": "claude-fable-5",
             "messages": [{"role": "user", "content": "hello"}],
         },
+        headers={"user-agent": "claude-cli/2.1.210 (external, sdk-cli)"},
     )
 
     assert response.status_code == 200

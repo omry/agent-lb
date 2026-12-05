@@ -54,8 +54,10 @@ def _find_ruff() -> list[str]:
             return [str(venv_ruff)]
     if found := shutil.which("ruff"):
         return [found]
+    if uvx := shutil.which("uvx"):
+        return [uvx, "ruff"]
     if uv := shutil.which("uv"):
-        return [uv, "run", "--no-sync", "ruff"]
+        return [uv, "tool", "run", "ruff"]
     raise RuntimeError("ruff not found (expected .venv/bin/ruff, ruff on PATH, or uv)")
 
 

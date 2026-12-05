@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import platform
 import re
 import socket
 from pathlib import Path
@@ -14,7 +15,7 @@ PG_TARGETS = {"migration-check-postgres"}
 
 IMAGE_TARGETS = {"docker"}
 
-BASELINE_TARGETS = {
+COMMON_BASELINE_TARGETS = {
     "frontend-build",
     "lint",
     "test-floor",
@@ -23,8 +24,19 @@ BASELINE_TARGETS = {
     "migration-check-postgres",
     "package",
     "docker",
-    "menubar-build",
 }
+
+MACOS_ONLY_TARGETS = {"menubar-build"}
+
+
+def baseline_targets(system: str | None = None) -> set[str]:
+    host = system or platform.system()
+    if host == "Darwin":
+        return COMMON_BASELINE_TARGETS | MACOS_ONLY_TARGETS
+    return set(COMMON_BASELINE_TARGETS)
+
+
+BASELINE_TARGETS = baseline_targets()
 
 SHA_RE = re.compile(r"[0-9a-f]{40}\Z")
 
@@ -122,21 +134,18 @@ def validate_receipt(receipt_path: Path, sha: str) -> tuple[bool, str]:
         required, legs = receipt.get("required_targets"), receipt.get("legs")
         if not isinstance(required, list) or not isinstance(legs, list):
             return False, "receipt legs are malformed"
-        if len(required) != len(set(required)) or set(required) != BASELINE_TARGETS:
+        expected_targets = baseline_targets(runner.get("system") if isinstance(runner, dict) else None)
+        if len(required) != len(set(required)) or set(required) != expected_targets:
             return False, "receipt targets are missing, extra or duplicated"
         if [leg.get("target") for leg in legs if isinstance(leg, dict)] != required:
             return False, "receipt targets are missing or reordered"
         bootstrap = receipt.get("bootstrap")
         if not receipt.get("worktree_clean_before") or not receipt.get("worktree_clean_after"):
             return False, "receipt contains dirty or changed worktree state"
-        if not valid_logged_entry(bootstrap) or bootstrap.get("command") != [
-            "uv",
-            "sync",
-            "--dev",
-            "--frozen",
-            "--python",
-            "3.13",
-        ]:
+        if not valid_logged_entry(bootstrap) or bootstrap.get("command") not in (
+            ["uv", "sync", "--dev", "--frozen"],
+            ["uv", "sync", "--dev", "--frozen", "--python", "3.13"],
+        ):
             return False, "receipt bootstrap evidence is invalid"
         if any(
             not isinstance(leg, dict)

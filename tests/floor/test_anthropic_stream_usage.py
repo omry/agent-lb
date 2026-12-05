@@ -11,7 +11,13 @@ import app.modules.proxy.anthropic_service as anthropic_proxy_module
 from app.core.utils.time import utcnow
 from app.db.request_models import RequestLog
 from app.db.session import SessionLocal
-from tests.floor.anthropic_proxy_support import ANTHROPIC_SSE_BYTES, _disable_pool_exhausted_wait, _FakeResponse, _FakeResponseContext, _insert_account  # noqa: I001  # fmt: skip
+from tests.floor.anthropic_proxy_support import (
+    ANTHROPIC_SSE_BYTES,
+    _disable_pool_exhausted_wait,
+    _FakeResponse,
+    _FakeResponseContext,
+    _insert_account,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -54,7 +60,10 @@ async def test_anthropic_messages_mid_stream_failure_emits_sse_error_event(async
             "messages": [{"role": "user", "content": "hello"}],
             "thinking": {"type": "adaptive"},
         },
-        headers={"anthropic-beta": "oauth-2025-04-20"},
+        headers={
+            "anthropic-beta": "oauth-2025-04-20",
+            "user-agent": "claude-cli/2.1.210 (external, sdk-cli)",
+        },
     ) as response:
         assert response.status_code == 200
         body = await response.aread()
@@ -144,10 +153,7 @@ async def test_anthropic_messages_streams_sse_and_logs_usage(async_client, monke
     assert captured["headers"]["anthropic-version"] == "2023-06-01"
     assert "x-api-key" not in {key.lower() for key in captured["headers"]}
 
-    assert captured["json_body"]["system"] == [
-        {"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."},
-        {"type": "text", "text": payload["system"]},
-    ]
+    assert captured["json_body"]["system"] == payload["system"]
     assert captured["json_body"]["messages"] == payload["messages"]
     assert captured["json_body"]["thinking"] == payload["thinking"]
     assert captured["json_body"]["context_management"] == payload["context_management"]
@@ -213,7 +219,10 @@ async def test_anthropic_upstream_stream_error_event_is_logged_as_error(async_cl
             "stream": True,
             "messages": [{"role": "user", "content": "hello"}],
         },
-        headers={"anthropic-beta": "oauth-2025-04-20"},
+        headers={
+            "anthropic-beta": "oauth-2025-04-20",
+            "user-agent": "claude-cli/2.1.210 (external, sdk-cli)",
+        },
     ) as response:
         assert response.status_code == 200
         body = await response.aread()

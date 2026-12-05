@@ -8,7 +8,7 @@ from app.core.clients import anthropic_resets
 from app.core.crypto import TokenEncryptor
 from app.core.utils.time import utcnow
 from app.db.account_state_models import ResetCreditAttempt
-from app.db.models import Account, AccountStatus
+from app.db.models import Account, AccountStatus, UsageHistory
 from app.db.session import SessionLocal
 from app.modules.accounts import api as accounts_api
 from app.modules.accounts import service as service_module
@@ -36,6 +36,16 @@ async def seed():
                 last_refresh=utcnow(),
             )
         )
+        session.add(
+            UsageHistory(
+                account_id="claude-reset",
+                provider="anthropic",
+                window="secondary",
+                used_percent=100.0,
+                window_minutes=10080,
+                recorded_at=utcnow(),
+            )
+        )
         await session.commit()
 
 
@@ -61,6 +71,7 @@ def reset_upstream(monkeypatch):
     monkeypatch.setattr(anthropic_resets, "fetch_status", fetch)
     monkeypatch.setattr(anthropic_resets, "redeem", redeem)
     monkeypatch.setattr(service_module, "refresh_standard_capacity", AsyncMock(return_value=True))
+    monkeypatch.setattr(service_module, "week_cap", lambda _start: 10)
     return fetch, redeem
 
 

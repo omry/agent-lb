@@ -11,7 +11,17 @@ from app.db.models import AdditionalUsageHistory
 from app.db.request_models import RequestLog
 from app.db.session import SessionLocal
 from app.dependencies import _proxy_repo_context
-from tests.floor.anthropic_proxy_support import _ALLOWED_BODY, _BILLED_BODY, _BodyTrackingResponse, _FakeResponse, _FakeResponseContext, _insert_account, _insert_primary_usage, _messages_payload, _pin_sticky  # noqa: I001  # fmt: skip
+from tests.floor.anthropic_proxy_support import (
+    _ALLOWED_BODY,
+    _BILLED_BODY,
+    _BodyTrackingResponse,
+    _FakeResponse,
+    _FakeResponseContext,
+    _insert_account,
+    _insert_primary_usage,
+    _messages_payload,
+    _pin_sticky,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -61,7 +71,11 @@ async def test_overage_200_fails_over_without_forwarding_billed_body(async_clien
     response = await async_client.post(
         "/v1/messages",
         json=payload,
-        headers={"anthropic-beta": "oauth-2025-04-20", "x-claude-session-id": "session-anthropic-overage-a"},
+        headers={
+            "anthropic-beta": "oauth-2025-04-20",
+            "user-agent": "claude-cli/2.1.210 (external, sdk-cli)",
+            "x-claude-session-id": "session-anthropic-overage-a",
+        },
     )
 
     assert response.status_code == 200
@@ -121,7 +135,10 @@ async def test_overage_200_only_account_returns_usage_limit_not_body(async_clien
     response = await async_client.post(
         "/v1/messages",
         json=_messages_payload(),
-        headers={"anthropic-beta": "oauth-2025-04-20"},
+        headers={
+            "anthropic-beta": "oauth-2025-04-20",
+            "user-agent": "claude-cli/2.1.210 (external, sdk-cli)",
+        },
     )
 
     assert response.status_code == 429
@@ -174,7 +191,10 @@ async def test_overage_200_is_streamed_when_routing_on_and_account_is_not_paid_f
     response = await async_client.post(
         "/v1/messages",
         json=_messages_payload(),
-        headers={"anthropic-beta": "oauth-2025-04-20"},
+        headers={
+            "anthropic-beta": "oauth-2025-04-20",
+            "user-agent": "claude-cli/2.1.210 (external, sdk-cli)",
+        },
     )
 
     assert response.status_code == 200

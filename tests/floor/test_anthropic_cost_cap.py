@@ -136,7 +136,7 @@ async def _create_key(async_client, name: str, limits: list[dict[str, Any]]) -> 
 
 
 async def _send(async_client, key: str | None, model: str):
-    headers = {"anthropic-version": "2023-06-01", "user-agent": "agent-lb-cost-cap-test"}
+    headers = {"anthropic-version": "2023-06-01", "user-agent": "claude-cli/2.1.210 (external, sdk-cli)"}
     if key is not None:
         headers["authorization"] = f"Bearer {key}"
     payload = {"model": model, "max_tokens": 16, "stream": True, "messages": [{"role": "user", "content": "hi"}]}

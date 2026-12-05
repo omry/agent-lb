@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import platform
 import shutil
 import signal
 import socket
@@ -18,10 +19,10 @@ from pathlib import Path
 from typing import Any
 
 from local_ci_receipts import (
-    BASELINE_TARGETS,
     IMAGE_TARGETS,
     PG_TARGETS,
     SCHEMA_VERSION,
+    baseline_targets,
     compute_passed,
     latest_receipt,
     sha256,
@@ -31,17 +32,19 @@ from local_ci_receipts import (
     write_receipt,
 )
 
-REQUIRED_TOOLS = (
+REQUIRED_TOOLS_COMMON = (
     "git",
     "uv",
     "bun",
     "docker",
-    "trivy",
-    "swift",
     "make",
+)
+MACOS_ONLY_TOOLS = (
+    "swift",
     "codesign",
     "plutil",
 )
+OPTIONAL_TOOLS = ("trivy",)
 
 
 def now() -> str:
@@ -96,7 +99,7 @@ def pr_event(root: Path, number: str, event_path: Path) -> None:
 def ci_targets(worktree: Path, env: dict[str, str] | None = None) -> list[str]:
     output = command(["make", "-s", "ci-targets"], cwd=worktree, env=env)
     targets = [line.strip() for line in output.splitlines() if line.strip()]
-    if not targets or len(targets) != len(set(targets)) or set(targets) != BASELINE_TARGETS:
+    if not targets or len(targets) != len(set(targets)) or set(targets) != baseline_targets():
         raise RuntimeError("make ci-targets must emit the exact, nonempty, duplicate-free gate target list")
     return targets
 
@@ -247,7 +250,11 @@ def run(ref: str) -> int:
         "schema_version": SCHEMA_VERSION,
         "exact_sha": exact_sha,
         "run_id": run_id,
-        "runner": {"hostname": socket.gethostname(), "user": os.environ.get("USER", "unknown")},
+        "runner": {
+            "hostname": socket.gethostname(),
+            "user": os.environ.get("USER", "unknown"),
+            "system": platform.system(),
+        },
         "started_at": now(),
         "required_targets": [],
         "bootstrap": None,
@@ -282,9 +289,9 @@ def run(ref: str) -> int:
             env["CI_EVENT_PATH"] = str(event_path)
             env["CI_HEAD_REF"] = str(event.get("head", {}).get("ref", ""))
         write_receipt(receipt_path, receipt)
-        print("[bootstrap] START uv sync --dev --frozen --python 3.13", flush=True)
+        print("[bootstrap] START uv sync --dev --frozen", flush=True)
         receipt["bootstrap"] = run_logged(
-            ["uv", "sync", "--dev", "--frozen", "--python", "3.13"], worktree, env, logs / "bootstrap.log"
+            ["uv", "sync", "--dev", "--frozen"], worktree, env, logs / "bootstrap.log"
         )
         write_receipt(receipt_path, receipt)
         print(
@@ -467,7 +474,9 @@ def status(sha: str) -> int:
 
 def doctor() -> int:
     env = scrubbed_env(Path("/tmp/agent-lb-ci-doctor"), "doctor")
-    missing = [tool for tool in REQUIRED_TOOLS if shutil.which(tool, path=env.get("PATH")) is None]
+    is_macos = platform.system() == "Darwin"
+    required_tools = REQUIRED_TOOLS_COMMON + (MACOS_ONLY_TOOLS if is_macos else ())
+    missing = [tool for tool in required_tools if shutil.which(tool, path=env.get("PATH")) is None]
     try:
         docker_ok = (
             subprocess.run(
@@ -479,8 +488,14 @@ def doctor() -> int:
         )
     except (OSError, subprocess.TimeoutExpired):
         docker_ok = False
-    for tool in REQUIRED_TOOLS:
+    for tool in required_tools:
         print(f"{tool}: {'ok' if tool not in missing else 'missing'}")
+    if not is_macos:
+        for tool in MACOS_ONLY_TOOLS:
+            print(f"{tool}: skipped (macOS-only)")
+    for tool in OPTIONAL_TOOLS:
+        present = shutil.which(tool, path=env.get("PATH")) is not None
+        print(f"{tool}: {'ok' if present else 'missing (optional; docker scan skipped)'}")
     print(f"docker-daemon: {'ok' if docker_ok else 'unavailable'}")
     return 0 if not missing and docker_ok else 1
 

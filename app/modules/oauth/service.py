@@ -107,18 +107,27 @@ async def resume_oauth_flows() -> None:
                 browser_flow_id = flow.flow_id
         if browser_flow_id is not None:
             await service._ensure_callback_server(browser_flow_id)
-        if _prune_task is None or _prune_task.done():
+        loop = asyncio.get_running_loop()
+        if _prune_task is None or _prune_task.done() or _prune_task.get_loop() is not loop:
             _stop_prune = asyncio.Event()
             _prune_task = asyncio.create_task(_prune_oauth_flows(service._flows, _stop_prune))
 
 
 async def stop_oauth_flows() -> None:
     global _prune_task, _stop_prune
-    if _prune_task is not None and _stop_prune is not None:
-        _stop_prune.set()
-        await asyncio.gather(_prune_task, return_exceptions=True)
-        _prune_task = None
-        _stop_prune = None
+    task = _prune_task
+    stop = _stop_prune
+    _prune_task = None
+    _stop_prune = None
+    if task is not None and stop is not None:
+        loop = asyncio.get_running_loop()
+        if task.get_loop() is loop:
+            stop.set()
+            await asyncio.gather(task, return_exceptions=True)
+        elif not task.done():
+            task_loop = task.get_loop()
+            if not task_loop.is_closed():
+                task_loop.call_soon_threadsafe(stop.set)
     await _OAUTH_STORE.reset()
 
 

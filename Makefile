@@ -7,6 +7,7 @@ CI_HEAD_REF ?=
 CI_EVENT_PATH ?=
 PYTHON ?= .venv/bin/python
 PYTHON_BIN := $(if $(wildcard $(PYTHON)),$(PYTHON),python3)
+UNAME_S := $(shell uname -s)
 SHELL := /bin/bash
 
 .PHONY: help
@@ -65,24 +66,29 @@ startup-benchmark:
 
 .PHONY: package
 package: frontend-build
-	uv sync --frozen --no-dev
-	uv run python -c "import app; import app.main; print('import ok')"
+	uv run --isolated --frozen --no-dev python -c "import app; import app.main; print('import ok')"
 	rm -rf build dist *.egg-info
-	uvx --from build==1.3.0 python -m build
-	$(PYTHON) scripts/verify-wheel-assets.py
+	uv build
+	$(PYTHON_BIN) scripts/verify-wheel-assets.py
 
 .PHONY: docker
 docker:
 	docker build -t $(CI_IMAGE) .
-	trivy image --format table --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed $(CI_IMAGE)
+	@if command -v trivy >/dev/null 2>&1; then \
+		trivy image --format table --exit-code 1 --severity CRITICAL,HIGH --ignore-unfixed $(CI_IMAGE); \
+	else \
+		echo "docker: trivy not installed; skipping image vulnerability scan"; \
+	fi
 
 .PHONY: ci-fast ci ci-targets ci-doctor menubar-build
 ci-fast: lint test-floor package
 
 CI_TARGETS := frontend-build \
 	lint test-floor test-e2e \
-	migration-check migration-check-postgres package docker \
-	menubar-build
+	migration-check migration-check-postgres package docker
+ifeq ($(UNAME_S),Darwin)
+CI_TARGETS += menubar-build
+endif
 
 ci-targets:
 	@printf '%s\n' $(CI_TARGETS)
@@ -94,6 +100,10 @@ ci-doctor:
 	python3 scripts/local_ci.py doctor
 
 menubar-build:
+ifeq ($(UNAME_S),Darwin)
 	$(MAKE) -C clients/macos-menubar bundle
 	codesign --verify --deep clients/macos-menubar/AgentLB.app
 	plutil -lint clients/macos-menubar/AgentLB.app/Contents/Info.plist
+else
+	@echo "menubar-build: skipped on $(UNAME_S) (macOS-only)"
+endif

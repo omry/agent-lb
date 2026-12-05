@@ -32,7 +32,7 @@ async def list_pools(
         update={
             "pools": [
                 pool.model_copy(update={"pace": shadow["pools"][pool.provider]})
-                if pool.id in {"anthropic-general", "openai-codex"}
+                if pool.id in {"anthropic-general", "openai-codex"} and pool.provider in shadow["pools"]
                 else pool.model_copy(update={"pace": shadow["pools"][pool.id]})
                 if pool.id in shadow["pools"]
                 else pool

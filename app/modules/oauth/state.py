@@ -99,25 +99,33 @@ class OAuthStateStore:
         return any(flow.method == "browser" for flow in self._flows.values())
 
     async def reset(self) -> None:
+        loop = asyncio.get_running_loop()
         async with self._lock:
             tasks = {flow.poll_task for flow in self._flows.values() if flow.poll_task is not None}
             for flow in self._flows.values():
                 if flow.stop_poll is not None:
-                    flow.stop_poll.set()
+                    if flow.poll_task is not None and flow.poll_task.get_loop() is not loop:
+                        task_loop = flow.poll_task.get_loop()
+                        if not task_loop.is_closed():
+                            task_loop.call_soon_threadsafe(flow.stop_poll.set)
+                    else:
+                        flow.stop_poll.set()
             binds = set(self._callback_server_bind_tasks)
             for timer in self.callback_expiries.values():
                 timer.cancel()
             self.callback_expiries.clear()
             self._flows.clear()
             self.compat_success = False
-        await asyncio.gather(*tasks, *binds, return_exceptions=True)
+        same_loop_tasks = [task for task in (*tasks, *binds) if task.get_loop() is loop]
+        if same_loop_tasks:
+            await asyncio.gather(*same_loop_tasks, return_exceptions=True)
         async with self._lock:
             server = self._callback_server
             stop = self._callback_server_stop_task
             self._callback_server = None
             self._callback_server_bound_at = None
             self._callback_server_stop_task = None
-        if stop is not None:
+        if stop is not None and stop.get_loop() is loop:
             await stop
         elif server is not None:
             await server.stop()
