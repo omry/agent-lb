@@ -25,7 +25,7 @@ import { usePrivacyStore } from "@/hooks/use-privacy";
 
 type AuthFormat = "codex" | "opencode";
 
-export type AuthExportDialogProps = {
+type AuthExportDialogProps = {
   open: boolean;
   exportData: AccountAuthExportResponse | null;
   onOpenChange: (open: boolean) => void;

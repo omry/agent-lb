@@ -34,7 +34,7 @@ const formSchema = z.object({
 
 type FormValues = z.infer<typeof formSchema>;
 
-export type ApiKeyCreateDialogProps = {
+type ApiKeyCreateDialogProps = {
   open: boolean;
   busy: boolean;
   onOpenChange: (open: boolean) => void;

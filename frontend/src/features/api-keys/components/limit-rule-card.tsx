@@ -45,7 +45,7 @@ function isLimitWindow(v: string): v is LimitWindowType {
   return LIMIT_WINDOW_SET.has(v);
 }
 
-export type LimitRuleCardProps = {
+type LimitRuleCardProps = {
   rule: LimitRuleCreate;
   onChange: (rule: LimitRuleCreate) => void;
   onRemove: () => void;

@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 
 import { Spinner } from "@/components/ui/spinner";
 
-export type LoadingOverlayProps = {
+type LoadingOverlayProps = {
   visible: boolean;
   label?: string;
   className?: string;

@@ -9,7 +9,7 @@ export type AccountProvider =
   | "openrouter"
   | "abliteration";
 
-export const AccountProviderSchema = z.enum([
+const AccountProviderSchema = z.enum([
   "openai",
   "anthropic",
   "gemini",
@@ -19,24 +19,13 @@ export const AccountProviderSchema = z.enum([
   "abliteration",
 ]);
 
-export const UsageTrendPointSchema = z.object({
-  t: z.string().datetime({ offset: true }),
-  v: z.number(),
-});
-
-export const AccountUsageTrendSchema = z.object({
-  primary: z.array(UsageTrendPointSchema),
-  secondary: z.array(UsageTrendPointSchema),
-  secondaryScheduled: z.array(UsageTrendPointSchema).default([]),
-});
-
-export const AccountUsageSchema = z.object({
+const AccountUsageSchema = z.object({
   primaryRemainingPercent: z.number().nullable(),
   secondaryRemainingPercent: z.number().nullable(),
   monthlyRemainingPercent: z.number().nullable().optional(),
 });
 
-export const AccountRequestUsageSchema = z.object({
+const AccountRequestUsageSchema = z.object({
   requestCount: z.number().int().nonnegative(),
   totalTokens: z.number().int().nonnegative(),
   cachedInputTokens: z.number().int().nonnegative(),
@@ -45,18 +34,18 @@ export const AccountRequestUsageSchema = z.object({
   totalCostUsd: z.number().nonnegative(),
 });
 
-export const AccountTokenStatusSchema = z.object({
+const AccountTokenStatusSchema = z.object({
   expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
   state: z.string().nullable().optional(),
 });
 
-export const AccountAuthSchema = z.object({
+const AccountAuthSchema = z.object({
   access: AccountTokenStatusSchema.nullable().optional(),
   refresh: AccountTokenStatusSchema.nullable().optional(),
   idToken: AccountTokenStatusSchema.nullable().optional(),
 });
 
-export const AccountLimitWarmupStatusSchema = z.object({
+const AccountLimitWarmupStatusSchema = z.object({
   window: z.enum(["primary", "secondary"]).or(z.string()),
   resetAt: z.number().int(),
   status: z.string(),
@@ -67,13 +56,13 @@ export const AccountLimitWarmupStatusSchema = z.object({
   errorMessage: z.string().nullable().optional(),
 });
 
-export const AccountAdditionalWindowSchema = z.object({
+const AccountAdditionalWindowSchema = z.object({
   usedPercent: z.number(),
   resetAt: z.number().nullable().optional(),
   windowMinutes: z.number().nullable().optional(),
 });
 
-export const AccountAdditionalQuotaSchema = z.object({
+const AccountAdditionalQuotaSchema = z.object({
   quotaKey: z.string().nullable().optional(),
   limitName: z.string(),
   meteredFeature: z.string(),
@@ -83,14 +72,14 @@ export const AccountAdditionalQuotaSchema = z.object({
   secondaryWindow: AccountAdditionalWindowSchema.nullable().optional(),
 });
 
-export const AccountSubscriptionStatusSchema = z.enum([
+const AccountSubscriptionStatusSchema = z.enum([
   "active",
   "pause_pending",
   "paused",
   "canceled",
 ]);
 
-export const AccountSubscriptionLedgerSchema = z.object({
+const AccountSubscriptionLedgerSchema = z.object({
   status: AccountSubscriptionStatusSchema.nullable().optional(),
   nextChargeAt: z.string().datetime({ offset: true }).nullable().optional(),
   currentPeriodEndAt: z.string().datetime({ offset: true }).nullable().optional(),
@@ -146,13 +135,6 @@ export const AccountSummarySchema = z.object({
   problems: z.array(z.object({ code: z.string(), message: z.string() })).default([]),
 });
 
-export const AccountTrendsResponseSchema = z.object({
-  accountId: z.string(),
-  primary: z.array(UsageTrendPointSchema),
-  secondary: z.array(UsageTrendPointSchema),
-  secondaryScheduled: z.array(UsageTrendPointSchema).default([]),
-});
-
 export const AccountsResponseSchema = z.object({
   accounts: z.array(AccountSummarySchema),
 });
@@ -167,7 +149,7 @@ export const AccountImportResponseSchema = z.object({
   status: z.string(),
 });
 
-export const OpenCodeOAuthAuthSchema = z.object({
+const OpenCodeOAuthAuthSchema = z.object({
   type: z.literal("oauth"),
   refresh: z.string(),
   access: z.string(),
@@ -175,31 +157,31 @@ export const OpenCodeOAuthAuthSchema = z.object({
   accountId: z.string().nullable().optional(),
 });
 
-export const OpenCodeAuthJsonSchema = z.object({
+const OpenCodeAuthJsonSchema = z.object({
   openai: OpenCodeOAuthAuthSchema,
 });
 
-export const AccountOpenCodeAuthExportAccountSchema = z.object({
+const AccountOpenCodeAuthExportAccountSchema = z.object({
   accountId: z.string(),
   chatgptAccountId: z.string().nullable().optional(),
   email: z.string(),
 });
 
-export const CodexAuthTokensSchema = z.object({
+const CodexAuthTokensSchema = z.object({
   id_token: z.string(),
   access_token: z.string(),
   refresh_token: z.string(),
   account_id: z.string().nullable().optional(),
 });
 
-export const CodexAuthJsonSchema = z.object({
+const CodexAuthJsonSchema = z.object({
   auth_mode: z.string(),
   OPENAI_API_KEY: z.string().nullable().optional(),
   tokens: CodexAuthTokensSchema,
   last_refresh: z.string(),
 });
 
-export const AccountAuthExportTokensSchema = z.object({
+const AccountAuthExportTokensSchema = z.object({
   idToken: z.string(),
   accessToken: z.string(),
   refreshToken: z.string(),
@@ -234,22 +216,6 @@ export const AccountProbeResponseSchema = z.object({
   accountStatusAfter: z.string(),
 });
 
-export const AccountResetCreditSchema = z.object({
-  id: z.string(),
-  resetType: z.string(),
-  status: z.string(),
-  grantedAt: z.string(),
-  expiresAt: z.string().nullable().optional(),
-  title: z.string().nullable().optional(),
-  description: z.string().nullable().optional(),
-});
-
-export const AccountResetCreditsResponseSchema = z.object({
-  accountId: z.string(),
-  availableCount: z.number().int(),
-  credits: z.array(AccountResetCreditSchema).default([]),
-});
-
 export const AccountResetCreditConsumeRequestSchema = z.object({
   creditId: z.string().min(1).optional(),
 });
@@ -265,7 +231,7 @@ export const AccountResetCreditConsumeResponseSchema = z.object({
   secondaryUsedPercentAfter: z.number().nullable().optional(),
 });
 
-export const AccountRoutingPolicySchema = z.enum(["normal", "burn_first", "preserve"]);
+const AccountRoutingPolicySchema = z.enum(["normal", "burn_first", "preserve"]);
 
 export const AccountAliasRequestSchema = z.object({
   alias: z.string().max(255).nullable(),
@@ -308,14 +274,6 @@ export const AccountSubscriptionCheckResponseSchema = z.object({
   probeStatusCode: z.number().int(),
   subscription: AccountSubscriptionLedgerSchema.nullable().optional(),
   message: z.string().nullable().optional(),
-});
-
-export const AccountExportResponseSchema = z.object({
-  accountId: z.string(),
-  email: z.string(),
-  planType: z.string(),
-  status: z.string(),
-  authJson: z.string(),
 });
 
 export const AccountUpdateRequestSchema = z.object({
@@ -369,10 +327,6 @@ export const ManualOauthCallbackResponseSchema = z.object({
   probeStatusCode: z.number().int().nullable().optional(),
 });
 
-export const RuntimeConnectAddressResponseSchema = z.object({
-  connectAddress: z.string(),
-});
-
 export const OAuthStateSchema = z.object({
   provider: AccountProviderSchema.default("openai"),
   flowId: z.string().nullable().optional(),
@@ -389,52 +343,9 @@ export const OAuthStateSchema = z.object({
   probeStatusCode: z.number().int().nullable().optional(),
 });
 
-export const ImportStateSchema = z.object({
-  status: z.enum(["idle", "uploading", "success", "error"]),
-  message: z.string().nullable(),
-});
-
-export type UsageTrendPoint = z.infer<typeof UsageTrendPointSchema>;
-export type AccountUsageTrend = z.infer<typeof AccountUsageTrendSchema>;
-export type AccountRequestUsage = z.infer<typeof AccountRequestUsageSchema>;
 export type AccountSummary = z.infer<typeof AccountSummarySchema>;
 export type AccountRoutingPolicy = z.infer<typeof AccountRoutingPolicySchema>;
 export type AccountSubscriptionLedger = z.infer<typeof AccountSubscriptionLedgerSchema>;
-export type AccountSubscriptionCheckResponse = z.infer<
-  typeof AccountSubscriptionCheckResponseSchema
->;
-export type AccountAliasResponse = z.infer<typeof AccountAliasResponseSchema>;
-export type AccountLimitWarmupStatus = z.infer<
-  typeof AccountLimitWarmupStatusSchema
->;
-export type AccountExportResponse = z.infer<typeof AccountExportResponseSchema>;
-export type AccountAdditionalWindow = z.infer<
-  typeof AccountAdditionalWindowSchema
->;
-export type AccountAdditionalQuota = z.infer<
-  typeof AccountAdditionalQuotaSchema
->;
-export type AccountProbeResponse = z.infer<typeof AccountProbeResponseSchema>;
-export type AccountResetCredit = z.infer<typeof AccountResetCreditSchema>;
-export type AccountResetCreditsResponse = z.infer<
-  typeof AccountResetCreditsResponseSchema
->;
-export type AccountResetCreditConsumeResponse = z.infer<
-  typeof AccountResetCreditConsumeResponseSchema
->;
 
-export type AccountTrendsResponse = z.infer<typeof AccountTrendsResponseSchema>;
-export type OpenCodeAuthJson = z.infer<typeof OpenCodeAuthJsonSchema>;
-export type CodexAuthJson = z.infer<typeof CodexAuthJsonSchema>;
-export type AccountAuthExportTokens = z.infer<typeof AccountAuthExportTokensSchema>;
 export type AccountAuthExportResponse = z.infer<typeof AccountAuthExportResponseSchema>;
-export type OauthStartResponse = z.infer<typeof OauthStartResponseSchema>;
-export type OauthStatusResponse = z.infer<typeof OauthStatusResponseSchema>;
-export type ManualOauthCallbackResponse = z.infer<
-  typeof ManualOauthCallbackResponseSchema
->;
-export type RuntimeConnectAddressResponse = z.infer<
-  typeof RuntimeConnectAddressResponseSchema
->;
 export type OAuthState = z.infer<typeof OAuthStateSchema>;
-export type ImportState = z.infer<typeof ImportStateSchema>;

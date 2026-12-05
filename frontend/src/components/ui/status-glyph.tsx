@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 
 
-export type AccountStatus =
+type AccountStatus =
   | "active"
   | "paused"
   | "rate_limited"
@@ -57,7 +57,7 @@ function fallbackLabel(status: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export type StatusGlyphProps = {
+type StatusGlyphProps = {
   status: AccountStatus;
   showLabel?: boolean;
   className?: string;

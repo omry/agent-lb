@@ -9,7 +9,7 @@ import type {
   SettingsUpdateRequest,
 } from "@/features/settings/schemas";
 
-export type SessionSettingsProps = {
+type SessionSettingsProps = {
   settings: DashboardSettings;
   busy: boolean;
   onSave: (payload: SettingsUpdateRequest) => Promise<void>;

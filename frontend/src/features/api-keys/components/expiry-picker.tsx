@@ -15,7 +15,7 @@ const PRESETS = [
   { label: "1 year", shortLabel: "1y", days: 365 },
 ] as const;
 
-export type ExpiryPickerProps = {
+type ExpiryPickerProps = {
   value: Date | null;
   onChange: (date: Date | null) => void;
 };

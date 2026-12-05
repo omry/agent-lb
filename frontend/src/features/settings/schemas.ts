@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const RoutingStrategySchema = z.enum([
+const RoutingStrategySchema = z.enum([
   "usage_weighted",
   "round_robin",
   "capacity_weighted",
@@ -10,24 +10,24 @@ export const RoutingStrategySchema = z.enum([
   "relative_availability",
   "fill_first",
 ]);
-export const UpstreamStreamTransportSchema = z.enum([
+const UpstreamStreamTransportSchema = z.enum([
   "default",
   "auto",
   "http",
   "websocket",
 ]);
-export const LimitWarmupWindowsSchema = z.enum([
+const LimitWarmupWindowsSchema = z.enum([
   "primary",
   "secondary",
   "both",
 ]);
-export const AdditionalQuotaRoutingPolicySchema = z.enum([
+const AdditionalQuotaRoutingPolicySchema = z.enum([
   "inherit",
   "normal",
   "burn_first",
   "preserve",
 ]);
-export const AdditionalQuotaPolicySchema = z.object({
+const AdditionalQuotaPolicySchema = z.object({
   quotaKey: z.string(),
   displayLabel: z.string(),
   routingPolicy: AdditionalQuotaRoutingPolicySchema,
@@ -174,7 +174,6 @@ export type DashboardSettings = Omit<
   Partial<StickyThresholdPresenceFlags> &
   Partial<StickyThresholdValues>;
 export type SettingsUpdateRequest = z.infer<typeof SettingsUpdateRequestSchema>;
-export type AdditionalQuotaRoutingPolicy = z.infer<typeof AdditionalQuotaRoutingPolicySchema>;
 
 export const UpstreamProxyEndpointSchema = z.object({
   id: z.string(),
@@ -235,11 +234,8 @@ export const UpstreamProxyAdminSchema = z.object({
   bindings: z.array(AccountProxyBindingSchema),
 });
 
-export type UpstreamProxyEndpoint = z.infer<typeof UpstreamProxyEndpointSchema>;
 export type UpstreamProxyEndpointCreateRequest = z.infer<typeof UpstreamProxyEndpointCreateRequestSchema>;
-export type UpstreamProxyPool = z.infer<typeof UpstreamProxyPoolSchema>;
 export type UpstreamProxyPoolCreateRequest = z.infer<typeof UpstreamProxyPoolCreateRequestSchema>;
 export type UpstreamProxyPoolMemberRequest = z.infer<typeof UpstreamProxyPoolMemberRequestSchema>;
-export type AccountProxyBinding = z.infer<typeof AccountProxyBindingSchema>;
 export type AccountProxyBindingRequest = z.infer<typeof AccountProxyBindingRequestSchema>;
 export type UpstreamProxyAdmin = z.infer<typeof UpstreamProxyAdminSchema>;

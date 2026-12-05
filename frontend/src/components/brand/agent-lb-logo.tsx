@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-export type AgentLbLogoProps = {
+type AgentLbLogoProps = {
   className?: string;
   size?: number;
 };

@@ -13,7 +13,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { useModels } from "@/features/api-keys/hooks/use-models";
 
-export type ModelMultiSelectProps = {
+type ModelMultiSelectProps = {
   value: string[];
   onChange: (value: string[]) => void;
   placeholder?: string;

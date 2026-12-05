@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { copyToClipboard } from "@/utils/clipboard";
 
-export type CopyButtonProps = {
+type CopyButtonProps = {
   value: string;
   label?: string;
   iconOnly?: boolean;

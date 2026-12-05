@@ -3,7 +3,7 @@ import { create } from "zustand";
 const THEME_STORAGE_KEY = "agent-lb-theme";
 
 export type ThemePreference = "light" | "dark" | "auto";
-export type ResolvedTheme = "light" | "dark";
+type ResolvedTheme = "light" | "dark";
 
 
 export type Theme = ResolvedTheme;

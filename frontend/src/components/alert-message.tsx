@@ -2,7 +2,7 @@ import { Check, TriangleAlert } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
-export type AlertMessageProps = {
+type AlertMessageProps = {
   variant: "error" | "success" | "warning";
   className?: string;
   children: React.ReactNode;

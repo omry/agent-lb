@@ -11,7 +11,7 @@ import {
 import { useTeamOnboarding } from "@/features/team/hooks/use-team";
 import type { TeamMember } from "@/features/team/schemas";
 
-export type TeamOnboardingDialogProps = {
+type TeamOnboardingDialogProps = {
   open: boolean;
   member: TeamMember | null;
   onOpenChange: (open: boolean) => void;

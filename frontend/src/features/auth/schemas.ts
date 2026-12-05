@@ -6,7 +6,7 @@ import { z } from "zod";
 
 
 
-export const MAX_DASHBOARD_PASSWORD_BYTES = 72;
+const MAX_DASHBOARD_PASSWORD_BYTES = 72;
 
 const dashboardPasswordByteLength = (value: string): number => new TextEncoder().encode(value).length;
 
@@ -17,7 +17,7 @@ const dashboardPasswordSchema = z
     message: `Password must be at most ${MAX_DASHBOARD_PASSWORD_BYTES} bytes when encoded as UTF-8.`,
   });
 
-export const DashboardAuthModeSchema = z.enum(["standard", "trusted_header", "disabled"]);
+const DashboardAuthModeSchema = z.enum(["standard", "trusted_header", "disabled"]);
 
 export const AuthSessionSchema = z.object({
   authenticated: z.boolean(),
@@ -74,7 +74,3 @@ export type LoginRequest = z.infer<typeof LoginRequestSchema>;
 export type PasswordSetupRequest = z.infer<typeof PasswordSetupRequestSchema>;
 export type PasswordChangeRequest = z.infer<typeof PasswordChangeRequestSchema>;
 export type PasswordRemoveRequest = z.infer<typeof PasswordRemoveRequestSchema>;
-export type TotpVerifyRequest = z.infer<typeof TotpVerifyRequestSchema>;
-export type TotpSetupConfirmRequest = z.infer<typeof TotpSetupConfirmRequestSchema>;
-export type TotpSetupStartResponse = z.infer<typeof TotpSetupStartResponseSchema>;
-export type StatusResponse = z.infer<typeof StatusResponseSchema>;

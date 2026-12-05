@@ -52,7 +52,6 @@ const BurnSchema = z.object({
   pools: z.record(z.string(), PoolTotalsSchema),
   threads: z.array(ThreadSchema),
 });
-export type ThreadsBurn = z.infer<typeof BurnSchema>;
 
 export function useThreadsBurn(range: string, host: string) {
   const query = new URLSearchParams({ range });

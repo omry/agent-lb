@@ -90,7 +90,7 @@ function validCap(raw: string, wholeTokens: boolean): boolean {
   return cap === null || (Number.isFinite(cap) && cap > 0 && (!wholeTokens || Number.isSafeInteger(cap)));
 }
 
-export type TeamMemberDrawerProps = {
+type TeamMemberDrawerProps = {
   open: boolean;
   busy: boolean;
   member: TeamMember | null;

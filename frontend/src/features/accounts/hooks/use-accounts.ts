@@ -34,7 +34,7 @@ function invalidateAccountRelatedQueries(queryClient: ReturnType<typeof useQuery
 
 
 
-export function useAccountMutations() {
+function useAccountMutations() {
   const queryClient = useQueryClient();
 
   const importMutation = useMutation({

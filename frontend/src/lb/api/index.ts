@@ -6,7 +6,7 @@ const maybeNumber = z.number().nullable().optional();
 const maybeDate = z.string().nullable().optional();
 const QuotaSourceSchema = z.enum(["vendor", "vendor_observed", "estimate", "unavailable"]);
 const WindowKindSchema = z.enum(["session", "daily", "weekly", "monthly"]);
-export const PoolWindowSchema = z.object({
+const PoolWindowSchema = z.object({
   id: z.string(),
   kind: WindowKindSchema,
   label: z.string(),
@@ -19,13 +19,13 @@ export const PoolWindowSchema = z.object({
   observedTokens: maybeNumber,
 });
 export type PoolWindow = z.infer<typeof PoolWindowSchema>;
-export const PoolPaceSchema = z.object({
+const PoolPaceSchema = z.object({
   tier: z.string().nullable().optional(),
   rho: maybeNumber,
   b_star: maybeNumber,
   stale: z.boolean().nullable().optional(),
 });
-export const PoolSchema = z.object({
+const PoolSchema = z.object({
   id: z.string(),
   provider: z.string(),
   kind: z.string(),
@@ -54,9 +54,9 @@ export const PoolSchema = z.object({
   quotaSource: z.string().nullable().optional(),
   unavailableReason: z.string().nullable().optional(),
 });
-export const PoolsSchema = z.object({ generatedAt: z.string(), pools: z.array(PoolSchema) });
+const PoolsSchema = z.object({ generatedAt: z.string(), pools: z.array(PoolSchema) });
 export type Pool = z.infer<typeof PoolSchema>;
-export const SeatQuotaWindowSchema = z.object({
+const SeatQuotaWindowSchema = z.object({
   id: z.string(),
   kind: WindowKindSchema,
   label: z.string(),
@@ -67,7 +67,7 @@ export const SeatQuotaWindowSchema = z.object({
   source: QuotaSourceSchema.exclude(["unavailable"]),
 });
 export type SeatQuotaWindow = z.infer<typeof SeatQuotaWindowSchema>;
-export const SeatQuotaSchema = z.object({
+const SeatQuotaSchema = z.object({
   source: QuotaSourceSchema,
   observedAt: z.string().nullable(),
   stale: z.boolean(),
@@ -84,7 +84,6 @@ export const SeatQuotaSchema = z.object({
   primaryWindowId: z.string().nullable(),
   windows: z.array(SeatQuotaWindowSchema),
 });
-export type SeatQuota = z.infer<typeof SeatQuotaSchema>;
 const SeatTodaySchema = z.object({
   runs: z.number(),
   ok: z.number(),
@@ -113,7 +112,7 @@ const SeatRunSchema = z.object({
   ok: z.boolean().nullable().optional(),
   wallS: z.number().nullable().optional(),
 });
-export const SeatAccountSchema = z.object({
+const SeatAccountSchema = z.object({
   id: z.string(),
   vendor: z.string(),
   auth: z.string().nullable().optional(),
@@ -136,14 +135,14 @@ export const SeatAccountSchema = z.object({
   quota: SeatQuotaSchema.optional(),
   today: SeatTodaySchema.optional(),
 });
-export const SeatAccountsSchema = z.object({
+const SeatAccountsSchema = z.object({
   accounts: z.array(SeatAccountSchema),
   stateUpdatedAt: z.string().nullable().optional(),
   source: z.string().optional(),
   quotaRefreshedAt: maybeDate,
 });
 export type SeatAccount = z.infer<typeof SeatAccountSchema>;
-export const SeatActivitySchema = z.object({
+const SeatActivitySchema = z.object({
   periodHours: z.number(),
   runs: z.number(),
   ok: z.number(),
@@ -156,7 +155,7 @@ export const SeatActivitySchema = z.object({
   models: z.array(z.object({ model: z.string(), runs: z.number() })),
 });
 export type SeatActivity = z.infer<typeof SeatActivitySchema>;
-export const UsageSummarySchema = z
+const UsageSummarySchema = z
   .object({
     provider: z.string().nullable().optional(),
     seatActivity: SeatActivitySchema.nullable().optional(),

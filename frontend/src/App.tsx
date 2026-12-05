@@ -2,7 +2,6 @@ import { Suspense, lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { Toaster } from "@/components/ui/sonner";
-import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthGate } from "@/features/auth/components/auth-gate";
 import { AppShell } from "@/lb/kit/app-shell";
 
@@ -62,7 +61,7 @@ const REDIRECTS: Record<string, string> = {
 
 export default function App() {
   return (
-    <TooltipProvider>
+    <>
       <Toaster richColors />
       <AuthGate>
         <Suspense fallback={null}>
@@ -91,6 +90,6 @@ export default function App() {
           </Routes>
         </Suspense>
       </AuthGate>
-    </TooltipProvider>
+    </>
   );
 }

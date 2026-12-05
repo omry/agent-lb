@@ -2,27 +2,22 @@ import { z } from "zod";
 
 import { ApiKeyCreateResponseSchema } from "@/features/api-keys/schemas";
 
-export const TEAM_STATUSES = ["active", "suspended"] as const;
-export type TeamMemberStatus = (typeof TEAM_STATUSES)[number];
+const TEAM_STATUSES = ["active", "suspended"] as const;
 
-export const TEAM_GATES = ["ok", "near_cap", "over_cap", "suspended"] as const;
-export type TeamGate = (typeof TEAM_GATES)[number];
+const TEAM_GATES = ["ok", "near_cap", "over_cap", "suspended"] as const;
 
-export const TEAM_WINDOWS = ["day", "week", "month"] as const;
-export type TeamWindow = (typeof TEAM_WINDOWS)[number];
-
-export const TeamUsageWindowSchema = z.object({
+const TeamUsageWindowSchema = z.object({
   costUsd: z.number().default(0),
   tokens: z.number().int().default(0),
 });
 
-export const TeamUsageSchema = z.object({
+const TeamUsageSchema = z.object({
   day: TeamUsageWindowSchema,
   week: TeamUsageWindowSchema,
   month: TeamUsageWindowSchema,
 });
 
-export const TeamMemberKeySchema = z.object({
+const TeamMemberKeySchema = z.object({
   id: z.string(),
   name: z.string(),
   keyPrefix: z.string(),
@@ -30,7 +25,7 @@ export const TeamMemberKeySchema = z.object({
   lastUsedAt: z.string().nullable().default(null),
 });
 
-export const TeamPoolWindowSchema = z.object({
+const TeamPoolWindowSchema = z.object({
   window: z.string(),
   usedPercent: z.number(),
   limitPercent: z.number(),
@@ -95,29 +90,6 @@ export const TeamMemberKeyCreateRequestSchema = z.object({
   expiresAt: z.string().nullable().optional(),
 });
 
-export const TeamUsageModelSchema = z.object({
-  model: z.string(),
-  costUsd: z.number().default(0),
-  tokens: z.number().int().default(0),
-  requests: z.number().int().default(0),
-});
-
-export const TeamUsageDaySchema = z.object({
-  day: z.string(),
-  costUsd: z.number().default(0),
-  tokens: z.number().int().default(0),
-});
-
-export const TeamMemberUsageSchema = z.object({
-  memberId: z.string(),
-  window: z.enum(TEAM_WINDOWS),
-  windowStart: z.string(),
-  windowEnd: z.string(),
-  totals: TeamUsageWindowSchema,
-  models: z.array(TeamUsageModelSchema).default([]),
-  series: z.array(TeamUsageDaySchema).default([]),
-});
-
 export const TeamOnboardingSchema = z.object({
   baseUrl: z.string(),
   snippets: z.object({
@@ -128,12 +100,7 @@ export const TeamOnboardingSchema = z.object({
 
 export const TeamMemberKeyCreateResponseSchema = ApiKeyCreateResponseSchema;
 
-export type TeamPoolWindow = z.infer<typeof TeamPoolWindowSchema>;
 export type TeamMember = z.infer<typeof TeamMemberSchema>;
-export type TeamMemberKey = z.infer<typeof TeamMemberKeySchema>;
-export type TeamUsageWindow = z.infer<typeof TeamUsageWindowSchema>;
 export type TeamMemberCreateRequest = z.infer<typeof TeamMemberCreateRequestSchema>;
 export type TeamMemberUpdateRequest = z.infer<typeof TeamMemberUpdateRequestSchema>;
 export type TeamMemberKeyCreateRequest = z.infer<typeof TeamMemberKeyCreateRequestSchema>;
-export type TeamMemberUsage = z.infer<typeof TeamMemberUsageSchema>;
-export type TeamOnboarding = z.infer<typeof TeamOnboardingSchema>;

@@ -20,7 +20,7 @@ import { useAuthStore } from "@/features/auth/hooks/use-auth";
 import { PasswordChangeRequestSchema } from "@/features/auth/schemas";
 import { getErrorMessage } from "@/utils/errors";
 
-export type PasswordChangeDialogProps = {
+type PasswordChangeDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   disabled?: boolean;

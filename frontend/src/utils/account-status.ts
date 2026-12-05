@@ -1,4 +1,4 @@
-export type DashboardAccountStatus =
+type DashboardAccountStatus =
   | "active"
   | "paused"
   | "limited"
@@ -6,7 +6,7 @@ export type DashboardAccountStatus =
   | "reauth"
   | "deactivated";
 
-export function normalizeStatus(status: string): DashboardAccountStatus {
+function normalizeStatus(status: string): DashboardAccountStatus {
   if (status === "paused") {
     return "paused";
   }

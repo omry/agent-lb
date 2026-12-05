@@ -10,7 +10,7 @@ import {
   TeamOnboardingSchema,
 } from "@/features/team/schemas";
 
-export const TEAM_BASE_PATH = "/api/team";
+const TEAM_BASE_PATH = "/api/team";
 
 export function listTeamMembers() {
   return get(`${TEAM_BASE_PATH}/members`, TeamMemberListSchema);

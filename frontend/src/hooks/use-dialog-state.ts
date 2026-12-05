@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 
-export type DialogState<T = void> = T extends void
+type DialogState<T = void> = T extends void
   ? {
       open: boolean;
       onOpenChange: (open: boolean) => void;

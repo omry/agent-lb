@@ -4,7 +4,7 @@ import { Switch } from "@/components/ui/switch";
 import { buildSettingsUpdateRequest } from "@/features/settings/payload";
 import type { DashboardSettings, SettingsUpdateRequest } from "@/features/settings/schemas";
 
-export type ImportSettingsProps = {
+type ImportSettingsProps = {
   settings: DashboardSettings;
   busy: boolean;
   onSave: (payload: SettingsUpdateRequest) => Promise<void>;

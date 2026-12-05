@@ -20,7 +20,7 @@ const timeFormatterMap: Record<TimeFormatPreference, Intl.DateTimeFormat> = {
   }),
 };
 
-export type FormattedDateTime = {
+type FormattedDateTime = {
   time: string;
   date: string;
 };

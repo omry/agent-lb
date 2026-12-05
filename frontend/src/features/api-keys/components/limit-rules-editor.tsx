@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { LimitRuleCard } from "@/features/api-keys/components/limit-rule-card";
 import type { LimitRuleCreate } from "@/features/api-keys/schemas";
 
-export type LimitRulesEditorProps = {
+type LimitRulesEditorProps = {
   rules: LimitRuleCreate[];
   onChange: (rules: LimitRuleCreate[]) => void;
 };

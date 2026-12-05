@@ -9,7 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-export type ApiKeyCreatedDialogProps = {
+type ApiKeyCreatedDialogProps = {
   open: boolean;
   apiKey: string | null;
   onOpenChange: (open: boolean) => void;

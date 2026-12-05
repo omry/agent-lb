@@ -22,7 +22,7 @@ import { getErrorMessage } from "@/utils/errors";
 
 type VerifyStep = "password" | "totp";
 
-export type PasswordVerifyDialogProps = {
+type PasswordVerifyDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   disabled?: boolean;

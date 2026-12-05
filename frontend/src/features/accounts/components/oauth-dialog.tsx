@@ -170,7 +170,7 @@ function ManualCallbackInputBody({
   );
 }
 
-export type OauthDialogProps = {
+type OauthDialogProps = {
   open: boolean;
   state: OAuthState;
   initialProvider?: AccountProvider;

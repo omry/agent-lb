@@ -1,14 +1,14 @@
 import { z } from "zod";
 
-export const STICKY_SESSION_KINDS = ["codex_session", "sticky_thread", "prompt_cache"] as const;
-export const STICKY_SESSION_SORT_FIELDS = ["updated_at", "created_at", "account", "key"] as const;
-export const STICKY_SESSION_SORT_DIRECTIONS = ["asc", "desc"] as const;
+const STICKY_SESSION_KINDS = ["codex_session", "sticky_thread", "prompt_cache"] as const;
+const STICKY_SESSION_SORT_FIELDS = ["updated_at", "created_at", "account", "key"] as const;
+const STICKY_SESSION_SORT_DIRECTIONS = ["asc", "desc"] as const;
 
-export const StickySessionKindSchema = z.enum(STICKY_SESSION_KINDS);
-export const StickySessionSortBySchema = z.enum(STICKY_SESSION_SORT_FIELDS);
-export const StickySessionSortDirSchema = z.enum(STICKY_SESSION_SORT_DIRECTIONS);
+const StickySessionKindSchema = z.enum(STICKY_SESSION_KINDS);
+const StickySessionSortBySchema = z.enum(STICKY_SESSION_SORT_FIELDS);
+const StickySessionSortDirSchema = z.enum(STICKY_SESSION_SORT_DIRECTIONS);
 
-export const StickySessionEntrySchema = z.object({
+const StickySessionEntrySchema = z.object({
   key: z.string().min(1),
   displayName: z.string().min(1),
   kind: StickySessionKindSchema,
@@ -18,7 +18,7 @@ export const StickySessionEntrySchema = z.object({
   isStale: z.boolean(),
 });
 
-export const StickySessionIdentifierSchema = z.object({
+const StickySessionIdentifierSchema = z.object({
   key: z.string().min(1),
   kind: StickySessionKindSchema,
 });
@@ -34,7 +34,7 @@ export const StickySessionsDeleteRequestSchema = z.object({
     ),
 });
 
-export const StickySessionDeleteFailureSchema = z.object({
+const StickySessionDeleteFailureSchema = z.object({
   key: z.string().min(1),
   kind: StickySessionKindSchema,
   reason: z.string().min(1),
@@ -86,12 +86,6 @@ export type StickySessionSortBy = z.infer<typeof StickySessionSortBySchema>;
 export type StickySessionSortDir = z.infer<typeof StickySessionSortDirSchema>;
 export type StickySessionEntry = z.infer<typeof StickySessionEntrySchema>;
 export type StickySessionIdentifier = z.infer<typeof StickySessionIdentifierSchema>;
-export type StickySessionsDeleteRequest = z.infer<typeof StickySessionsDeleteRequestSchema>;
-export type StickySessionsListResponse = z.infer<typeof StickySessionsListResponseSchema>;
 export type StickySessionsListParams = z.infer<typeof StickySessionsListParamsSchema>;
-export type StickySessionDeleteFailure = z.infer<typeof StickySessionDeleteFailureSchema>;
 export type StickySessionsDeleteResponse = z.infer<typeof StickySessionsDeleteResponseSchema>;
-export type StickySessionsDeleteFilteredRequest = z.infer<typeof StickySessionsDeleteFilteredRequestSchema>;
 export type StickySessionsDeleteFilteredResponse = z.infer<typeof StickySessionsDeleteFilteredResponseSchema>;
-export type StickySessionsPurgeRequest = z.infer<typeof StickySessionsPurgeRequestSchema>;
-export type StickySessionsPurgeResponse = z.infer<typeof StickySessionsPurgeResponseSchema>;

@@ -16,7 +16,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { TotpVerifyRequestSchema } from "@/features/auth/schemas";
 import { useAuthStore } from "@/features/auth/hooks/use-auth";
 
-export type TotpDialogProps = {
+type TotpDialogProps = {
   open: boolean;
 };
 

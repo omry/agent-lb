@@ -8,7 +8,7 @@ export const ConversationArchiveFileSchema = z.object({
   modifiedAt: z.string().datetime({ offset: true }),
 });
 
-export const ConversationArchiveRecordSchema = z.object({
+const ConversationArchiveRecordSchema = z.object({
   fileName: z.string().nullable().default(null),
   timestamp: z.string().datetime({ offset: true }).nullable(),
   requestId: z.string().nullable(),
@@ -30,6 +30,4 @@ export const ConversationArchiveRecordsResponseSchema = z.object({
   hasMore: z.boolean(),
 });
 
-export type ConversationArchiveFile = z.infer<typeof ConversationArchiveFileSchema>;
 export type ConversationArchiveRecord = z.infer<typeof ConversationArchiveRecordSchema>;
-export type ConversationArchiveRecordsResponse = z.infer<typeof ConversationArchiveRecordsResponseSchema>;

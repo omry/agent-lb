@@ -16,7 +16,7 @@ import type {
 
 const NO_POOL_VALUE = "__none__";
 
-export type UpstreamProxySettingsProps = {
+type UpstreamProxySettingsProps = {
   admin: UpstreamProxyAdmin;
   busy: boolean;
   onSaveSettings: (payload: SettingsUpdateRequest) => Promise<void>;

@@ -1,6 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 
-export type EmptyStateProps = {
+type EmptyStateProps = {
   icon: LucideIcon;
   title: string;
   description?: string;

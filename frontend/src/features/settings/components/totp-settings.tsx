@@ -36,7 +36,7 @@ const totpCodeSchema = z.object({
 type TotpCodeValues = z.infer<typeof totpCodeSchema>;
 type TotpDialog = "setup" | "disable" | null;
 
-export type TotpSettingsProps = {
+type TotpSettingsProps = {
   settings: DashboardSettings;
   disabled?: boolean;
   onSave: (payload: SettingsUpdateRequest) => Promise<void>;

@@ -22,7 +22,7 @@ import {
   formatWindowLabel,
 } from "@/utils/formatters";
 
-export type AccountMultiSelectProps = {
+type AccountMultiSelectProps = {
   value: string[];
   onChange: (value: string[]) => void;
   placeholder?: string;

@@ -10,7 +10,7 @@ import { PasswordVerifyDialog } from "@/features/settings/components/password-ve
 
 type PasswordDialog = "setup" | "change" | "remove" | "verify" | null;
 
-export type PasswordSettingsProps = {
+type PasswordSettingsProps = {
   disabled?: boolean;
 };
 
