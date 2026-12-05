@@ -38,7 +38,7 @@ const poolModels: Record<string, string> = {
   "cursor-other": "Cursor seat",
   devin: "Devin seat",
   muse: "Muse seat",
-  gemini: "gemini-4-neon · T3 on ax102",
+  gemini: "gemini-4-neon · Gemini seat",
 };
 const ET = "America/New_York";
 

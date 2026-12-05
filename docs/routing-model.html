@@ -100,7 +100,7 @@ explicitly — inheriting the driver model is hook-denied.</p>
       <td>Injects the session's own driver-vs-seat numbers from the session map when the ratio degrades (25+ driver reqs, seats &lt; 25%). Throttled 15&nbsp;min; silent when healthy or LB down.</td></tr>
   <tr><td>correct</td><td class="mono">/route-fix &nbsp;<span style="font-family:inherit">skill</span></td>
       <td>Manual audit + live re-routing for any session (<code>/route-fix</code> in-session, or <code>/route-fix &lt;id | /s/ link&gt;</code>). Diagnoses zero-dispatch grind, read-chain drift, retry loops, off-canon dispatch, and names false positives (live pairing, fast mode, coordinator reconciliation). Works headless.</td></tr>
-  <tr><td>learn</td><td class="mono">com.aneyman.fleet-audit<br>(launchd, 6-hourly · 03/09/15/21:43)</td>
+  <tr><td>learn</td><td class="mono">agent-lb-fleet-audit<br>(launchd, 6-hourly · 03/09/15/21:43)</td>
       <td>Snapshots every session's dispatch behavior (<code>~/.claude/tools/fleet-audit/</code>); daily sonnet digest flags the top sessions needing correction with <code>/s/</code> links and proposes policy improvements.</td></tr>
   <tr><td>remember</td><td class="mono">ROUTING.md (repo-backed canon)</td>
       <td>Single source of truth; every incident ends as a canon amendment (driver tool scope, driver work scope, catch-all rule) — validated by <code>verify-routing</code>.</td></tr>
@@ -141,7 +141,7 @@ counts need client-side transcript enrichment (fleet-audit analyzer is the prior
   <tr><td>Seat definitions</td><td class="mono">~/.claude/agents/{Explore,implementer,verifier}.md</td></tr>
   <tr><td>Hooks</td><td class="mono">~/.claude/hooks/routing-pulse.py + ~/.claude/settings.json</td></tr>
   <tr><td>Correction skill</td><td class="mono">~/.claude/skills/route-fix/SKILL.md</td></tr>
-  <tr><td>Fleet audit</td><td class="mono">~/.claude/tools/fleet-audit/ + ~/Library/LaunchAgents/com.aneyman.fleet-audit.plist</td></tr>
+  <tr><td>Fleet audit</td><td class="mono">~/.claude/tools/fleet-audit/ + ~/Library/LaunchAgents/agent-lb-fleet-audit.plist</td></tr>
   <tr><td>Session map</td><td class="mono">agent-lb commits 7e86c190 (map, /s/, statusline) · 4ddd1552 (analytics, seat attribution) · OpenSpec: add-claude-session-map, add-session-analytics</td></tr>
 </table>
 

@@ -49,11 +49,11 @@ person, account, or request.
   └───────────────────────────────────┬─────────────────────────────────┘
                                        │  (outbound SSH, deploy key)
                                        ▼
-                       GitHub public repo  aneym/llm-usage
+                       GitHub public repo  <owner>/llm-usage
                        main: usage-7.json, usage-30.json, usage-365.json, …
                                        │
                                        ▼  (raw CDN, ~5min cache, CORS *)
-       Website fetch:  https://raw.githubusercontent.com/aneym/llm-usage/main/usage-365.json
+       Website fetch:  https://raw.githubusercontent.com/<owner>/llm-usage/main/usage-365.json
 ```
 
 Key properties:
@@ -104,20 +104,20 @@ There are three distinct stores, with three distinct purposes. Keep them straigh
 |------|------|-------|------------------|---------|
 | **Canonical** | Raw `request_logs` (full, sensitive) | Studio `~/.agent-lb/store.db` | — (source of truth) | NO |
 | **Private DR** | Full DB snapshot (canonical mirror) | MacBook `~/.agent-lb/backups/` | rsync DR job (existing) | NO |
-| **Public aggregates** | Anonymized `usage-*.json` | GitHub `aneym/llm-usage` | git history = backup | YES |
+| **Public aggregates** | Anonymized `usage-*.json` | GitHub `<owner>/llm-usage` | git history = backup | YES |
 
 - **Canonical** raw request logs live only on Studio in `~/.agent-lb/store.db`.
   This is the single writer and the source of truth. It contains everything —
   it never leaves Studio except as an encrypted DR snapshot.
 - **Private DR backup** of the *full* DB is handled by the existing disaster-recovery
   rsync (separate from this feature): `~/.agent-lb/bin/backup-from-studio.sh`, driven
-  by launchd `com.aneyman.agent-lb-backup` on the MacBook (every 43200s / 12h). It
+  by launchd `agent-lb-backup` on the MacBook (every 43200s / 12h). It
   takes a consistent SQLite `.backup` snapshot on Studio, delta-pulls it plus
   `encryption.key` to `~/.agent-lb/backups/store-latest.db`, integrity-checks it, and
   retains the 14 most recent timestamped copies (APFS clones, near-zero cost). This is
   the private backup of canonical data and is unchanged by the usage page.
 - **Public aggregates** — the *anonymized* JSON files are versioned in the public
-  GitHub repo. The git history of `aneym/llm-usage` IS the backup for the published
+  GitHub repo. The git history of `<owner>/llm-usage` IS the backup for the published
   aggregates: every 15-minute publish is a commit, so the full time series is
   reconstructable from history. We do not need a separate backup of the JSON.
 
@@ -133,12 +133,12 @@ All paths below are on **Studio** unless stated otherwise.
 | Component | Repo source | Installed / runtime location |
 |-----------|-------------|------------------------------|
 | Publisher script | `scripts/llm-usage/llm-usage-publish.sh` | `~/.agent-lb/bin/llm-usage-publish.sh` |
-| launchd plist | `scripts/llm-usage/com.aneyman.llm-usage-publish.plist` | `~/Library/LaunchAgents/com.aneyman.llm-usage-publish.plist` |
-| launchd label | — | `com.aneyman.llm-usage-publish` (interval 900s) |
+| launchd plist | `scripts/llm-usage/agent-lb-llm-usage-publish.plist` | `~/Library/LaunchAgents/agent-lb-llm-usage-publish.plist` |
+| launchd label | — | `agent-lb-llm-usage-publish` (interval 900s) |
 | Deploy key (SSH, repo-scoped) | — (generated on Studio) | `~/.ssh/llm-usage-deploy` (+ `.pub`) |
 | Working clone of public repo | — | `~/.agent-lb/llm-usage-repo` |
 | Publisher log | — | `~/.agent-lb/llm-usage-publish.log` |
-| Public repo | — | GitHub `aneym/llm-usage` (deploy key has write) |
+| Public repo | — | GitHub `<owner>/llm-usage` (deploy key has write) |
 | agent-lb HTTP service | `app/main.py` | localhost, default port `2455` (override via `PORT`) |
 | Public usage route/service | `app/modules/public_usage/{api,service,schemas}.py` | `GET /api/usage/public` |
 
@@ -158,7 +158,7 @@ The launchd interval mirrors the convention of the existing backup agent
 5. Single-flight lock (atomic `mkdir`) so a manual run and the launchd fire can't
    race the same commit/push — same pattern as the backup script.
 
-The deploy key is **repo-scoped** (added under aneym/llm-usage → Settings → Deploy
+The deploy key is **repo-scoped** (added under <owner>/llm-usage → Settings → Deploy
 keys, with write access), so a leak grants write to *only* this one public repo of
 anonymized aggregates — never to Studio, never to private repos, never inbound.
 
@@ -175,7 +175,7 @@ On Studio:
 ~/.agent-lb/bin/llm-usage-publish.sh
 
 # Or kick the launchd job immediately:
-launchctl kickstart -k gui/$(id -u)/com.aneyman.llm-usage-publish
+launchctl kickstart -k gui/$(id -u)/agent-lb-llm-usage-publish
 
 # Watch the log:
 tail -f ~/.agent-lb/llm-usage-publish.log
@@ -192,10 +192,10 @@ A 404 means `public_usage_enabled` is off — set it true and restart agent-lb.
 ### Reload / reinstall the launchd agent
 
 ```bash
-launchctl bootout  gui/$(id -u)/com.aneyman.llm-usage-publish 2>/dev/null || true
-cp scripts/llm-usage/com.aneyman.llm-usage-publish.plist ~/Library/LaunchAgents/
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.aneyman.llm-usage-publish.plist
-launchctl print gui/$(id -u)/com.aneyman.llm-usage-publish | grep -E 'state|last exit'
+launchctl bootout  gui/$(id -u)/agent-lb-llm-usage-publish 2>/dev/null || true
+cp scripts/llm-usage/agent-lb-llm-usage-publish.plist ~/Library/LaunchAgents/
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/agent-lb-llm-usage-publish.plist
+launchctl print gui/$(id -u)/agent-lb-llm-usage-publish | grep -E 'state|last exit'
 ```
 
 ### Rotate the deploy key
@@ -207,7 +207,7 @@ low-stakes, but to rotate:
 # 1. Generate a new key on Studio (no passphrase so launchd can use it headless).
 ssh-keygen -t ed25519 -f ~/.ssh/llm-usage-deploy.new -N "" -C "llm-usage-deploy"
 
-# 2. Add the new public key to GitHub: aneym/llm-usage → Settings → Deploy keys
+# 2. Add the new public key to GitHub: <owner>/llm-usage → Settings → Deploy keys
 #    → Add deploy key → paste ~/.ssh/llm-usage-deploy.new.pub → enable "Allow write access".
 cat ~/.ssh/llm-usage-deploy.new.pub
 
@@ -226,7 +226,7 @@ If `~/.agent-lb/llm-usage-repo` is lost or corrupted, re-clone with the deploy k
 
 ```bash
 GIT_SSH_COMMAND="ssh -i ~/.ssh/llm-usage-deploy -o IdentitiesOnly=yes" \
-  git clone git@github.com:aneym/llm-usage.git ~/.agent-lb/llm-usage-repo
+  git clone git@github.com:<owner>/llm-usage.git ~/.agent-lb/llm-usage-repo
 # Then re-run the publisher; it will regenerate and commit current usage-*.json.
 ~/.agent-lb/bin/llm-usage-publish.sh
 ```
@@ -244,7 +244,7 @@ one-line `getUsage()` change to point at the raw URL:
 // CORS is "*" and the CDN caches ~5 min, so this is a plain client-side fetch.
 export async function getUsage(): Promise<PublicUsage> {
   const res = await fetch(
-    "https://raw.githubusercontent.com/aneym/llm-usage/main/usage-365.json",
+    "https://raw.githubusercontent.com/<owner>/llm-usage/main/usage-365.json",
     { cache: "no-store" }, // CDN already caches ~5min; avoid double-stale on the page
   );
   if (!res.ok) throw new Error(`usage fetch failed: ${res.status}`);

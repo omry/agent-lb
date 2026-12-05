@@ -39,7 +39,7 @@ agent-lb retention restore <archive dir>/<archive id>
 
 ## Archive target
 
-The service reads the target from `AGENT_LB_RETENTION_ARCHIVE_DIR` in the primary's env file. The ax42 primary has no archive target today. Never `/` (the database volume) and never `/srv`: `/srv/data` and `/srv/cow` share one volume that worktrees need. The target must be off the box or on a volume that stays under 70% used after the archive lands.
+The service reads the target from `AGENT_LB_RETENTION_ARCHIVE_DIR` in the primary's env file. The default primary has no archive target today. Never `/` (the database volume) and never `/srv`: `/srv/data` and `/srv/cow` share one volume that worktrees need. The target must be off the box or on a volume that stays under 70% used after the archive lands.
 
 Apply takes an advisory lock, exports every day before the cutoff in one repeatable-read snapshot to `request_logs/<day>.csv.gz` and `request_context_parts/<day>.csv.gz`, and writes `manifest.json` with a row count and md5 per day plus sha256 of each file and of its uncompressed bytes. It re-reads every file before deleting anything. Each day is then its own transaction: lock the rows, recompute the checksum, insert the rollup rows tagged with the archive id, delete, and check the count. A day that changed since export stops the run with nothing deleted for it.
 
@@ -49,7 +49,7 @@ Restore verifies the files, loads the applied days back through a staging table,
 
 Deleted rows free pages for reuse inside Postgres after autovacuum; they do not shrink files. Returning the space to the OS needs a rewrite: `VACUUM FULL request_logs` holds an ACCESS EXCLUSIVE lock for the whole rewrite, so proxying stalls on request log writes for its duration; `pg_repack -t request_logs` rebuilds online and locks only briefly at the start and end, but needs the extension installed. Both need free disk equal to the kept table plus its indexes. `REINDEX TABLE CONCURRENTLY` rebuilds bloated indexes without blocking writes.
 
-Measured on ax42 on 2026-11-01, on a full copy after a 90-day apply: `VACUUM FULL request_logs` took 2 min 26 s and shrank the table from 8.96 GB to 7.73 GB. On live, expect a lock of about 2.5 to 3 minutes and plan for 8 GB free on the database volume. A freshly built copy also showed index bloat on live: `additional_usage_history` indexes are 3.30 GB against 2.03 GB rebuilt, and `usage_history` 1.42 GB against 0.77 GB, so `REINDEX TABLE CONCURRENTLY` on those two returns about 1.9 GB with no row loss. `idx_logs_request_status_api_key_session_time` (879 MB) recorded no scans.
+Measured on a production primary on 2026-11-01, on a full copy after a 90-day apply: `VACUUM FULL request_logs` took 2 min 26 s and shrank the table from 8.96 GB to 7.73 GB. On live, expect a lock of about 2.5 to 3 minutes and plan for 8 GB free on the database volume. A freshly built copy also showed index bloat on live: `additional_usage_history` indexes are 3.30 GB against 2.03 GB rebuilt, and `usage_history` 1.42 GB against 0.77 GB, so `REINDEX TABLE CONCURRENTLY` on those two returns about 1.9 GB with no row loss. `idx_logs_request_status_api_key_session_time` (879 MB) recorded no scans.
 
 ## Schedule
 

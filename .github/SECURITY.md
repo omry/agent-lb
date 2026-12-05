@@ -6,9 +6,9 @@
 discussions, or pull requests.**
 
 Instead, report them privately using GitHub's
-[Private Vulnerability Reporting](https://github.com/shelf-group/agent-lb/security/advisories/new):
+[Private Vulnerability Reporting](https://github.com/rails-so/agent-lb/security/advisories/new):
 
-1. Open <https://github.com/shelf-group/agent-lb/security/advisories/new>
+1. Open <https://github.com/rails-so/agent-lb/security/advisories/new>
 2. Fill in a clear title and a detailed description of the issue.
 3. Include reproduction steps, affected versions, and any proof-of-concept you
    have.
@@ -39,8 +39,8 @@ In scope:
   dashboard backend, the `/v1/*` and `/backend-api/*` surfaces.
 - The dashboard frontend (`frontend/`).
 - Published artifacts once available: Docker images
-  (`ghcr.io/aneym/agent-lb`), Helm charts
-  (`oci://ghcr.io/aneym/charts/agent-lb`), and PyPI distributions
+  (`ghcr.io/rails-so/agent-lb`), Helm charts
+  (`oci://ghcr.io/rails-so/charts/agent-lb`), and PyPI distributions
   (`agent-lb` on PyPI).
 
 Out of scope (please don't file these as security advisories):

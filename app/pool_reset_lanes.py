@@ -1,18 +1,24 @@
 from __future__ import annotations
 
 import json
+import os
 import socket
 import subprocess
 from pathlib import Path
 from typing import Any
 
-HOST = "ax102"
-PATH = "/home/jobs/.agent-rails/factory/pool-pacing/lane-order.json"
+HOST = os.environ.get("AGENT_LB_POOL_PACING_HOST", "").strip()
+PATH = os.environ.get(
+    "AGENT_LB_POOL_PACING_PATH",
+    str(Path.home() / ".agent-lb" / "pool-pacing" / "lane-order.json"),
+)
 SCHEMA = "pool-pacing-lane-order/1"
 
 
 def default_source() -> str:
-    return PATH if socket.gethostname().split(".")[0] == HOST else f"{HOST}:{PATH}"
+    if not HOST or socket.gethostname().split(".")[0] == HOST:
+        return PATH
+    return f"{HOST}:{PATH}"
 
 
 def _fetch(spec: str) -> str:

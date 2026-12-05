@@ -13,8 +13,8 @@ Keep this local file mode 600. Optional `config_dir` selects a separate native C
 Install with `scripts/install-claude-clients.sh --clients-only`. Run `claude-artifact-bridge --install-host` once from the logged-in Studio user session to install its private Unix-socket LaunchAgent. SSH sessions may not access the macOS native login directly. Add the installed bridge as a user-scoped Claude MCP server. Remote clients use SSH stdio to the owner host, never their own account or a copied token:
 
 ```sh
-claude mcp add --transport stdio --scope user claude_artifacts -- /Users/aneyman/.local/bin/claude-artifact-bridge
-claude mcp add --transport stdio --scope user claude_artifacts -- /usr/bin/ssh -T studio /Users/aneyman/.local/bin/claude-artifact-bridge --connect /Users/aneyman/.agent-lb/artifact-host/native.sock
+claude mcp add --transport stdio --scope user claude_artifacts -- $HOME/.local/bin/claude-artifact-bridge
+claude mcp add --transport stdio --scope user claude_artifacts -- /usr/bin/ssh -T studio $HOME/.local/bin/claude-artifact-bridge --connect $HOME/.agent-lb/artifact-host/native.sock
 ```
 
 Use the first command on Studio and the second on Book. New sessions load the server. Tool search may defer its schemas until needed. Explicit `--strict-mcp-config` sessions must include this server themselves. Sandboxed fleet seats need an authorized route to the owner host; user-level configuration is not implicitly copied into those sandboxes.

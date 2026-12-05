@@ -6,12 +6,12 @@ Topics
 python oauth sqlalchemy dashboard load-balancer openai anthropic claude rate-limit api-proxy codex fastapi usage-tracking chatgpt opencode openclaw
 
 Resources
-Homepage https://github.com/shelf-group/agent-lb
-Repository https://github.com/shelf-group/agent-lb
-Issues https://github.com/shelf-group/agent-lb/issues
-Releases https://github.com/shelf-group/agent-lb/releases
-Discussions https://github.com/shelf-group/agent-lb/discussions
-Security https://github.com/shelf-group/agent-lb/security/advisories/new
+Homepage https://github.com/rails-so/agent-lb
+Repository https://github.com/rails-so/agent-lb
+Issues https://github.com/rails-so/agent-lb/issues
+Releases https://github.com/rails-so/agent-lb/releases
+Discussions https://github.com/rails-so/agent-lb/discussions
+Security https://github.com/rails-so/agent-lb/security/advisories/new
 -->
 
 # agent-lb
@@ -26,7 +26,7 @@ CLI, Cursor, …) and let it drive. **Agents:** your entrypoints are
 (working on the codebase); setup and operations never require the dashboard.
 
 ```text
-Clone https://github.com/shelf-group/agent-lb into ~/repos/agent-lb, cd into it, and read
+Clone https://github.com/rails-so/agent-lb into ~/repos/agent-lb, cd into it, and read
 GETTING-STARTED.md. Follow it top to bottom to set me up:
 
 1. Install dependencies and start the local agent-lb service.
@@ -53,7 +53,7 @@ verification, or browser-profile work — say **"account operator"**. Repo-aware
 agents should use the `agent-lb-account-operator` skill and local
 `.agent-lb/account-profiles.json` registry for that work.
 
-| ![dashboard](https://github.com/shelf-group/agent-lb/raw/0cf2d88377b46f4f94d4d04675b2d3ef34d71680/docs/screenshots/dashboard.jpg) | ![accounts](https://github.com/shelf-group/agent-lb/raw/0cf2d88377b46f4f94d4d04675b2d3ef34d71680/docs/screenshots/accounts.jpg) |
+| ![dashboard](docs/screenshots/dashboard.jpg) | ![accounts](docs/screenshots/accounts.jpg) |
 | :------------------------------------------: | :----------------------------------------: |
 
 <details>
@@ -61,11 +61,11 @@ agents should use the `agent-lb-account-operator` skill and local
 
 |                  Settings                  |                Login                 |
 | :----------------------------------------: | :----------------------------------: |
-| ![settings](https://github.com/shelf-group/agent-lb/raw/0cf2d88377b46f4f94d4d04675b2d3ef34d71680/docs/screenshots/settings.jpg) | ![login](https://github.com/shelf-group/agent-lb/raw/0cf2d88377b46f4f94d4d04675b2d3ef34d71680/docs/screenshots/login.jpg) |
+| ![settings](docs/screenshots/settings.jpg) | ![login](docs/screenshots/login.jpg) |
 
 |                    Dashboard (dark)                    |                   Accounts (dark)                    |                   Settings (dark)                    |
 | :----------------------------------------------------: | :--------------------------------------------------: | :--------------------------------------------------: |
-| ![dashboard-dark](https://github.com/shelf-group/agent-lb/raw/0cf2d88377b46f4f94d4d04675b2d3ef34d71680/docs/screenshots/dashboard-dark.jpg) | ![accounts-dark](https://github.com/shelf-group/agent-lb/raw/0cf2d88377b46f4f94d4d04675b2d3ef34d71680/docs/screenshots/accounts-dark.jpg) | ![settings-dark](https://github.com/shelf-group/agent-lb/raw/0cf2d88377b46f4f94d4d04675b2d3ef34d71680/docs/screenshots/settings-dark.jpg) |
+| ![dashboard-dark](docs/screenshots/dashboard-dark.jpg) | ![accounts-dark](docs/screenshots/accounts-dark.jpg) | ![settings-dark](docs/screenshots/settings-dark.jpg) |
 
 </details>
 
@@ -101,21 +101,26 @@ Actual provider limits, authentication, and explicitly configured spending limit
 still apply. Set `AGENT_LB_BASE_URL` or pass `--base-url` for a non-default service.
 From a checkout without a PATH install, use `.venv/bin/agent-lb status`.
 `scripts/install-status-cli.sh` puts `agent-lb` in `~/.local/bin` without restarting
-the service or replacing an unmanaged command: it runs the local runtime, or on a box
-with none, the serving box's CLI over ssh (`AGENT_LB_REMOTE_HOST`, default `ax42`).
+the service or replacing an unmanaged command (set `AGENT_LB_REMOTE_HOST` to query a
+remote host over SSH when no local runtime is installed).
 
-## Quick Start
+## Quick Start (Linux & macOS)
 
 ### Source checkout
 
-This always works, including before PyPI/GHCR artifacts for a prerelease have
-been published:
-
 ```bash
-git clone https://github.com/shelf-group/agent-lb.git
+git clone https://github.com/rails-so/agent-lb.git
 cd agent-lb
 uv sync
 scripts/install-service.sh
+```
+
+`scripts/install-service.sh` installs a `systemd --user` service on Linux or a `launchd`
+LaunchAgent on macOS and waits for `/health/ready`. Verify with:
+
+```bash
+curl -fsS http://127.0.0.1:2455/health/ready
+.venv/bin/agent-lb status --json
 ```
 
 Source checkout starts the API/service. A git clone does not include built
@@ -159,7 +164,7 @@ docker run -d --name agent-lb \
   -e AGENT_LB_DASHBOARD_BOOTSTRAP_TOKEN=your-secret-token \
   -p 2455:2455 -p 1455:1455 \
   -v agent-lb-data:/var/lib/agent-lb \
-  ghcr.io/aneym/agent-lb:1.20.0-beta.3
+  ghcr.io/rails-so/agent-lb:1.20.0-beta.3
 ```
 
 **Local access** (localhost) bypasses bootstrap entirely — no token needed.
@@ -196,7 +201,7 @@ in `~/Library/Application Support/AgentLB/` caps this at five consecutive
 relaunches. If the icon ever vanishes:
 
 ```bash
-launchctl kickstart -k gui/$(id -u)/com.aneyman.agentlb.menubar
+launchctl kickstart -k gui/$(id -u)/so.rails.agent-lb.menubar
 ```
 
 Build notes: the bundle carries an ad-hoc signature (`codesign --sign -`), valid
@@ -216,7 +221,7 @@ login; `make install-agent APP_PATH=/some/other/AgentLB.app` overrides it.
 the copied path:
 
 ```bash
-defaults write com.aneyman.agentlb.menubar baseURL "https://<host>.<tailnet>.ts.net:2455"
+defaults write so.rails.agent-lb.menubar baseURL "https://<host>.<tailnet>.ts.net:2455"
 make install-agent APP_PATH=$HOME/Applications/AgentLB.app
 ```
 
@@ -225,7 +230,7 @@ the host and the launchd service controls hide. If your menu bar is full
 (notched MacBooks hide overflow items), nudge the icon right of the notch:
 
 ```bash
-defaults write com.aneyman.agentlb.menubar "NSStatusItem Preferred Position Item-0" -float 220
+defaults write so.rails.agent-lb.menubar "NSStatusItem Preferred Position Item-0" -float 220
 ```
 
 ## API Key Authentication
@@ -308,7 +313,7 @@ docker run -d --name agent-lb \
   -e AGENT_LB_FIREWALL_TRUST_PROXY_HEADERS=true \
   -e AGENT_LB_FIREWALL_TRUSTED_PROXY_CIDRS=172.18.0.0/16 \
   -v agent-lb-data:/var/lib/agent-lb \
-  ghcr.io/aneym/agent-lb:1.20.0-beta.3
+  ghcr.io/rails-so/agent-lb:1.20.0-beta.3
 ```
 
 **Hard override / no app-level dashboard auth**
@@ -318,7 +323,7 @@ docker run -d --name agent-lb \
   -p 2455:2455 -p 1455:1455 \
   -e AGENT_LB_DASHBOARD_AUTH_MODE=disabled \
   -v agent-lb-data:/var/lib/agent-lb \
-  ghcr.io/aneym/agent-lb:1.20.0-beta.3
+  ghcr.io/rails-so/agent-lb:1.20.0-beta.3
 ```
 
 For Helm, pass the same values through `extraEnv`.
@@ -336,14 +341,17 @@ Backup this directory to preserve your data.
 
 - [Usage and quota - why does agent-lb still say `rate_limited` when Codex Desktop says reset?](openspec/specs/usage-refresh-policy/context.md)
 
-## Development
+## Development & Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [docs/KEEP-LIST.md](docs/KEEP-LIST.md).
 
 ```bash
 # Docker
 docker compose watch
 
 # Local
-uv sync && cd frontend && bun install && cd ..
+uv sync --dev --frozen && cd frontend && bun install --frozen-lockfile && cd ..
+./check
 uv run fastapi run app/main.py --reload        # backend :2455
 cd frontend && bun run dev                     # frontend :5173
 ```

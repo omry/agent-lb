@@ -144,29 +144,29 @@ atomically. Re-running is a no-op: a demotion already recorded is not written tw
 
 `install-policy.py` (owned by the harness lane) installs the CLI at `~/.agent-lb/bin/route`
 and the table at `~/.agent-lb/managed/coding-agents/routing-table.json`, and loads the doctor
-as a launchd job — label `com.aneyman.route-doctor`, every 30 minutes:
+as a launchd job — label `agent-lb-route-doctor`, every 30 minutes:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>Label</key>            <string>com.aneyman.route-doctor</string>
+  <key>Label</key>            <string>agent-lb-route-doctor</string>
   <key>ProgramArguments</key>
   <array>
-    <string>/Users/you/.agent-lb/bin/route</string>
+    <string>$HOME/.agent-lb/bin/route</string>
     <string>doctor</string>
     <string>--write</string>
   </array>
   <key>StartInterval</key>    <integer>1800</integer>
   <key>RunAtLoad</key>        <true/>
-  <key>StandardOutPath</key>  <string>/Users/you/.agent-lb/logs/route-doctor.log</string>
-  <key>StandardErrorPath</key><string>/Users/you/.agent-lb/logs/route-doctor.err</string>
+  <key>StandardOutPath</key>  <string>$HOME/.agent-lb/logs/route-doctor.log</string>
+  <key>StandardErrorPath</key><string>$HOME/.agent-lb/logs/route-doctor.err</string>
 </dict>
 </plist>
 ```
 
-Installed at `~/Library/LaunchAgents/com.aneyman.route-doctor.plist`, loaded with
+Installed at `~/Library/LaunchAgents/agent-lb-route-doctor.plist`, loaded with
 `launchctl bootstrap gui/$(id -u)`. The doctor exits 1 while routing is degraded, which is
 expected and is not a reason for launchd to stop running it.
 

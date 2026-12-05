@@ -156,7 +156,7 @@ scripts/install-claude-desktop-proxy.sh
 ```
 
 It runs as the KeepAlive LaunchAgent
-`com.aneyman.agent-lb-claude-desktop-proxy`, verifies the proxied Anthropic health
+`agent-lb-claude-desktop-proxy`, verifies the proxied Anthropic health
 endpoint before atomically updating `~/.claude/settings.json`, and preserves unrelated
 settings. Fully quit and reopen Claude Desktop after install. This routes the embedded
 Code runtime; ordinary Claude Desktop chat is not a supported or claimed surface.

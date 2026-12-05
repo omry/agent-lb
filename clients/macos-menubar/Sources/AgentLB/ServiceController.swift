@@ -16,10 +16,10 @@ enum ServiceError: Error, Sendable {
 
 struct ServiceController: Sendable {
 
-  static let label = "com.aneyman.agent-lb"
+  static let label = "agent-lb"
 
   static var plistPath: String {
-    (NSString("~/Library/LaunchAgents/com.aneyman.agent-lb.plist")
+    (NSString("~/Library/LaunchAgents/agent-lb.plist")
       as NSString).expandingTildeInPath
   }
 

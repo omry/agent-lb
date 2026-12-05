@@ -15,7 +15,7 @@ Spec written 2026-10-26 from real rows on both T3 hosts and prod `request_logs`.
 
 ## Where T3 keeps the native ids
 
-T3 state lives in `~/.t3/userdata/statev2.sqlite` on each host: `/home/jobs/.t3/...` on ax42, which runs the T3 server, and `/Users/aneyman/.t3/...` on Studio, which runs T3 Code desktop. Studio's older `state.sqlite` holds only 3 July test threads and is ignored. The collector opens the file with `file:<path>?mode=ro` and `uri=True` and sets `PRAGMA query_only=1`. The server writes live through WAL.
+T3 state lives in `~/.t3/userdata/statev2.sqlite` on each host: `~/.t3/userdata/statev2.sqlite` on Linux servers and macOS desktops, which runs T3 Code desktop. Studio's older `state.sqlite` holds only 3 July test threads and is ignored. The collector opens the file with `file:<path>?mode=ro` and `uri=True` and sets `PRAGMA query_only=1`. The server writes live through WAL.
 
 | What | Table | Field |
 |---|---|---|
@@ -31,7 +31,7 @@ T3 state lives in `~/.t3/userdata/statev2.sqlite` on each host: `/home/jobs/.t3/
 
 Checked on real rows, 2026-10-26 ~19:30Z:
 
-| | ax42 | Studio |
+| | Linux server | macOS desktop |
 |---|---|---|
 | Threads | 93 | 852 |
 | Provider-thread rows | 49 | 62 |
@@ -74,19 +74,19 @@ Migration `20261026_200100_add_request_log_client_session_index` is Postgres onl
 
 `POST /api/t3/threads/sync`, behind the same dashboard dependencies as `/api/pools/reservations` (`validate_dashboard_session`, `set_dashboard_error_format`).
 
-Body: `{"host": "studio"|"ax42", "threads": [...], "nativeSessions": [...]}`. `host` must match `^[a-z0-9-]{1,32}$`. A call carries at most 2,000 threads and 2,000 sessions; the collector chunks to stay under that. The response is `{"threads": n, "nativeSessions": m}`.
+Body: `{"host": "<host-name>", "threads": [...], "nativeSessions": [...]}`. `host` must match `^[a-z0-9-]{1,32}$`. A call carries at most 2,000 threads and 2,000 sessions; the collector chunks to stay under that. The response is `{"threads": n, "nativeSessions": m}`.
 
 Writes are idempotent upserts. Threads key on `(host, thread_id)`, using dialect insert `on_conflict_do_update` as in `app/modules/proxy/sticky_repository.py`. Every field is overwritten, because titles get regenerated, and `last_seen_at` is bumped. Native sessions key on `native_id`. A native id that shows up under a different thread is overwritten and logged at warning. Resending the same rows does nothing harmful.
 
 Transport:
 - **Studio** posts to `http://127.0.0.1:2455` (local, trusted).
-- **ax42** posts to `http://127.0.0.1:2457`, the `agent-lb-proxy` Caddy hop that goes only to the primary `https://studio.tailf266ac.ts.net:2455`. Studio admits ax42's tailnet address without a key. Checked: `GET /api/pools` returns 200 through 2457, and an empty `POST /api/pools/reservations` returns 422 rather than 401. Do **not** use 2456. Its default route fails over to the ax42 edge on 2458, which has its own database. If Studio cannot be reached, the post fails, the collector exits 1 without moving its cursor, and the next tick retries.
+- **Edge hosts** post to `http://127.0.0.1:2457`, the `agent-lb-proxy` hop that goes only to the primary (`https://<primary-host>:2455`). The primary admits the edge host's tailnet address without a key. Checked: `GET /api/pools` returns 200 through 2457, and an empty `POST /api/pools/reservations` returns 422 rather than 401. Do **not** use 2456. Its default route fails over to the local edge on 2458, which has its own database. If Studio cannot be reached, the post fails, the collector exits 1 without moving its cursor, and the next tick retries.
 
 The collector never sends message text, prompts or attachments. It sends titles, project names, workspace paths, ids and timestamps only.
 
 ## Collector
 
-`scripts/t3-thread-collector`: stdlib Python, compatible with 3.9 (Studio's `/usr/bin/python3` is 3.9.6 with SQLite 3.51; ax42 runs 3.12 with 3.45; both have JSON1).
+`scripts/t3-thread-collector`: stdlib Python, compatible with 3.9 (Studio's `/usr/bin/python3` is 3.9.6 with SQLite 3.51; Linux hosts run 3.12 with 3.45; both have JSON1).
 
 - Flags: `--host` (required), `--db` (default `$T3CODE_HOME/userdata/statev2.sqlite`, else `~/.t3/userdata/statev2.sqlite`), `--base-url` (default `$AGENT_LB_BASE_URL`, else `http://127.0.0.1:2455`), `--state` (default `~/.agent-lb/state/t3-collector.json`), `--full`, `--dry-run`. `--dry-run` prints counts only and posts nothing.
 - Each run reads every project, every native-id row (`provider_threads` where `$.nativeThreadRef.nativeId` is set), and threads with `updated_at >= cursor - 15 min`. It makes a full pass when there is no state file or the last full pass is over 6 hours old. The cursor is the largest `updated_at` that was posted successfully.
@@ -123,11 +123,11 @@ Route group `/api/t3/threads` (`app/modules/t3_threads/api.py`):
 
 `main.py` is 19,919 bytes, against a 20,000-byte cap. Before adding `t3_threads_api.router`, fold its dashboard `app.include_router(...)` lines into the existing `for router in (...)` loop. That changes no behavior and frees about 400 bytes.
 
-CLI: `agent-lb threads [--range 24h|7d] [--host studio|ax42] [--pool anthropic|openai] [--limit 20] [--json] [--base-url URL]`. It lives in `app/t3_threads_cli.py`, is registered in `app/cli.py` through the `add_parser` pattern, and fetches through `status_cli.get_status_json`, as `pace_cli` does. It prints one line per root: title (cut to 48 characters), host, Claude % of pool, Codex % of pool, requests, children count. The footer gives matched-request coverage and the T3-unregistered, outside-T3 and unexplained shares for each pool. Example line: `P1 · Recruiter as its own agent app  ax42  Claude 4.1%  Codex 0.2%  1,786 req  10 sessions`.
+CLI: `agent-lb threads [--range 24h|7d] [--host HOST] [--pool anthropic|openai] [--limit 20] [--json] [--base-url URL]`. It lives in `app/t3_threads_cli.py`, is registered in `app/cli.py` through the `add_parser` pattern, and fetches through `status_cli.get_status_json`, as `pace_cli` does. It prints one line per root: title (cut to 48 characters), host, Claude % of pool, Codex % of pool, requests, children count. The footer gives matched-request coverage and the T3-unregistered, outside-T3 and unexplained shares for each pool. Example line: `Example thread  server-1  Claude 4.1%  Codex 0.2%  1,786 req  10 sessions`.
 
 Dashboard: a new top-nav entry **Threads**, placed after Usage. Route `/threads`; files `frontend/src/lb/pages/threads/threads-page.tsx` and `threads.css`; the zod schema and hook go in `frontend/src/lb/api/threads.ts`.
 
-- The page has one header: `PageHead` "Threads", a range picker (24h, 7d) and a host filter (All, Studio, ax42). No other chrome.
+- The page has one header: `PageHead` "Threads", a range picker (24h, 7d) and a dynamic host filter (All + observed hosts). No other chrome.
 - One quiet line per pool: "T3 threads used 31% of the Claude pool's weekly quota in the last 24 hours. Unregistered T3 0.4%, outside T3 6%, unexplained 1%." Beside it, a thin stacked bar built with the dataviz skill's neutral palette.
 - The table has one row per root thread. Columns: Thread (title, then project · host in muted text, plus "archived" in muted text when set), Claude pool (% of weekly pool, then % of an account's week below it), Codex pool (same), ×sustainable, Requests, Last active. It sorts by any column.
 - Expanding a row shows its delegated children in the same columns, the model split, "includes N subagents and workflow agents", and each native session linked to `/sessions/<nativeId>` (trace) and `/usage?session=<nativeId>` (receipts).
@@ -138,9 +138,9 @@ Dashboard: a new top-nav entry **Threads**, placed after Usage. Route `/threads`
 Repo files:
 - `scripts/t3-thread-collector`
 - `scripts/install-t3-thread-collector.sh`, which branches on `uname`:
-  - **Darwin (Studio).** Copies the script to `~/.agent-lb/bin/t3-thread-collector` and writes `~/Library/LaunchAgents/com.aneyman.agent-lb-t3-collector.plist` with `ProgramArguments` = `/usr/bin/python3 <bin> --host studio`, `StartInterval` 120, `RunAtLoad`, `StandardErrorPath` `~/.agent-lb/state/t3-collector.err.log`. Then `plutil -lint`, `launchctl bootout` (ignoring a miss) and `launchctl bootstrap gui/$(id -u)`. This follows `install-account-health-watch.sh`.
-  - **Linux (ax42).** Copies the script to `~/.agent-lb/bin/t3-thread-collector` and writes `~/.config/systemd/user/agent-lb-t3-collector.service` (`Type=oneshot`, `Environment=AGENT_LB_BASE_URL=http://127.0.0.1:2457`, `ExecStart=/usr/bin/python3 %h/.agent-lb/bin/t3-thread-collector --host ax42`, `Nice=10`, `TimeoutStartSec=60`) and `agent-lb-t3-collector.timer` (`OnBootSec=60`, `OnUnitActiveSec=120`). Then `systemctl --user daemon-reload` and `systemctl --user enable --now agent-lb-t3-collector.timer`.
-- Commands: on Studio, `sh scripts/install-t3-thread-collector.sh` from the runtime checkout after deploy. On ax42, the same script from a checkout of `main`. Both are run once by the deploying agent, after the migration is live.
+  - **Darwin (Studio).** Copies the script to `~/.agent-lb/bin/t3-thread-collector` and writes `~/Library/LaunchAgents/agent-lb-t3-collector.plist` with `ProgramArguments` = `/usr/bin/python3 <bin> --host studio`, `StartInterval` 120, `RunAtLoad`, `StandardErrorPath` `~/.agent-lb/state/t3-collector.err.log`. Then `plutil -lint`, `launchctl bootout` (ignoring a miss) and `launchctl bootstrap gui/$(id -u)`. This follows `install-account-health-watch.sh`.
+  - **Linux.** Copies the script to `~/.agent-lb/bin/t3-thread-collector` and writes `~/.config/systemd/user/agent-lb-t3-collector.service` (`Type=oneshot`, `Environment=AGENT_LB_BASE_URL=http://127.0.0.1:2457`, `ExecStart=/usr/bin/python3 %h/.agent-lb/bin/t3-thread-collector --host %H`, `Nice=10`, `TimeoutStartSec=60`) and `agent-lb-t3-collector.timer` (`OnBootSec=60`, `OnUnitActiveSec=120`). Then `systemctl --user daemon-reload` and `systemctl --user enable --now agent-lb-t3-collector.timer`.
+- Commands: on Studio, `sh scripts/install-t3-thread-collector.sh` from the runtime checkout after deploy. On Linux, the same script from a checkout of `main`. Both are run once by the deploying agent, after the migration is live.
 
 ## Measured coverage (prod, last 24 hours, 2026-10-26 ~19:30Z)
 
@@ -148,7 +148,7 @@ The dry join of the native-id map from both hosts against `request_logs` was rea
 
 | Host | T3 requests | Matched to a named thread | By weight |
 |---|---|---|---|
-| ax42 | 4,661 | 4,631 (99.4%) | 99.6% |
+| server-1 | 4,661 | 4,631 (99.4%) | 99.6% |
 | Studio | 6,992 | 6,965 (99.6%) | 99.6% |
 | Both | 11,653 | 11,596 (99.5%) | 99.6% |
 
@@ -158,7 +158,7 @@ Since the factory stop (18:40Z), 92% of all requests by count (95% by weight) ma
 
 The heaviest roots in 24 hours by share of T3 weight within each pool:
 - Raise (Studio): 44% of T3 Codex.
-- P1 · Recruiter as its own agent app (ax42): 26% of T3 Claude.
+- Top root thread (server-1): 26% of T3 Claude.
 - P1 · Close out the 1,400 loose branches (Studio): 14% of T3 Codex.
 
 ## Tests

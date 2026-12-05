@@ -265,6 +265,11 @@ export function ThreadsPage() {
   };
   const hours = data?.windowHours || (range === "7d" ? 168 : 24);
   const rows = sortRows(data?.threads || [], sort, desc);
+  const knownHosts = Array.from(
+    new Set(
+      [...(data?.threads || []).map((row) => row.host), ...(host ? [host] : [])].filter(Boolean),
+    ),
+  ).sort();
   return (
     <div className="threads-page">
       <PageHead title="Threads">
@@ -283,8 +288,7 @@ export function ThreadsPage() {
           value={host}
           options={[
             { value: "", label: "All" },
-            { value: "studio", label: "Studio" },
-            { value: "ax42", label: "ax42" },
+            ...knownHosts.map((value) => ({ value, label: value })),
           ]}
           onChange={(v) => update("host", v)}
         />

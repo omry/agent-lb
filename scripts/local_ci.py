@@ -140,7 +140,7 @@ def scrubbed_env(run_dir: Path, run_id: str) -> dict[str, str]:
         {
             "AGENT_LB_DATA_DIR": str(run_dir / "data"),
             "AGENT_LB_TEST_DATABASE_URL": f"sqlite+aiosqlite:///{run_dir / 'test.db'}",
-            "CI_IMAGE": f"ghcr.io/aneym/agent-lb-ci:{run_id}",
+            "CI_IMAGE": f"ghcr.io/rails-so/agent-lb-ci:{run_id}",
             "KUBECONFIG": str(run_dir / "kubeconfig"),
         }
     )

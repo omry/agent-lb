@@ -1,6 +1,6 @@
 APP      := AgentLB.app
 BIN      := .build/release/AgentLB
-BUNDLE_ID:= com.aneyman.agentlb.menubar
+BUNDLE_ID:= so.rails.agent-lb.menubar
 APP_PATH := $(HOME)/Applications/AgentLB.app
 PLIST    := $(HOME)/Library/LaunchAgents/$(BUNDLE_ID).plist
 

@@ -17,9 +17,9 @@ All four carry `generated_at`, `window` and `source`. Each is written to a temp 
 
 ## Gemini limits
 
-`gemini.json` reads no database. It turns the seat reading `~/.agent-lb/seats/gemini.json` (`AGENT_LB_GEMINI_USAGE`) into one plan entry, and writes state `unknown` with a note when there is no reading or it cannot be read, so the other files never fail on it. The reading comes from `agent-lb-gemini-quota.timer` on the host that runs agy (ax102), installed with `scripts/install-gemini-quota.sh`. Every 5 minutes it meters agy's local store (requests and tokens per 5-minute bucket, read lock-free into memory, nothing written in agy's directory) and pushes the reading to the primary.
+`gemini.json` reads no database. It turns the seat reading `~/.agent-lb/seats/gemini.json` (`AGENT_LB_GEMINI_USAGE`) into one plan entry, and writes state `unknown` with a note when there is no reading or it cannot be read, so the other files never fail on it. The reading comes from `agent-lb-gemini-quota.timer` on the host that runs the Gemini collector, installed with `scripts/install-gemini-quota.sh`. Every 5 minutes it meters agy's local store (requests and tokens per 5-minute bucket, read lock-free into memory, nothing written in agy's directory) and pushes the reading to the primary.
 
-`AGENT_LB_GEMINI_VENDOR` sets whether the collector also asks Google for its model quota with agy's login. It defaults to `off` and is installed so on ax102: Google lists no Gemini 4 Neon quota on this login, so the counts stand alone, `quota_source` is `not_reported` and the five-hour and weekly percents are null. Off, the collector only checks that agy's login file exists (`signed_out` when it is gone) and makes no call to Google. To turn it on, run the installer with `AGENT_LB_GEMINI_VENDOR=on`. `state` is `fresh` when the reading is at most 15 minutes old and either Google's figures are current or they are not reported and the meter works; `usable_now` also needs no hold (a Google window at 100% before its reset, or a quota error metered in the last 30 minutes). `rule` in the file states this. `schema` is `agent-lb-gemini/1`.
+`AGENT_LB_GEMINI_VENDOR` sets whether the collector also asks Google for its model quota with agy's login. It defaults to `off` and is installed by default: Google lists no Gemini 4 Neon quota on this login, so the counts stand alone, `quota_source` is `not_reported` and the five-hour and weekly percents are null. Off, the collector only checks that agy's login file exists (`signed_out` when it is gone) and makes no call to Google. To turn it on, run the installer with `AGENT_LB_GEMINI_VENDOR=on`. `state` is `fresh` when the reading is at most 15 minutes old and either Google's figures are current or they are not reported and the meter works; `usable_now` also needs no hold (a Google window at 100% before its reset, or a quota error metered in the last 30 minutes). `rule` in the file states this. `schema` is `agent-lb-gemini/1`.
 
 ## Quota pace in points
 
@@ -55,7 +55,7 @@ A request belongs to an asker when its `client_session_id` equals a record's `se
 
 ### Turn records
 
-Each machine whose Rails chat bridge sends turns into the owner's threads appends JSON lines to `~/.agent-rails/asked-by/<any name>.jsonl`; the job pulls `ax102:.agent-rails/asked-by` and `studio:.agent-rails/asked-by` (set `AGENT_LB_ASKED_BY_SOURCES` at install to change them) with rsync into `~/.agent-lb/asked-by/<host>/` each run. A failed pull keeps the last copy and is named in `asked_by.records.pulled`. Write records only for turns a speaker other than the owner asked for.
+Each machine whose Rails chat bridge sends turns into the owner's threads appends JSON lines to `~/.agent-rails/asked-by/<any name>.jsonl`; the job pulls configured hosts (via `AGENT_LB_ASKED_BY_SOURCES`) (set `AGENT_LB_ASKED_BY_SOURCES` at install to change them) with rsync into `~/.agent-lb/asked-by/<host>/` each run. A failed pull keeps the last copy and is named in `asked_by.records.pulled`. Write records only for turns a speaker other than the owner asked for.
 
 ```json
 {"v":1,"turn":"<T3 run id>","session":"<provider native session id>","thread":"<T3 thread id>","asker":"<speaker.account>","seat":"developer","start":"2026-11-10T00:01:02.345Z","end":null}
@@ -68,7 +68,7 @@ Each machine whose Rails chat bridge sends turns into the owner's threads append
 
 ## Where it runs
 
-The primary is ax42 since 2026-10-27. The job runs there from the followed runtime (`~/.agent-lb-primary/runtime/agent-lb`) and pushes the files to `ax102:/home/jobs/.agent-rails/factory/agent-lb-export/`. On the target host itself it writes there directly.
+The job runs on the primary from the followed runtime (`~/.agent-lb-primary/runtime/agent-lb`) and pushes the files to the configured export destination (`AGENT_LB_USAGE_EXPORT_DEST`). On the target host itself it writes there directly.
 
 ```sh
 ~/.agent-lb-primary/runtime/agent-lb/scripts/install-usage-export.sh

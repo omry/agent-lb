@@ -13,7 +13,7 @@ This section supersedes the 2026-10-13 notes below where they disagree. The rese
 - **Not done, by decision.** Raise (Muse) was dropped by Alex on 2026-10-16. Box placement stays parked until a scoped credential exists.
 - **Follow-ups.** Muse request-log rows carry no `costUsd`; agent-lb should read Muse's own cost ledger. open-factory `muse-install --check` matches only 1.4.9 exactly. It is never called automatically and downgrades nothing without an explicit `--sha256`.
 
-Meta publishes an official Muse Code CLI. Studio installation and login are complete according to team-lead on 2026-10-13 at about 04:22Z. This continuation runs in a Linux box on ax42. It prepares the account adapter, pool and factory launcher; a real Studio run remains unverified.
+Meta publishes an official Muse Code CLI. Studio installation and login are complete according to team-lead on 2026-10-13 at about 04:22Z. This continuation runs in a Linux host. It prepares the account adapter, pool and factory launcher; a real Studio run remains unverified.
 
 All web sources below were accessed on 2026-10-13. Publication dates appear where the publisher supplies one. This document is at the path the brief explicitly requested; implementation requirements remain in `openspec/changes/add-muse-code-seat/`.
 
@@ -32,7 +32,7 @@ The official public repository is [meta-models/muse-code-sdk](https://github.com
 
 ## Version and install pin
 
-Team-lead supplied the Studio executable path `/Users/aneyman/.local/bin/muse`
+Team-lead supplied the Studio executable path `~/.local/bin/muse`
 and its output `Muse Code 1.4.7 (1.4.7-R6101.1)` on 2026-10-13. The required
 native build pin is `1.4.7-R6101.1`; it replaces the previous proposed 1.4.6 pin.
 The supplied, ANSI-stripped help is committed in [muse-help.txt](muse-help.txt).
@@ -95,7 +95,7 @@ The API returns request and token limit/remaining headers on successful token re
 
 The previous agent-lb commit `b8af7d2a4fe1a53bd31ef9e72aa61b44c7603278` is the
 starting HEAD of this continuation. It already contains the resolver and guard.
-The supplied Studio path is absent, and `uname` reports Linux on ax42.
+The supplied Studio path is absent, and `uname` reports Linux.
 `ssh -o BatchMode=yes -o ConnectTimeout=8 studio` failed with
 `socket: Operation not permitted` on 2026-10-13. This environment cannot finish
 Studio execution, restart its LB, or create its Herdr tab.

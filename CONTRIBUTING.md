@@ -1,0 +1,80 @@
+# Contributing to agent-lb
+
+Thank you for contributing to `agent-lb`! This guide covers local setup on Linux and macOS, repo checks, platform scope, and pull request standards.
+
+## Local Setup
+
+### Prerequisites
+- **Python 3.13** via [`uv`](https://docs.astral.sh/uv/)
+- **Bun** (for the web dashboard in `frontend/`)
+- **Docker** (optional — required only for `make docker` and `make migration-check-postgres`)
+- **macOS + Xcode CLT** (optional — required only when editing `clients/macos-menubar/`)
+
+### Install dependencies
+
+```bash
+git clone https://github.com/rails-so/agent-lb.git
+cd agent-lb
+uv sync --dev --frozen
+cd frontend && bun install --frozen-lockfile && cd ..
+```
+
+Configure git hooks so pre-commit checks run automatically:
+
+```bash
+git config core.hooksPath .githooks
+```
+
+### Run locally
+
+```bash
+uv run fastapi run app/main.py --reload --host 127.0.0.1 --port 2455
+cd frontend && bun run dev
+```
+
+Or install as a background service (supports Linux `systemd --user` and macOS `launchd`):
+
+```bash
+scripts/install-service.sh
+curl -fsS http://127.0.0.1:2455/health/ready
+.venv/bin/agent-lb status --json
+```
+
+## Verification & Checks
+
+Run the self-contained fast loop before committing:
+
+```bash
+./check            # diff-aware lint, typecheck, and repo guards
+./check --all      # full-repo lint, architecture check, and guards
+make ci-fast       # lint + guards + tests/floor + wheel build
+```
+
+Individual targets:
+
+| Command | Purpose |
+| :--- | :--- |
+| `make lint` | `ruff check`, proxy architecture check, frontend `oxlint` + `bun run typecheck` |
+| `make guards` | OSS hygiene scan, 20 KB file-size cap, and test-policy guard |
+| `make architecture-check` | Proxy `_service/` module boundary ratchets |
+| `make migration-check` | Clean-room SQLite Alembic `upgrade head` and drift check |
+| `make test-floor` | Floor test suite (`tests/floor`) |
+| `make test-e2e` | Frontend build + end-to-end tests (`tests/e2e`) |
+| `make package` | Frontend build + `uv build` + wheel asset check |
+| `make ci-doctor` | Verify local CI prerequisites (Linux- and macOS-aware) |
+
+## Linux vs. macOS Scope
+
+- **Core backend, CLI, frontend dashboard, Docker, and migrations** are first-class on both **Linux and macOS**.
+- **`clients/macos-menubar/`** is a macOS-only SwiftUI companion app. Linux contributors do not need Swift or Xcode; CI runs the `macos-menubar` job only when files under `clients/macos-menubar/` change.
+
+## Pull Request Standards
+
+1. **Preserve the Keep-List**: Never break the ports, wire envelopes, headers, or CLI contracts documented in [docs/KEEP-LIST.md](docs/KEEP-LIST.md).
+2. **Code hygiene**:
+   - Keep new or edited Python/TS/TSX source files under **20,000 bytes** (`scripts/check_file_size.py`).
+   - Avoid explanatory inline comments; keep code self-evident and encode invariants in types or checks (`scripts/check_no_comments.py`).
+   - Never commit private hostnames, personal usernames, or local machine paths (`scripts/check_oss_hygiene.py`).
+3. **Testing discipline**: Prove behavior against the real app, CLI, HTTP endpoints, or `tests/e2e` rather than adding mock-heavy unit tests (`scripts/check_test_policy.py`).
+4. **Database migrations**: Every schema change must ship with an Alembic migration that passes `make migration-check` cleanly from scratch.
+5. **CI gate**: Every PR must pass the single `CI passed` check in `.github/workflows/ci.yml`.

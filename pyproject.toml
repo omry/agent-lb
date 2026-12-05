@@ -1,16 +1,11 @@
 [project]
 name = "agent-lb"
 version = "1.20.0-beta.3"
-description = "ChatGPT and Claude account load balancer & proxy with usage tracking, dashboard, and OpenAI/Anthropic-compatible endpoints"
+description = "Open-source multi-provider AI account load balancer & proxy for Claude, Codex, and Gemini with usage tracking, web dashboard, and OpenAI/Anthropic-compatible endpoints"
 readme = "README.md"
 license = { file = "LICENSE" }
-authors = [{ name = "Soju06", email = "qlskssk@gmail.com" }]
-maintainers = [
-    { name = "Soju06", email = "qlskssk@gmail.com" },
-    { name = "choi138", email = "kidjustinchoi@gmail.com" },
-    { name = "aaiyer", email = "aaiyer0@proton.me" },
-    { name = "Alex Neyman" },
-]
+authors = [{ name = "Rails Contributors" }]
+maintainers = [{ name = "Rails Contributors" }]
 
 keywords = [
     "codex",
@@ -71,10 +66,10 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/shelf-group/agent-lb"
-Repository = "https://github.com/shelf-group/agent-lb"
-Issues = "https://github.com/shelf-group/agent-lb/issues"
-Releases = "https://github.com/shelf-group/agent-lb/releases"
+Homepage = "https://github.com/rails-so/agent-lb"
+Repository = "https://github.com/rails-so/agent-lb"
+Issues = "https://github.com/rails-so/agent-lb/issues"
+Releases = "https://github.com/rails-so/agent-lb/releases"
 
 [project.optional-dependencies]
 metrics = ["prometheus-client>=0.20"]

@@ -1,7 +1,3 @@
-# Release-please changes require approval by the public fork owner.
-/.github/release-please-config.json @aneym @Soju06
-/.github/release-please-manifest.json @aneym @Soju06
-/.github/workflows/release-please.yml @aneym @Soju06
-/app/__init__.py @aneym @Soju06
-# optional: block if this file changes via release-please
-/uv.lock @aneym @Soju06
+/.github/workflows/ci.yml @rails-so/maintainers
+/app/__init__.py @rails-so/maintainers
+/uv.lock @rails-so/maintainers

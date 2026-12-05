@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import glob
 import json
+import os
 import re
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
@@ -74,7 +75,10 @@ def fold_units(records, agent_points, since, until):
     return finish_units(groups)
 
 
-STUDIO_MERGE_STATES = "/Volumes/StudioExt/repos/*/.git/studio-merge"
+STUDIO_MERGE_STATES = os.environ.get(
+    "AGENT_LB_MERGE_STATES_GLOB",
+    str(Path.home() / "repos" / "*" / ".git" / "studio-merge"),
+)
 
 
 def read_jsonl(path):

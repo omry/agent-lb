@@ -122,7 +122,7 @@ Box seats mount /tmp read-only and give a writable TMPDIR, but the seat Bash she
 
 ## 2026-10-26: Usage is shown in quota units, never dollars
 
-Alex: "never do raw dollar amount, we're using subsidized subscriptions and the dollar amount is just an at cost api token estimation and not really relevant." `request_logs.cost_usd` is an API-price estimate, so the menubar, dashboards, reports and docs state usage as share of weekly quota, % of one account's week, burn ÷ sustainable, requests or tokens. Agent work now runs only inside T3 Code; everything else on Studio and ax42 was stopped the same day. Findings and method: `docs/burn-audit.md`.
+Alex: "never do raw dollar amount, we're using subsidized subscriptions and the dollar amount is just an at cost api token estimation and not really relevant." `request_logs.cost_usd` is an API-price estimate, so the menubar, dashboards, reports and docs state usage as share of weekly quota, % of one account's week, burn ÷ sustainable, requests or tokens. Agent work now runs only inside T3 Code; everything else on the desktop and primary hosts was stopped the same day. Findings and method: `docs/burn-audit.md`.
 
 ## 2026-10-29: Headless credentials
 
@@ -144,7 +144,7 @@ The terminal-verdict rule accepts markdown emphasis around the verdict line and 
 
 ## 2026-11-01: Refuse Codex home and volume walks
 
-The organizer recorded repeated pc-wsl home scans at 00:48Z; renicing left the metadata walks running. Register the existing wide-scan classifier as a managed Codex Bash hook with `--block-walks`. This mode denies the roots the classifier already identifies, including metadata searches and du, and denies unparseable commands. Claude behavior stays with its existing mode. Managed requirements force hooks on even for isolated seat homes. Proof: real Codex exec broad and scoped searches on ax42 and pc-wsl.
+The organizer recorded repeated pc-wsl home scans at 00:48Z; renicing left the metadata walks running. Register the existing wide-scan classifier as a managed Codex Bash hook with `--block-walks`. This mode denies the roots the classifier already identifies, including metadata searches and du, and denies unparseable commands. Claude behavior stays with its existing mode. Managed requirements force hooks on even for isolated seat homes. Proof: real Codex exec broad and scoped searches on Linux and WSL hosts.
 
 ## 2026-11-01: Wide-scan guard limits and failure modes
 
@@ -190,11 +190,11 @@ A limit answer that names a reset now holds the account until that reset plus up
 
 ## 2026-11-17: Operator routes need a key
 
-Loopback no longer reads accounts, pools, usage or keys without one: shared agents get their own unix users on ax102, and anything on loopback could list the pool. `dashboard_api_key_required` turns the check on; `dashboard_keyless_client_cidrs` keeps the browser dashboard open to the operator's own devices. Each local caller has its own key in agent-secret.
+Loopback no longer reads accounts, pools, usage or keys without one: shared agents get their own unix users on multi-tenant hosts, and anything on loopback could list the pool. `dashboard_api_key_required` turns the check on; `dashboard_keyless_client_cidrs` keeps the browser dashboard open to the operator's own devices. Each local caller has its own key in agent-secret.
 
 ## 2026-11-17: Keyless dashboard needs the real peer
 
-A forwarded address counts for the keyless list only with the ingress proof file, so no ax42 process can claim the operator's devices over loopback.
+A forwarded address counts for the keyless list only with the ingress proof file, so no local process can claim the operator's devices over loopback.
 
 2026-11-25: [Keep delegated Fable & Recruiter Opus on 1h cache](docs/decisions/delegated-fable-1h-cache.md).
 

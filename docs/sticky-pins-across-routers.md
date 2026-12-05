@@ -1,6 +1,6 @@
 # Thread pins across routers
 
-A thread's prompt cache belongs to one account. Each router (the primary on ax42 and every box edge) keeps its own `sticky_sessions` table, so when Caddy sent a thread from a box edge to the primary during an edge deploy, the primary had no pin and picked another account; every warm thread then paid a full cache write. The 2026-11-10 audit counted 25 Fable and 94 Opus 5.5 rewrites from these hops in 4.5 hours.
+A thread's prompt cache belongs to one account. Each router (the primary and every edge mirror) keeps its own `sticky_sessions` table, so when Caddy sent a thread from a box edge to the primary during an edge deploy, the primary had no pin and picked another account; every warm thread then paid a full cache write. The 2026-11-10 audit counted 25 Fable and 94 Opus 5.5 rewrites from these hops in 4.5 hours.
 
 ## Design: pins ride the existing federation link
 

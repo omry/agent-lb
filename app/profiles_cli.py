@@ -138,9 +138,9 @@ def _reauth(args, profile: BrowserProfile) -> None:
         account_id = account.get("accountId") if account else None
         if not account_id:
             raise ServiceError("could not find an existing account for the requested provider and profile")
-        dashboard = os.getenv("AGENT_LB_DASHBOARD_URL", "https://ax42.tailf266ac.ts.net:8455").rstrip("/")
+        dashboard = os.getenv("AGENT_LB_DASHBOARD_URL", DEFAULT_BASE_URL).rstrip("/")
         url = f"{dashboard}/reauth/{quote(account_id, safe='')}"
-        print(json.dumps({"reauthUrl": url}) if args.json else f"Open {url} to sign in on ax42.")
+        print(json.dumps({"reauthUrl": url}) if args.json else f"Open {url} to sign in.")
     except (ServiceError, StatusObservationError, LaunchError) as exc:
         print(str(exc), file=sys.stderr)
         raise SystemExit(1) from None

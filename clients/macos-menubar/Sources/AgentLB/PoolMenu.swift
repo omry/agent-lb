@@ -130,7 +130,7 @@ enum PoolMenu {
   }
 
   private static func seat(for id: String) -> String? {
-    id == "gemini" ? "gemini-4-neon · T3 on ax102" : nil
+    id == "gemini" ? "gemini-4-neon · Gemini seat" : nil
   }
 
   private static func quotaNote(_ pool: PoolEntry, id: String, remaining: Double?) -> String? {

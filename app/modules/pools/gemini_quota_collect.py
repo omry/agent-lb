@@ -180,7 +180,7 @@ def collect(out: Path, *, pushing: bool, now: datetime | None = None) -> dict[st
         "meter": meter,
     }
     write_reading(out, reading)
-    destination = os.environ.get("AGENT_LB_GEMINI_QUOTA_PUSH", "ax42:.agent-lb/seats")
+    destination = os.environ.get("AGENT_LB_GEMINI_QUOTA_PUSH", "").strip()
     if pushing and destination:
         try:
             push([out], destination)

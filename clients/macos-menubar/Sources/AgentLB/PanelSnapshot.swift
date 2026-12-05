@@ -28,7 +28,7 @@ enum PanelSnapshot {
   }
 
   private static func render(state: AppState, scope: ProviderScope, dark: Bool, out: URL) -> Bool {
-    guard let defaults = UserDefaults(suiteName: "com.aneyman.agentlb.snapshot") else { return false }
+    guard let defaults = UserDefaults(suiteName: "so.rails.agent-lb.snapshot") else { return false }
     defaults.set(scope.rawValue, forKey: "providerScope")
     defaults.set(false, forKey: "privacyMode")
     defaults.set(true, forKey: "recentExpanded")

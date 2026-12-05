@@ -13,7 +13,7 @@ from app.core.thread_delivery import send
 
 ASKER = "factory"
 ASK_GAP_S = 24 * 3600
-DASHBOARD = os.getenv("AGENT_LB_DASHBOARD_URL", "https://ax42.tailf266ac.ts.net:8455").rstrip("/")
+DASHBOARD = os.getenv("AGENT_LB_DASHBOARD_URL", "http://127.0.0.1:2455").rstrip("/")
 
 WHY = {
     "stuck:password": "it stopped at a password prompt",
