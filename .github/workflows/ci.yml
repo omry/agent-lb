@@ -174,31 +174,8 @@ jobs:
         run: make architecture-check
       - name: Migration check (SQLite)
         run: make migration-check
-      - name: Core floor tests
-        run: |
-          PYTHONFAULTHANDLER=1 uv run pytest -v -ra \
-            -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true \
-            --timeout=180 --timeout-method=thread --durations=20 \
-            tests/floor \
-            --ignore=tests/floor/test_codex_seat_home.py \
-            --ignore=tests/floor/test_hook_dispatcher.py \
-            --ignore=tests/floor/test_hook_dispatcher_destructive_policy.py \
-            --ignore=tests/floor/test_hook_dispatcher_floor_failures.py \
-            --ignore=tests/floor/test_hook_dispatcher_guard_policy.py \
-            --ignore=tests/floor/test_hook_dispatcher_install_guards.py \
-            --ignore=tests/floor/test_hook_dispatcher_matchers.py \
-            --ignore=tests/floor/test_hook_dispatcher_processes.py \
-            --ignore=tests/floor/test_hook_dispatcher_registry.py \
-            --ignore=tests/floor/test_host_credential_guard.py \
-            --ignore=tests/floor/test_lb_reboot_drill_guard.py \
-            --ignore=tests/floor/test_policy_core.py \
-            --ignore=tests/floor/test_provider_cli_guard.py \
-            --ignore=tests/floor/test_railway_guard_pre_ga.py \
-            --ignore=tests/floor/test_railway_write_guard.py \
-            --ignore=tests/floor/test_relay_launcher_heredoc.py \
-            --ignore=tests/floor/test_skill_guard.py \
-            --ignore=tests/floor/test_t3_threads_burn.py \
-            --ignore=tests/floor/test_wrapped_agent_home_hooks.py
+      - name: Floor tests
+        run: make test-floor
       - name: E2E tests
         run: make test-e2e
       - name: Package wheel & verify assets

@@ -17,19 +17,19 @@ from pathlib import Path
 LOCAL_LB_URL = "http://127.0.0.1:2455"
 
 
-HERON_LB_URL = "https://ax42.tailf266ac.ts.net:8455"
+DEFAULT_REMOTE_LB_URL = os.environ.get("CLAUDE_LB_REMOTE_URL") or LOCAL_LB_URL
 
 
 def remote_only_mac() -> bool:
     if sys.platform != "darwin" or os.environ.get("CLAUDE_LB_LOCAL_URL"):
         return False
-    label = os.environ.get("CLAUDE_LB_LAUNCHD_LABEL") or "com.aneyman.agent-lb"
+    label = os.environ.get("CLAUDE_LB_LAUNCHD_LABEL") or "com.agent-lb.service"
     return not (Path.home() / "Library" / "LaunchAgents" / f"{label}.plist").exists()
 
 
 def default_remote_url() -> str:
     if remote_only_mac() or sys.platform.startswith("linux"):
-        return HERON_LB_URL
+        return DEFAULT_REMOTE_LB_URL
     return LOCAL_LB_URL
 
 

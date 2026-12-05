@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from claude_lb_common import HERON_LB_URL
+from claude_lb_common import DEFAULT_REMOTE_LB_URL
 
 
 def main() -> None:
@@ -17,23 +18,24 @@ def main() -> None:
     model = os.environ.get("AGENT_LB_KIMI_MODEL")
     if not model:
         source = Path(__file__).resolve()
-        route_env = dict(os.environ)
-        route_env.setdefault("ROUTE_TABLE", str(source.parents[1] / "config/coding-agents/routing-table"))
-        resolved = subprocess.run(
-            [str(source.with_name("route")), "resolve", "kimi-latest", "--json"],
-            env=route_env,
-            capture_output=True,
-            text=True,
-            check=True,
-            timeout=30,
-        )
-        model = json.loads(resolved.stdout)["model"]
+        route_bin = source.with_name("route") if source.with_name("route").is_file() else shutil.which("route")
+        if route_bin:
+            resolved = subprocess.run(
+                [str(route_bin), "resolve", "kimi-latest", "--json"],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+            model = json.loads(resolved.stdout)["model"]
+        else:
+            model = "kimi-k2.5"
     for index, arg in enumerate(argv):
         if arg in {"--model", "-m"} and index + 1 < len(argv):
             model = argv[index + 1]
         elif arg.startswith("--model="):
             model = arg.partition("=")[2]
-    base_url = os.environ.get("AGENT_LB_KIMI_BASE_URL") or os.environ.get("CLAUDE_LB_BASE_URL", HERON_LB_URL)
+    base_url = os.environ.get("AGENT_LB_KIMI_BASE_URL") or os.environ.get("CLAUDE_LB_BASE_URL", DEFAULT_REMOTE_LB_URL)
     env = os.environ.copy()
     env.update(
         ANTHROPIC_BASE_URL=base_url,

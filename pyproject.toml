@@ -122,7 +122,6 @@ select = ["F", "E9", "E722", "I"]
 preset = "default"
 python-version = "3.13"
 project-includes = ["app", "clients", "scripts"]
-project-excludes = [".agents/hooks/**"]
 
 [project.scripts]
 agent-lb = "app.cli:main"

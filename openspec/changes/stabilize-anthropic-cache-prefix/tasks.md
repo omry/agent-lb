@@ -1,5 +1,0 @@
-- [x] Capture request shapes through a local forwarder without logging prompt text or credentials (billing block at index 0; CLI identity or Agent SDK line at index 1).
-- [x] Show a direct (no proxy) Claude Code session caches turn over turn with the per-request billing block at index 0.
-- [x] Add a regression test that fails on the prepend/move/pin code and passes on passthrough.
-- [x] Remove the move and pin transforms and their tests.
-- [ ] Validate live: through the restarted proxy, a subagent and a teammate-shaped session read the cache on steady turns; trailing-hour bust rate returns to the pre-2026-09-23 baseline.

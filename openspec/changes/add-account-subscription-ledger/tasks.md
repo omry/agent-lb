@@ -1,8 +1,0 @@
-- [x] 1.1 Add OpenSpec requirements for local account subscription metadata.
-- [x] 2.1 Add database fields and migration for account subscription metadata.
-- [x] 2.2 Expose ledger fields through account schemas, mappers, and API update endpoint.
-- [x] 3.1 Add dashboard account detail editor and list next-charge visibility.
-- [x] 3.2 Add local browser-profile operator skill and gitignored registry template.
-- [x] 4.1 Add backend and frontend regression coverage.
-- [x] 5.1 Run focused validation.
-  - 2026-06-14: `npx --yes @fission-ai/openspec@latest validate add-account-subscription-ledger --strict` -> valid.

@@ -12,7 +12,7 @@ from app.db.request_models import RequestLog
 from app.db.session import SessionLocal
 from app.db.t3_models import T3NativeSession, T3Thread
 
-HOST = "ax42"
+HOST = "worker-1"
 ROOT = "mcp:root-1"
 CHILD = "thread:delegated-task:child-1"
 SUBAGENT = "thread:provider:claudeAgent:subagent-1"

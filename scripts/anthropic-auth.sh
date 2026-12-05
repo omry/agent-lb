@@ -22,8 +22,9 @@ set -euo pipefail
 
 
 _default_base_url() {
-  local peer_url
-  peer_url="$(launchctl print "gui/$(id -u)/com.aneyman.agent-lb" 2>/dev/null \
+  local label peer_url
+  label="${AGENT_LB_LAUNCHD_LABEL:-com.agent-lb.service}"
+  peer_url="$(launchctl print "gui/$(id -u)/$label" 2>/dev/null \
     | awk -F' => ' '/AGENT_LB_FEDERATION_PEER_URL/ {print $2; exit}')"
   echo "${peer_url:-http://127.0.0.1:2455}"
 }

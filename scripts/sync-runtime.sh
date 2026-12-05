@@ -1,6 +1,6 @@
 #!/bin/bash
 set -u
-SRC="${AGENT_LB_SYNC_SRC:-/Volumes/StudioExt/repos/agent-lb}"
+SRC="${AGENT_LB_SYNC_SRC:-$HOME/repos/agent-lb}"
 DST="${AGENT_LB_RUNTIME_DIR:-$HOME/.agent-lb/runtime/agent-lb}"
 ROOT="$(dirname "$DST")"
 LOG="$ROOT/sync.log"

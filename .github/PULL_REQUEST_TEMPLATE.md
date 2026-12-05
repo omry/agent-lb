@@ -21,28 +21,12 @@ Fill in the sections below. Delete sections that don't apply.
 
 Linked issue: <!-- e.g. Closes #123, Fixes #456 -->
 
-## OpenSpec
+## Provider faithfulness
 
-<!--
-agent-lb is OpenSpec-first. If this PR changes observable behavior, requirements,
-contracts, or schema, it needs an OpenSpec change under openspec/changes/<change>/.
-
-If this PR touches an upstream-mimicking code path (Codex CLI / ChatGPT request
-shape, OpenAI-compatible SDK routes, Claude Code / Anthropic request shape,
-image pipeline, response.create framing, Messages SSE framing, OAuth flows,
-etc.), it must stay **provider-faithful** — i.e. preserve the exact wire format
-the real upstream emits for that provider. Call out anything that intentionally
-diverges, and link the spec section that records the divergence.
--->
-
-- [ ] This PR includes / updates an OpenSpec change
-- [ ] Not applicable — bug fix that matches the existing spec
 - [ ] Not applicable — docs / CI / chore only
 - [ ] This PR touches a provider-faithful path (OpenAI/Codex or
       Anthropic/Claude request/response shape, SSE framing, OAuth flow) and
       preserves upstream-equivalent behavior
-
-Change directory: <!-- openspec/changes/<change>/ -->
 
 ## Changes
 
@@ -78,6 +62,5 @@ or relevant log excerpt.
 - [ ] Title is in Conventional Commits format (`<type>(<scope>)?: <subject>`).
 - [ ] Linked the related issue / discussion above.
 - [ ] Added or updated tests covering the change.
-- [ ] Ran `make ci REF=HEAD` or the relevant `make <target>` subset locally.
-- [ ] If touching specs: `openspec validate --specs` passes and `/opsx:verify` is clean.
+- [ ] Ran `./check --all` and `make test-floor` locally.
 - [ ] Dashboard/UI-visible changes include screenshots or a clear not-applicable reason.

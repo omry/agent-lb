@@ -11,10 +11,6 @@ body:
         - For open-ended ideas, please consider opening a
           [Discussion](https://github.com/rails-so/agent-lb/discussions) first to
           collect feedback. Use this form when you have a concrete, scoped proposal.
-        - agent-lb uses **OpenSpec-first** development. Significant behavior
-          changes will eventually live as an `openspec/changes/<change>/`
-          proposal — you don't need to write the spec yourself, but think about
-          *what changes* in observable behavior, not just *how* to implement it.
         - For security vulnerabilities, use a
           [private advisory](https://github.com/rails-so/agent-lb/security/advisories/new)
           - do not post them publicly.
@@ -73,7 +69,7 @@ body:
         - Client launchers / integrations
         - Images / files API
         - Helm / Docker / packaging
-        - OpenSpec / docs
+        - Docs
         - Other
 
   - type: textarea

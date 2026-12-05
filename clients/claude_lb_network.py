@@ -192,7 +192,7 @@ def probe_health_at(base_url: str, *, retries: int, timeout: float, gap: float) 
 
 
 def local_launchd_job_loaded() -> bool:
-    label = os.environ.get("CLAUDE_LB_LAUNCHD_LABEL") or "com.aneyman.agent-lb"
+    label = os.environ.get("CLAUDE_LB_LAUNCHD_LABEL") or "com.agent-lb.service"
     try:
         result = subprocess.run(
             ["launchctl", "print", f"gui/{os.getuid()}/{label}"],

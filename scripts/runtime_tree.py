@@ -75,7 +75,7 @@ class Paths:
         home = Path.home()
         runtime = Path(os.environ.get("AGENT_LB_RUNTIME_DIR") or home / ".agent-lb/runtime/agent-lb")
         return cls(
-            src=Path(os.environ.get("AGENT_LB_SYNC_SRC") or "/Volumes/StudioExt/repos/agent-lb"),
+            src=Path(os.environ.get("AGENT_LB_SYNC_SRC") or home / "repos/agent-lb"),
             root=Path(os.environ.get("AGENT_LB_FOLLOW_ROOT") or runtime.parent),
             runtime=runtime,
             bin_dir=Path(os.environ.get("AGENT_LB_BIN_DIR") or home / ".agent-lb/bin"),
