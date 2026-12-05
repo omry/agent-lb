@@ -44,6 +44,8 @@ RULE = (
     "usage_history seat % deltas by (provider, task_class, model, effort). Model aliases (sol-latest -> gpt-6.2-sol) "
     "and effort-suffixed model ids (gemini-4-neon-medium -> gemini-4-neon + medium) are normalized before grouping. "
     "Synthetic 'Runaway loop breaker' 429s are split into runaway_breaker_429s and excluded from real_429s. "
+    "Quality metrics export verification_pass_rate (passed/total check, typecheck, lint, build, or test commands), "
+    "rework_rate (threads requiring >1 run), and hard_floor_hits (denied pre-tool/MCP Hard Floor violations). "
     "Seat % deltas sum positive monotonic rises within each account reset window and apportion each hour's provider "
     "delta across active cells by token-equivalent weight (in + 0.1*cached + 5*out)."
 )
@@ -164,9 +166,17 @@ def _empty_cell(key: tuple[str, str, str, str]) -> dict[str, Any]:
         "one_shot_ok_count": 0,
         "one_shot_total": 0,
         "one_shot_ok_rate": None,
+        "rework_count": 0,
+        "rework_rate": None,
         "child_one_shot_ok_count": 0,
         "child_one_shot_total": 0,
         "child_one_shot_ok_rate": None,
+        "child_rework_count": 0,
+        "child_rework_rate": None,
+        "verification_checks": 0,
+        "verification_passed": 0,
+        "verification_pass_rate": None,
+        "hard_floor_hits": 0,
         "five_hour_seat_pct_delta": 0.0,
         "weekly_seat_pct_delta": 0.0,
         "five_hour_pct_per_run": None,
@@ -187,7 +197,14 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
 
     req_rows = rows(cursor, req_sql, params)
     hourly_rows = rows(cursor, hourly_sql, params)
-    run_rows = rows(cursor, RUN_CELLS_SQL, params) if _table_exists(cursor, "t3_runs") else []
+    if _table_exists(cursor, "t3_runs"):
+        run_sql = RUN_CELLS_SQL
+        for col in ("verification_checks", "verification_passed", "hard_floor_hits"):
+            if not _column_exists(cursor, "t3_runs", col):
+                run_sql = run_sql.replace(f"r.{col}", f"0 AS {col}")
+        run_rows = rows(cursor, run_sql, params)
+    else:
+        run_rows = []
     cell_deltas, prov_deltas = _apportion_deltas(_usage_deltas(cursor, since, now), hourly_rows)
 
     cells: dict[tuple[str, str, str, str], dict[str, Any]] = {}
@@ -225,9 +242,17 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
         cell["one_shot_total"] = int(row["one_shot_total"])
         cell["one_shot_ok_count"] = int(row["one_shot_ok_count"])
         cell["one_shot_ok_rate"] = _rate(cell["one_shot_ok_count"], cell["one_shot_total"])
+        cell["rework_count"] = int(row["rework_count"])
+        cell["rework_rate"] = _rate(cell["rework_count"], cell["one_shot_total"])
         cell["child_one_shot_total"] = int(row["child_one_shot_total"])
         cell["child_one_shot_ok_count"] = int(row["child_one_shot_ok_count"])
         cell["child_one_shot_ok_rate"] = _rate(cell["child_one_shot_ok_count"], cell["child_one_shot_total"])
+        cell["child_rework_count"] = int(row["child_rework_count"])
+        cell["child_rework_rate"] = _rate(cell["child_rework_count"], cell["child_one_shot_total"])
+        cell["verification_checks"] = int(row["verification_checks"])
+        cell["verification_passed"] = int(row["verification_passed"])
+        cell["verification_pass_rate"] = _rate(cell["verification_passed"], cell["verification_checks"])
+        cell["hard_floor_hits"] = int(row["hard_floor_hits"])
         if cell["requests"] == 0:
             cell["tokens_in"] = int(row["run_tokens_in"])
             cell["tokens_cached"] = int(row["run_tokens_cached"])
@@ -248,6 +273,11 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
         subset = [c for c in ordered if c["provider"] == prov]
         p_runs = sum(c["runs"] for c in subset)
         p_comp = sum(c["completed_runs"] for c in subset)
+        p_one_shot_total = sum(c["one_shot_total"] for c in subset)
+        p_rework = sum(c["rework_count"] for c in subset)
+        p_v_checks = sum(c["verification_checks"] for c in subset)
+        p_v_passed = sum(c["verification_passed"] for c in subset)
+        p_floor_hits = sum(c["hard_floor_hits"] for c in subset)
         p_five, p_week = prov_deltas.get(prov, [0.0, 0.0])
         providers[prov] = {
             "cells": len(subset),
@@ -257,6 +287,12 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
             "completed_runs": p_comp,
             "failed_runs": sum(c["failed_runs"] for c in subset),
             "run_completion_rate": _rate(p_comp, p_runs),
+            "verification_checks": p_v_checks,
+            "verification_passed": p_v_passed,
+            "verification_pass_rate": _rate(p_v_passed, p_v_checks),
+            "rework_count": p_rework,
+            "rework_rate": _rate(p_rework, p_one_shot_total),
+            "hard_floor_hits": p_floor_hits,
             "real_429s": sum(c["real_429s"] for c in subset),
             "runaway_breaker_429s": sum(c["runaway_breaker_429s"] for c in subset),
             "five_hour_seat_pct_delta": round(p_five, 3),

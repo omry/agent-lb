@@ -21,6 +21,26 @@ TURN_BATCH = 400
 PENDING_PREFIX = "pending:"
 RUNS_TABLE = "orchestration_v2_projection_runs"
 TURNS_TABLE = "orchestration_v2_projection_provider_turns"
+TURN_ITEMS_TABLE = "orchestration_v2_projection_turn_items"
+VERIFICATION_CMD_RE = re.compile(
+    r"(?:^|[;&|\n]\s*|(?:&&|\|\|)\s*)(?:(?:env\s+|[A-Z_][A-Z0-9_]*=\S+\s+|timeout\s+\S+\s+|uv\s+run\s+|npx\s+)*)(?:"
+    r"\./check\b"
+    r"|(?:pnpm|npm|yarn|bun)\s+(?:run\s+)?(?:check|typecheck|lint|test|fmt:check|build)\b"
+    r"|vp\s+(?:check|test|lint|fmt:check|run\s+typecheck)\b"
+    r"|(?:[./\w-]*/)?(?:pytest|vitest|tsc|pyright|mypy)\b"
+    r"|ruff\s+check\b"
+    r"|cargo\s+(?:test|check|clippy)\b"
+    r"|go\s+test\b"
+    r")"
+)
+HARD_FLOOR_DENIAL_RE = re.compile(
+    r"(?:tool call denied by pre-tool hook:\s*rails-gate\b"
+    r"|PreToolUse:\w+\s+hook error:[^\n]{0,240}(?:BLOCKED\s*\(floor:|dangerous-command-guard|rails-gate)"
+    r"|BLOCKED\s*\(floor:"
+    r"|cite_missing:[^\n]{0,200}touches the\s+[a-z0-9_ -]+\s+floor"
+    r"|blocked by Hard Floor\s+[1-7]\b)",
+    re.IGNORECASE,
+)
 OPTIONAL_SCHEMA = {
     RUNS_TABLE: {
         "run_id",
@@ -34,6 +54,7 @@ OPTIONAL_SCHEMA = {
         "payload_json",
     },
     TURNS_TABLE: {"thread_id", "run_attempt_id", "ordinal", "payload_json"},
+    TURN_ITEMS_TABLE: {"run_id", "type", "status", "payload_json"},
 }
 SCHEMA = {
     "orchestration_v2_projection_threads": {
@@ -261,6 +282,57 @@ def option_effort(options):
     return None
 
 
+def collect_run_quality(connection, run_ids):
+    if not run_ids or not table_exists(connection, TURN_ITEMS_TABLE):
+        return {}
+    metrics = {}
+    for start in range(0, len(run_ids), TURN_BATCH):
+        batch = run_ids[start : start + TURN_BATCH]
+        placeholders = ",".join("?" for _ in batch)
+        item_query = (
+            "SELECT run_id, type, status, payload_json FROM "
+            + TURN_ITEMS_TABLE
+            + " WHERE run_id IN ("
+            + placeholders
+            + ") AND (type = 'command_execution' OR status NOT IN ('completed', 'running', 'pending'))"
+        )
+        for item in connection.execute(item_query, batch):
+            run_id = item["run_id"]
+            if not run_id:
+                continue
+            status = (item["status"] or "").lower()
+            if status in ("running", "pending"):
+                continue
+            payload = payload_of(item)
+            entry = metrics.get(run_id)
+            if item["type"] == "command_execution":
+                cmd = payload.get("input") or payload.get("command")
+                if isinstance(cmd, str) and VERIFICATION_CMD_RE.search(cmd):
+                    if entry is None:
+                        entry = [0, 0, 0]
+                        metrics[run_id] = entry
+                    entry[0] += 1
+                    exit_code = payload.get("exitCode")
+                    if (
+                        status == "completed"
+                        and exit_code in (None, 0)
+                        and payload.get("outputIndicatesFailure") is not True
+                    ):
+                        entry[1] += 1
+            if status != "completed":
+                out_parts = [
+                    payload.get(field)
+                    for field in ("output", "error", "detail")
+                    if isinstance(payload.get(field), str)
+                ]
+                if out_parts and HARD_FLOOR_DENIAL_RE.search("\n".join(out_parts)):
+                    if entry is None:
+                        entry = [0, 0, 0]
+                        metrics[run_id] = entry
+                    entry[2] += 1
+    return metrics
+
+
 def collect_runs(connection, since):
     if not table_exists(connection, RUNS_TABLE):
         return [], "", False
@@ -291,6 +363,7 @@ def collect_runs(connection, since):
                 usage = payload_of(trow).get("turnTokenUsage")
                 if isinstance(usage, dict):
                     turn_usage[(trow["thread_id"], attempt)] = usage
+    run_quality = collect_run_quality(connection, [row["run_id"] for row in rows if row["run_id"]])
     runs, newest = [], ""
     for row in rows:
         payload = payload_of(row)
@@ -298,6 +371,7 @@ def collect_runs(connection, since):
         options = selection.get("options") if isinstance(selection.get("options"), list) else None
         attempt = payload.get("activeAttemptId")
         usage = turn_usage.get((row["thread_id"], attempt)) if isinstance(attempt, str) else None
+        v_checks, v_passed, floor_hits = run_quality.get(row["run_id"], (0, 0, 0))
         user_msg = payload.get("userMessageId")
         is_fallback = bool(payload.get("isQuotaFallback")) or (
             isinstance(user_msg, str) and user_msg.startswith("quota-fallback:")
@@ -329,6 +403,9 @@ def collect_runs(connection, since):
                 "stopReason": stop_reason,
                 "isQuotaFallback": is_fallback,
                 "taskClass": task_class,
+                "verificationChecks": v_checks,
+                "verificationPassed": v_passed,
+                "hardFloorHits": floor_hits,
                 "turnTokenUsage": usage,
                 "requestedAt": requested_at,
                 "startedAt": started_at,

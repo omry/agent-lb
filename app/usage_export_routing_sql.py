@@ -145,6 +145,9 @@ WITH normalized AS (
         {_EFF_SQL % {"e": "r.effort", "m": "r.model"}} AS effort,
         lower(r.status) AS status,
         r.is_quota_fallback,
+        r.verification_checks,
+        r.verification_passed,
+        r.hard_floor_hits,
         r.duration_ms,
         r.input_tokens,
         r.cached_input_tokens,
@@ -186,6 +189,9 @@ run_agg AS (
         count(*) FILTER (WHERE status IN ('failed', 'error', 'errored')) AS failed_runs,
         count(*) FILTER (WHERE status IN ('cancelled', 'canceled', 'interrupted', 'aborted')) AS cancelled_runs,
         count(*) FILTER (WHERE is_quota_fallback) AS quota_fallback_runs,
+        coalesce(sum(verification_checks), 0) AS verification_checks,
+        coalesce(sum(verification_passed), 0) AS verification_passed,
+        coalesce(sum(hard_floor_hits), 0) AS hard_floor_hits,
         percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms)
             FILTER (WHERE duration_ms IS NOT NULL AND duration_ms >= 0) AS p50_run_duration_ms,
         percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)
@@ -205,8 +211,10 @@ shot_agg AS (
         effort,
         count(*) AS one_shot_total,
         count(*) FILTER (WHERE thread_runs = 1 AND status = 'completed') AS one_shot_ok_count,
+        count(*) FILTER (WHERE thread_runs > 1) AS rework_count,
         count(*) FILTER (WHERE is_child) AS child_one_shot_total,
-        count(*) FILTER (WHERE is_child AND thread_runs = 1 AND status = 'completed') AS child_one_shot_ok_count
+        count(*) FILTER (WHERE is_child AND thread_runs = 1 AND status = 'completed') AS child_one_shot_ok_count,
+        count(*) FILTER (WHERE is_child AND thread_runs > 1) AS child_rework_count
     FROM first_runs
     WHERE rn = 1
     GROUP BY 1, 2, 3, 4
@@ -221,6 +229,9 @@ SELECT
     r.failed_runs,
     r.cancelled_runs,
     r.quota_fallback_runs,
+    r.verification_checks,
+    r.verification_passed,
+    r.hard_floor_hits,
     r.p50_run_duration_ms,
     r.p95_run_duration_ms,
     r.run_tokens_in,
@@ -229,8 +240,10 @@ SELECT
     r.run_reasoning_tokens,
     coalesce(s.one_shot_total, 0) AS one_shot_total,
     coalesce(s.one_shot_ok_count, 0) AS one_shot_ok_count,
+    coalesce(s.rework_count, 0) AS rework_count,
     coalesce(s.child_one_shot_total, 0) AS child_one_shot_total,
-    coalesce(s.child_one_shot_ok_count, 0) AS child_one_shot_ok_count
+    coalesce(s.child_one_shot_ok_count, 0) AS child_one_shot_ok_count,
+    coalesce(s.child_rework_count, 0) AS child_rework_count
 FROM run_agg r
 LEFT JOIN shot_agg s
   ON s.provider = r.provider

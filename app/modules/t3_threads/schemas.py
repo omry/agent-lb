@@ -61,6 +61,9 @@ class SyncRun(DashboardModel):
     stop_reason: str | None = Field(default=None, max_length=64)
     is_quota_fallback: bool = False
     task_class: str | None = Field(default=None, max_length=64)
+    verification_checks: int = Field(default=0, ge=0)
+    verification_passed: int = Field(default=0, ge=0)
+    hard_floor_hits: int = Field(default=0, ge=0)
     turn_token_usage: dict[str, Any] | None = None
     requested_at: datetime | None = None
     started_at: datetime | None = None
