@@ -45,28 +45,29 @@ class SeatQuotaScheduler:
             binary = (
                 Path(os.environ["AGENT_LB_SEAT_BIN"]).expanduser()
                 if os.environ.get("AGENT_LB_SEAT_BIN")
-                else (installed if installed.is_file() else Path(__file__).resolve().parents[3] / "clients/seat")
+                else installed
             )
             process = None
-            try:
-                process = await asyncio.create_subprocess_exec(
-                    sys.executable,
-                    str(binary),
-                    "quota",
-                    "--json",
-                    stdout=asyncio.subprocess.DEVNULL,
-                    stderr=asyncio.subprocess.DEVNULL,
-                )
-                await asyncio.wait_for(process.wait(), timeout=60)
-                if process.returncode:
-                    logger.warning("Seat quota collector exited with status %s", process.returncode)
-            except (OSError, asyncio.TimeoutError):
-                logger.warning("Seat quota collector failed or timed out")
-            finally:
-                if process is not None and process.returncode is None:
-                    with contextlib.suppress(ProcessLookupError):
-                        process.kill()
-                    await process.wait()
+            if binary.is_file():
+                try:
+                    process = await asyncio.create_subprocess_exec(
+                        sys.executable,
+                        str(binary),
+                        "quota",
+                        "--json",
+                        stdout=asyncio.subprocess.DEVNULL,
+                        stderr=asyncio.subprocess.DEVNULL,
+                    )
+                    await asyncio.wait_for(process.wait(), timeout=60)
+                    if process.returncode:
+                        logger.warning("Seat quota collector exited with status %s", process.returncode)
+                except (OSError, asyncio.TimeoutError):
+                    logger.warning("Seat quota collector failed or timed out")
+                finally:
+                    if process is not None and process.returncode is None:
+                        with contextlib.suppress(ProcessLookupError):
+                            process.kill()
+                        await process.wait()
             try:
                 await asyncio.to_thread(collect_grok_usage)
             except OSError:

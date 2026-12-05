@@ -9,14 +9,13 @@ from typing import Any
 def routing_table_path() -> Path:
     if os.environ.get("ROUTE_TABLE"):
         return Path(os.environ["ROUTE_TABLE"]).expanduser()
-    managed = Path.home() / ".agent-lb/managed/coding-agents/routing-table.json"
-    if managed.is_file():
-        return managed
-    return Path(__file__).resolve().parents[2] / "config/coding-agents/routing-table"
+    return Path.home() / ".agent-lb/managed/coding-agents/routing-table.json"
 
 
 def routing_table_parts(*parts: str) -> dict[str, Any]:
     path = routing_table_path()
+    if not path.exists():
+        return {}
     document: dict[str, Any] = {}
     names = parts or sorted(file.stem for file in path.glob("*.json"))
     for file in [path / f"{name}.json" for name in names] if path.is_dir() else [path]:

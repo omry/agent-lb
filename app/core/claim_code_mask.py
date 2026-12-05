@@ -1,26 +1,23 @@
 from __future__ import annotations
 
-import importlib.util
-from pathlib import Path
-from types import ModuleType
+import re
 
 from app.core.types import JsonValue
 from app.core.utils.json_guards import is_json_mapping
 
-_MATCHER_PATH = Path(__file__).resolve().parents[2] / "config/coding-agents/hooks/claim_codes.py"
+_CLAIM_CODE_PATTERN = re.compile(r"rac_[A-Za-z0-9_-]{16,}")
+_CLAIM_CODE_MASK = "rac_***"
 _TOOL_RESULT_TYPES = frozenset({"mcp_call", "mcp_tool_call_output"})
 
 
-def _load_matcher() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("agent_lb_claim_codes", _MATCHER_PATH)
-    if spec is None or spec.loader is None:
-        raise ImportError(f"claim-code matcher missing at {_MATCHER_PATH}")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-_MATCHER = _load_matcher()
+def _scrub(value: JsonValue) -> JsonValue:
+    if isinstance(value, str):
+        return _CLAIM_CODE_PATTERN.sub(_CLAIM_CODE_MASK, value)
+    if isinstance(value, list):
+        return [_scrub(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _scrub(item) for key, item in value.items()}
+    return value
 
 
 def _is_tool_result(item_type: JsonValue) -> bool:
@@ -31,7 +28,7 @@ def mask_tool_result(item: JsonValue) -> JsonValue:
     if not is_json_mapping(item) or not _is_tool_result(item.get("type")):
         return item
     output = item.get("output")
-    masked = _MATCHER.scrub(output)
+    masked = _scrub(output)
     if masked == output:
         return item
     return {**item, "output": masked}

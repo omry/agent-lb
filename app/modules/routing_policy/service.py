@@ -13,8 +13,6 @@ from app.db.settings_models import RoutingPolicyVersion
 from app.modules.routing_policy.repository import RoutingPolicyRepository
 from app.modules.routing_policy.schemas import PolicyCounts, PolicyDetail, PolicyDiff, PolicySummary
 
-_REPO_ROOT = Path(__file__).resolve().parents[3]
-
 
 def _live_decider() -> Path:
     if os.environ.get("OF_DECIDER_JSON"):
@@ -22,15 +20,11 @@ def _live_decider() -> Path:
     managed_decider = Path.home() / ".agent-lb/managed/coding-agents/decider.json"
     if _readable(managed_decider):
         return managed_decider
-
     launcher = Path.home() / ".local/bin/open-factory"
     installed = launcher.resolve().parents[1] / "open_factory/decider.json" if launcher.exists() else None
-    decider = (
-        installed
-        if installed and _readable(installed)
-        else _REPO_ROOT / "clients/open-factory/open_factory/decider.json"
-    )
-    return decider
+    if installed and _readable(installed):
+        return installed
+    return managed_decider
 
 
 def _readable(path: Path) -> bool:

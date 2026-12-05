@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 from copy import deepcopy
 from datetime import timedelta
 from pathlib import Path
@@ -10,15 +11,14 @@ from zoneinfo import ZoneInfo
 from app.core.routing_table import routing_table_parts, routing_table_path
 from app.modules.pools.schemas import PoolsResponse
 
-_CONFIG = Path(__file__).resolve().parents[3] / "config/coding-agents"
-
 
 def load_plan_inputs() -> tuple[dict, list[dict]]:
     table = routing_table_parts("classes", "ladders", "models", "seats")
-    costs_path = routing_table_path().with_name("model-costs.json")
-    costs = json.loads(
-        (costs_path if costs_path.is_file() else _CONFIG / "model-costs.json").read_text(encoding="utf-8")
-    )
+    costs_env = os.environ.get("AGENT_LB_MODEL_COSTS")
+    costs_path = Path(costs_env).expanduser() if costs_env else routing_table_path().with_name("model-costs.json")
+    if not table or not costs_path.is_file():
+        raise FileNotFoundError("Account plan inputs not configured")
+    costs = json.loads(costs_path.read_text(encoding="utf-8"))
     if (
         not isinstance(table, dict)
         or not isinstance(costs, list)
