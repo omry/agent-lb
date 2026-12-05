@@ -49,6 +49,11 @@ _SQLITE_FLOAT_TYPE_COMPAT_COLUMNS = frozenset(
         ("dashboard_settings", "sticky_reallocation_secondary_budget_threshold_pct"),
     }
 )
+_SQLITE_VARCHAR_LENGTH_COMPAT_COLUMNS = frozenset(
+    {
+        ("request_logs", "job_id"),
+    }
+)
 _LEGACY_EXTRA_COLUMNS = frozenset(
     {
         ("request_logs", "slim_summary_json"),
@@ -118,22 +123,50 @@ def _is_ignored_schema_drift(connection: Connection, diff: object) -> bool:
     if connection.dialect.name == "sqlite" and diff[0] == "modify_type" and len(diff) >= 7:
         table_name = str(diff[2])
         column_name = str(diff[3])
-        if (table_name, column_name) not in _SQLITE_FLOAT_TYPE_COMPAT_COLUMNS:
-            return False
         existing_type = diff[5]
         metadata_type = diff[6]
-        return str(existing_type).upper() == "REAL" and str(metadata_type).upper() in {"FLOAT", "REAL"}
+        if (table_name, column_name) in _SQLITE_FLOAT_TYPE_COMPAT_COLUMNS:
+            return str(existing_type).upper() == "REAL" and str(metadata_type).upper() in {"FLOAT", "REAL"}
+        if (table_name, column_name) in _SQLITE_VARCHAR_LENGTH_COMPAT_COLUMNS:
+            return str(existing_type).upper().startswith("VARCHAR") and str(metadata_type).upper().startswith("VARCHAR")
+        return False
 
     return False
 
 
+def _matches_ddl_if_dialect(obj: object, dialect_name: str) -> bool:
+    ddl_if = getattr(obj, "_ddl_if", None)
+    if ddl_if is None:
+        return True
+    target_dialect = getattr(ddl_if, "dialect", None)
+    if isinstance(target_dialect, str):
+        return target_dialect == dialect_name
+    if isinstance(target_dialect, (tuple, list, set, frozenset)):
+        return dialect_name in target_dialect
+    return True
+
+
 def inspect_schema_drift(connection: Connection) -> tuple[str, ...]:
+    dialect_name = connection.dialect.name
+
+    def _include_object(
+        obj: object,
+        name: str | None,
+        type_: str,
+        reflected: bool,
+        compare_to: object,
+    ) -> bool:
+        if not reflected and not _matches_ddl_if_dialect(obj, dialect_name):
+            return False
+        return True
+
     migration_context = MigrationContext.configure(
         connection=connection,
         opts={
             "target_metadata": Base.metadata,
             "compare_type": True,
             "compare_server_default": True,
+            "include_object": _include_object,
         },
     )
     with warnings.catch_warnings():
