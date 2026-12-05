@@ -31,14 +31,6 @@ class DashboardRepository:
     async def latest_usage_by_account(self, window: str) -> dict[str, UsageHistory]:
         return await self._usage_repo.latest_by_account(window=window)
 
-    async def usage_history_since(
-        self,
-        account_id: str,
-        window: str,
-        since: datetime,
-    ) -> list[UsageHistory]:
-        return await self._usage_repo.history_since(account_id, window, since)
-
     async def bulk_usage_history_since(
         self,
         account_ids: list[str],
@@ -87,14 +79,6 @@ class DashboardRepository:
             since,
             exclude_canceled_subscription_accounts=exclude_canceled_subscription_accounts,
         )
-
-    async def list_additional_quota_keys(
-        self,
-        *,
-        account_ids: Collection[str] | None = None,
-        since: datetime | None = None,
-    ) -> list[str]:
-        return await self._additional_usage_repo.list_quota_keys(account_ids=account_ids, since=since)
 
     async def latest_additional_usage_by_account(
         self,

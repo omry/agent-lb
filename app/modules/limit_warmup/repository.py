@@ -58,16 +58,6 @@ class LimitWarmupRepository:
         )
         return {account_id: completed_at for account_id, completed_at in (await self._session.execute(stmt)).all()}
 
-    async def latest_attempt_for_account(self, account_id: str) -> AccountLimitWarmup | None:
-        stmt = (
-            select(AccountLimitWarmup)
-            .where(AccountLimitWarmup.account_id == account_id)
-            .order_by(AccountLimitWarmup.attempted_at.desc(), AccountLimitWarmup.id.desc())
-            .limit(1)
-        )
-        result = await self._session.execute(stmt)
-        return result.scalar_one_or_none()
-
     async def claim_continuous_attempt(
         self,
         *,

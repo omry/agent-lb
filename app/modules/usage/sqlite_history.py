@@ -45,11 +45,6 @@ _BULK_HISTORY_SQLITE_CACHE: dict[tuple[str, tuple[str, ...], str], _BulkHistoryC
 _BULK_HISTORY_SQLITE_CACHE_LOCK = RLock()
 
 
-def _clear_bulk_history_since_sqlite_cache() -> None:
-    with _BULK_HISTORY_SQLITE_CACHE_LOCK:
-        _BULK_HISTORY_SQLITE_CACHE.clear()
-
-
 def _bulk_history_cache_key(
     db_path: str,
     account_ids: list[str],

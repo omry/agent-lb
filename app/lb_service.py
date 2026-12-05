@@ -6,14 +6,13 @@ import sys
 import time
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import parse_qs, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 
 from websockets.exceptions import WebSocketException
 
 from app.core.cdp_page import CdpError, CdpPage
 from app.lb_caller_key import caller_key_headers
-
 from app.status_cli import NoRedirect
 
 SERVICE_TIMEOUT = 30
@@ -86,13 +85,6 @@ def retrying(call, what: str, window: float = RETRY_WINDOW):
             delay = min(delay * 2, 15)
 
 
-def cdp_ready(base: str) -> bool:
-    try:
-        return isinstance(request(base, "/json/version", cdp=True), dict)
-    except ServiceError:
-        return False
-
-
 def account_for(base: str, email: str, provider: str | None = None) -> dict | None:
     response = request(base, "/api/accounts")
     if not isinstance(response, dict) or not isinstance(response.get("accounts"), list):
@@ -123,18 +115,6 @@ def callback_pages(cdp: str, prefix: str) -> list[dict]:
         for page in pages
         if isinstance(page, dict) and page.get("type") == "page" and str(page.get("url", "")).startswith(prefix)
     ]
-
-
-def close_page(cdp: str, page: dict) -> None:
-    try:
-        request(cdp, "/json/close/" + quote(str(page.get("id", "")), safe=""), cdp=True)
-    except ServiceError:
-        pass
-
-
-def close_stale_callbacks(cdp: str, prefix: str) -> None:
-    for page in callback_pages(cdp, prefix):
-        close_page(cdp, page)
 
 
 def shown_code(port: int, flow: dict) -> str | None:

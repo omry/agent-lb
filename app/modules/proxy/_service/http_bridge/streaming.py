@@ -16,21 +16,15 @@ from app.core.auth.dependencies import select_member_key_authorization
 from app.core.clients.files import create_file as core_create_file  # noqa: F401
 from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
 from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
-from app.core.clients.proxy import (  # noqa: F401  # noqa: F401
-    ImageFetchSession,
+from app.core.clients.proxy import (
+    ImageFetchSession,  # noqa: F401
     ProxyResponseError,
-    UpstreamProxyRouteTrace,
-    _as_image_fetch_session,
-    _inline_content_images,
-    _inline_input_image_urls,
+    _as_image_fetch_session,  # noqa: F401
+    _inline_content_images,  # noqa: F401
+    _inline_input_image_urls,  # noqa: F401
     _ws_transport_payload_budget_bytes,
     filter_inbound_headers,
-    pop_compact_timeout_overrides,
-    pop_stream_timeout_overrides,
-    pop_transcribe_timeout_overrides,
-    push_compact_timeout_overrides,
-    push_stream_timeout_overrides,
-    push_transcribe_timeout_overrides,
+    push_stream_timeout_overrides,  # noqa: F401
 )
 from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
 from app.core.clients.proxy import compact_responses as core_compact_responses  # noqa: F401
@@ -59,15 +53,6 @@ from app.db.models import (
     StickySessionKind,
 )
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
-from app.modules.proxy._service.api_key_usage import (
-    _API_KEY_RESERVATION_HEARTBEAT_SECONDS as _API_KEY_RESERVATION_HEARTBEAT_SECONDS,
-)
-from app.modules.proxy._service.compact import (
-    _sticky_key_for_compact_request as _sticky_key_for_compact_request,
-)
-from app.modules.proxy._service.compact import (
-    _sticky_key_from_compact_payload as _sticky_key_from_compact_payload,
-)
 from app.modules.proxy._service.http_bridge.helpers import (
     _effective_http_bridge_idle_ttl_seconds,
     _http_bridge_is_context_overflow_error,
@@ -113,25 +98,8 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _websocket_event_error_type,
 )
 from app.modules.proxy._service.http_bridge.socket_errors import BRIDGE_SOCKET_RETIRED, BRIDGE_SOCKET_RETIRED_MESSAGE
-from app.modules.proxy._service.observability import (
-    _hash_identifier as _hash_identifier,
-)
-from app.modules.proxy._service.observability import (
-    _hash_identifier_or_none as _hash_identifier_or_none,
-)
-from app.modules.proxy._service.observability import (
-    _interesting_header_keys as _interesting_header_keys,
-)
-from app.modules.proxy._service.observability import (
-    _tools_hash as _tools_hash,
-)
-from app.modules.proxy._service.observability import (
-    _truncate_identifier as _truncate_identifier,
-)
 from app.modules.proxy._service.support import (
-    _HARD_HTTP_BRIDGE_AFFINITY_KINDS,  # noqa: F401
     _HTTP_BRIDGE_FIRST_EVENT_COOLDOWN_SECONDS,
-    _WEBSOCKET_FULL_REPLAY_WAIT_POLL_SECONDS,  # noqa: F401
     _event_type_from_payload,
     _FilePinEntry,
     _HTTPBridgeOwnerForward,
@@ -140,39 +108,6 @@ from app.modules.proxy._service.support import (
     _WebSocketRequestState,
     is_first_output_event,
     strip_encrypted_reasoning_from_request_text,
-)
-from app.modules.proxy._service.support import (
-    _websocket_route_log_kwargs as _websocket_route_log_kwargs,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupExecutionData as WarmupExecutionData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupFailedAccountData as WarmupFailedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSkippedAccountData as WarmupSkippedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSubmittedAccountData as WarmupSubmittedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    _is_warmup_usage_eligible as _is_warmup_usage_eligible,
-)
-from app.modules.proxy._service.warmup import (
-    _materialize_warmup_account as _materialize_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _snapshot_warmup_account as _snapshot_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupAccountSnapshot as _WarmupAccountSnapshot,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupSubmitResult as _WarmupSubmitResult,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupUsageSnapshot as _WarmupUsageSnapshot,
 )
 from app.modules.proxy.affinity import (
     _AffinityPolicy,

@@ -15,12 +15,6 @@ from app.core.types import JsonValue
 from app.modules.proxy._service.support import (
     _WebSocketRequestState,
 )
-from app.modules.proxy._service.support import (
-    strip_encrypted_reasoning_from_request_text as strip_encrypted_reasoning_from_request_text,
-)
-from app.modules.proxy._service.support import (
-    strip_encrypted_reasoning_input_items as strip_encrypted_reasoning_input_items,
-)
 
 logger = logging.getLogger("app.modules.proxy.service")
 T = TypeVar("T")

@@ -58,10 +58,6 @@ class DurableBridgeRepository:
         row = result.scalar_one_or_none()
         return _to_snapshot(row)
 
-    async def get_session_by_id(self, session_id: str) -> DurableBridgeSessionSnapshot | None:
-        row = await self._session.get(HttpBridgeSessionRecord, session_id)
-        return _to_snapshot(row)
-
     async def resolve_alias(
         self,
         *,

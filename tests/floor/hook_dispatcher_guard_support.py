@@ -37,7 +37,6 @@ FLOOR_LEAVES = {
         ".claude/hooks/railway-vars-guard.sh",
         "sh",
     ),
-    "plutil-guard.sh": ('"$HOME/.claude/hooks/plutil-guard.sh"', ".claude/hooks/plutil-guard.sh", "sh"),
     "dangerous-command-guard.sh": (
         '"$HOME/.claude/hooks/dangerous-command-guard.sh"',
         ".claude/hooks/dangerous-command-guard.sh",

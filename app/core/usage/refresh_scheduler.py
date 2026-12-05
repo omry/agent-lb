@@ -6,7 +6,7 @@ import importlib
 import logging
 from dataclasses import dataclass, field
 from datetime import timezone
-from typing import AsyncIterator, IO, Protocol, cast
+from typing import IO, AsyncIterator, Protocol, cast
 
 from app.core.audit.service import AuditDetails, AuditService
 from app.core.auth.refresh import RefreshError
@@ -305,10 +305,6 @@ def build_usage_refresh_scheduler() -> UsageRefreshScheduler:
         interval_seconds=min(settings.usage_refresh_interval_seconds, 10),
         enabled=settings.usage_refresh_enabled,
     )
-
-
-def _openai_accounts(accounts: list[Account]) -> list[Account]:
-    return [account for account in accounts if account.provider == OPENAI_PROVIDER_NAME]
 
 
 def _usage_refresh_accounts(accounts: list[Account]) -> list[Account]:

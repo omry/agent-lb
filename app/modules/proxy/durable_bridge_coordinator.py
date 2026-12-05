@@ -35,13 +35,6 @@ class DurableBridgeLookup:
     latest_input_item_count: int | None = None
     latest_input_full_fingerprint: str | None = None
 
-    def lease_is_active(self, *, now: datetime) -> bool:
-        if self.owner_instance_id is None:
-            return False
-        if self.lease_expires_at is None:
-            return False
-        return self.lease_expires_at > now
-
 
 class DurableBridgeSessionCoordinator:
     def __init__(self, session_factory: Callable[[], AsyncSession]) -> None:

@@ -254,10 +254,6 @@ def _writer_loop() -> None:
             return
 
 
-def _append_record(path: Path, record: Mapping[str, Any]) -> None:
-    _append_records([(path, record, 0)])
-
-
 def _append_records(items: Sequence[tuple[Path, Mapping[str, Any], int]]) -> None:
     if not items:
         return

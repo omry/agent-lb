@@ -253,10 +253,3 @@ async def close_http_client() -> None:
             _request_client_close_locked(managed_client, force=True)
     if clients:
         await asyncio.gather(*(managed_client.closed.wait() for managed_client in clients))
-
-
-def get_http_client() -> HttpClient:
-
-    if _http_client is None:
-        raise RuntimeError("HTTP client not initialized")
-    return _http_client.client

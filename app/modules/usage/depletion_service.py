@@ -170,12 +170,6 @@ def compute_aggregate_depletion(
     )
 
 
-def reset_ewma_state() -> None:
-
-    _ewma_states.clear()
-    _history_signatures.clear()
-
-
 def prune_depletion_cache(active_keys: Iterable[tuple[str, str, str]]) -> None:
 
     keep = set(active_keys)

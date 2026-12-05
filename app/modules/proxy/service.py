@@ -29,17 +29,15 @@ from app.core.clients.files import create_file as core_create_file  # noqa: F401
 from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
 from app.core.clients.http import lease_http_session as lease_http_session  # noqa: F401
 from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
-from app.core.clients.proxy import (  # noqa: F401
-    ImageFetchSession,
+from app.core.clients.proxy import (
+    ImageFetchSession,  # noqa: F401
     ProxyResponseError,
     UpstreamProxyRouteTrace,
-    _as_image_fetch_session,
-    _inline_content_images,
-    _inline_input_image_urls,
-    _ws_transport_payload_budget_bytes,
+    _as_image_fetch_session,  # noqa: F401
+    _inline_content_images,  # noqa: F401
+    _inline_input_image_urls,  # noqa: F401
     filter_inbound_headers,
-    pop_stream_timeout_overrides,
-    push_stream_timeout_overrides,
+    push_stream_timeout_overrides,  # noqa: F401
 )
 from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
 from app.core.clients.proxy import compact_responses as core_compact_responses  # noqa: F401
@@ -47,25 +45,15 @@ from app.core.clients.proxy import stream_responses as core_stream_responses  # 
 from app.core.clients.proxy import thread_goal_request as core_thread_goal_request
 from app.core.clients.proxy import transcribe_audio as core_transcribe_audio  # noqa: F401
 from app.core.clients.proxy_websocket import (
-    UpstreamResponsesWebSocket as UpstreamResponsesWebSocket,
-)
-from app.core.clients.proxy_websocket import (
     connect_responses_websocket as connect_responses_websocket,
 )
 from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
 from app.core.crypto import TokenEncryptor
 from app.core.errors import (
-    PREVIOUS_RESPONSE_STALE_CODE as PREVIOUS_RESPONSE_STALE_CODE,
-)
-from app.core.errors import (
-    PREVIOUS_RESPONSE_STALE_MESSAGE as PREVIOUS_RESPONSE_STALE_MESSAGE,
-)
-from app.core.errors import (
     OpenAIErrorEnvelope,
     ResponseFailedEvent,
     is_previous_response_not_found_error,
-    is_previous_response_not_found_message,
     openai_error,
     previous_response_id_from_not_found_message,
     previous_response_stream_incomplete_error,
@@ -119,12 +107,6 @@ from app.modules.proxy._service.compact import (
 )
 from app.modules.proxy._service.compact import (
     _service_tier_from_compact_payload as _service_tier_from_compact_payload,
-)
-from app.modules.proxy._service.compact import (
-    _sticky_key_for_compact_request as _sticky_key_for_compact_request,
-)
-from app.modules.proxy._service.compact import (
-    _sticky_key_from_compact_payload as _sticky_key_from_compact_payload,
 )
 from app.modules.proxy._service.file_ops import (
     _FileOpsMixin,
@@ -295,15 +277,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _trim_http_bridge_previous_response_input_items as _trim_http_bridge_previous_response_input_items,
 )
 from app.modules.proxy._service.observability import (
-    _hash_identifier as _hash_identifier,
-)
-from app.modules.proxy._service.observability import (
-    _hash_identifier_or_none as _hash_identifier_or_none,
-)
-from app.modules.proxy._service.observability import (
-    _interesting_header_keys as _interesting_header_keys,
-)
-from app.modules.proxy._service.observability import (
     _maybe_log_proxy_request_payload as _maybe_log_proxy_request_payload,
 )
 from app.modules.proxy._service.observability import (
@@ -322,12 +295,6 @@ from app.modules.proxy._service.observability import (
     _summarize_input as _summarize_input,
 )
 from app.modules.proxy._service.observability import (
-    _tools_hash as _tools_hash,
-)
-from app.modules.proxy._service.observability import (
-    _truncate_identifier as _truncate_identifier,
-)
-from app.modules.proxy._service.observability import (
     continuity_fail_closed_total as continuity_fail_closed_total,
 )
 from app.modules.proxy._service.observability import (
@@ -338,15 +305,6 @@ from app.modules.proxy._service.rate_limit import (
 )
 from app.modules.proxy._service.request_log import (
     _RequestLogMixin,
-)
-from app.modules.proxy._service.response_create import (
-    _RESPONSE_CREATE_HISTORY_OMISSION_NOTICE as _RESPONSE_CREATE_HISTORY_OMISSION_NOTICE,
-)
-from app.modules.proxy._service.response_create import (
-    _RESPONSE_CREATE_IMAGE_OMISSION_NOTICE as _RESPONSE_CREATE_IMAGE_OMISSION_NOTICE,
-)
-from app.modules.proxy._service.response_create import (
-    _RESPONSE_CREATE_TOOL_OUTPUT_OMISSION_NOTICE as _RESPONSE_CREATE_TOOL_OUTPUT_OMISSION_NOTICE,
 )
 from app.modules.proxy._service.response_create import (
     _UPSTREAM_RESPONSE_CREATE_MAX_BYTES as _UPSTREAM_RESPONSE_CREATE_MAX_BYTES,
@@ -364,22 +322,10 @@ from app.modules.proxy._service.response_create import (
     _fingerprint_input_items as _fingerprint_input_items,
 )
 from app.modules.proxy._service.response_create import (
-    _function_call_output_call_ids as _function_call_output_call_ids,
-)
-from app.modules.proxy._service.response_create import (
     _inject_missing_interrupted_function_call_outputs as _inject_missing_interrupted_function_call_outputs,
 )
 from app.modules.proxy._service.response_create import (
     _inline_top_level_input_image_urls as _inline_top_level_input_image_urls,
-)
-from app.modules.proxy._service.response_create import (
-    _input_part_is_image as _input_part_is_image,
-)
-from app.modules.proxy._service.response_create import (
-    _is_inline_image_reference as _is_inline_image_reference,
-)
-from app.modules.proxy._service.response_create import (
-    _json_value_contains_input_image_part as _json_value_contains_input_image_part,
 )
 from app.modules.proxy._service.response_create import (
     _missing_function_call_outputs_for_previous_response as _missing_function_call_outputs_for_previous_response,
@@ -388,25 +334,10 @@ from app.modules.proxy._service.response_create import (
     _response_create_client_metadata as _response_create_client_metadata,
 )
 from app.modules.proxy._service.response_create import (
-    _response_create_history_omission_notice_item as _response_create_history_omission_notice_item,
-)
-from app.modules.proxy._service.response_create import (
-    _response_create_inline_image_notice_item as _response_create_inline_image_notice_item,
-)
-from app.modules.proxy._service.response_create import (
-    _response_create_inline_image_notice_part as _response_create_inline_image_notice_part,
-)
-from app.modules.proxy._service.response_create import (
     _response_create_recent_suffix_start as _response_create_recent_suffix_start,
 )
 from app.modules.proxy._service.response_create import (
-    _response_create_text as _response_create_text,
-)
-from app.modules.proxy._service.response_create import (
     _response_create_text_with_size_guard as _response_create_text_with_size_guard,
-)
-from app.modules.proxy._service.response_create import (
-    _response_create_too_large_error_envelope as _response_create_too_large_error_envelope,
 )
 from app.modules.proxy._service.response_create import (
     _response_output_item_done_function_call_id as _response_output_item_done_function_call_id,
@@ -418,22 +349,10 @@ from app.modules.proxy._service.response_create import (
     _responses_request_uses_image_generation as _responses_request_uses_image_generation,
 )
 from app.modules.proxy._service.response_create import (
-    _should_slim_historical_tool_output as _should_slim_historical_tool_output,
-)
-from app.modules.proxy._service.response_create import (
-    _slim_historical_response_content as _slim_historical_response_content,
-)
-from app.modules.proxy._service.response_create import (
-    _slim_historical_response_content_part as _slim_historical_response_content_part,
-)
-from app.modules.proxy._service.response_create import (
     _slim_historical_response_input_item as _slim_historical_response_input_item,
 )
 from app.modules.proxy._service.response_create import (
     _slim_response_create_payload_for_upstream as _slim_response_create_payload_for_upstream,
-)
-from app.modules.proxy._service.response_create import (
-    _synthetic_interrupted_function_call_output as _synthetic_interrupted_function_call_output,
 )
 from app.modules.proxy._service.response_create_diagnostics import (
     _OVERSIZED_RESPONSE_CREATE_DUMP_DIR as _OVERSIZED_RESPONSE_CREATE_DUMP_DIR,
@@ -496,150 +415,61 @@ from app.modules.proxy._service.streaming.helpers import (
     _upstream_turn_state_from_socket as _upstream_turn_state_from_socket,
 )
 from app.modules.proxy._service.support import (
-    _ApiKeyReservationTouchState,  # noqa: F401
-    _clear_websocket_request_error_overrides,  # noqa: F401
-    _DownstreamWebSocketActivity,  # noqa: F401
-    _event_type_from_payload,  # noqa: F401
     _FilePinEntry,
     _HTTPBridgeSession,
     _HTTPBridgeSessionKey,
-    _PreparedWebSocketRequest,  # noqa: F401
-    _record_response_event,  # noqa: F401
-    _record_websocket_route_metadata,  # noqa: F401
     _request_log_useragent_fields,
     _RequestLogFailureMetadata,
-    _RetryableStreamError,  # noqa: F401
-    _stream_settlement_error_payload,  # noqa: F401
-    _StreamSettlement,  # noqa: F401
-    _TerminalStreamError,  # noqa: F401
-    _TransientStreamError,  # noqa: F401
-    _wait_for_websocket_continuity_gap,  # noqa: F401
-    _websocket_full_replay_should_wait_for_continuity,  # noqa: F401
-    _websocket_request_can_replay_before_visible_output,  # noqa: F401
-    _WebSocketConnectFailureEmitted,  # noqa: F401
-    _WebSocketContinuityAnchor,  # noqa: F401
     _WebSocketContinuityState,
-    _WebSocketReceiveTimeout,  # noqa: F401
     _WebSocketRequestState,
     _WebSocketUpstreamControl,  # noqa: F401
-)
-from app.modules.proxy._service.support import (
-    _HTTPBridgeOwnerForward as _HTTPBridgeOwnerForward,
-)
-from app.modules.proxy._service.support import (
-    _websocket_route_log_kwargs as _websocket_route_log_kwargs,
 )
 from app.modules.proxy._service.transcribe import (
     _TranscribeMixin,
 )
 from app.modules.proxy._service.warmup import (
-    WarmupExecutionData as WarmupExecutionData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupFailedAccountData as WarmupFailedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSkippedAccountData as WarmupSkippedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSubmittedAccountData as WarmupSubmittedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    _is_warmup_usage_eligible as _is_warmup_usage_eligible,
-)
-from app.modules.proxy._service.warmup import (
-    _materialize_warmup_account as _materialize_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _snapshot_warmup_account as _snapshot_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupAccountSnapshot as _WarmupAccountSnapshot,
-)
-from app.modules.proxy._service.warmup import (
     _WarmupMixin,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupSubmitResult as _WarmupSubmitResult,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupUsageSnapshot as _WarmupUsageSnapshot,
 )
 from app.modules.proxy._service.websocket import (
     _WebSocketMixin,
 )
 from app.modules.proxy._service.websocket.helpers import (
-    _app_error_to_websocket_event,  # noqa: F401
     _assign_websocket_response_id,  # noqa: F401
-    _draining_websocket_request_states,  # noqa: F401
     _find_websocket_request_state_by_response_id,  # noqa: F401
-    _is_websocket_previous_response_output_item,  # noqa: F401
-    _is_websocket_response_create,  # noqa: F401
     _match_websocket_request_state_for_anonymous_event,  # noqa: F401
-    _match_websocket_request_state_for_precreated_terminal_event,  # noqa: F401
-    _match_websocket_request_state_for_previous_response_error,  # noqa: F401
     _matching_websocket_request_states_for_missing_tool_output_error,  # noqa: F401
     _matching_websocket_request_states_for_previous_response_error,  # noqa: F401
     _maybe_rewrite_websocket_previous_response_not_found_event,  # noqa: F401
-    _parse_websocket_payload,  # noqa: F401
     _pop_matching_websocket_request_states,  # noqa: F401
-    _pop_replayable_precreated_websocket_request_state,  # noqa: F401
     _pop_terminal_websocket_request_state,  # noqa: F401
     _prepare_websocket_request_state_for_auth_replay,  # noqa: F401
     _prepare_websocket_request_state_for_visible_output_replay,  # noqa: F401
-    _record_websocket_continuity_completion,  # noqa: F401
-    _refresh_websocket_request_input_fingerprint_from_text,  # noqa: F401
     _release_websocket_response_create_gate,  # noqa: F401
     _rewrite_websocket_continuity_corruption_event,  # noqa: F401
     _rewrite_websocket_downstream_response_id,  # noqa: F401
     _rewrite_websocket_previous_response_owner_unavailable_event,  # noqa: F401
     _rewrite_websocket_suppressed_duplicate_tool_call_completion_event,  # noqa: F401
-    _sanitize_websocket_connect_failure,  # noqa: F401
-    _sanitize_websocket_previous_response_error,  # noqa: F401
-    _sanitize_websocket_terminal_error_fields,  # noqa: F401
-    _serialize_websocket_error_event,  # noqa: F401
-    _trim_websocket_previous_response_input_items,  # noqa: F401
     _upstream_websocket_disconnect_message,  # noqa: F401
     _websocket_auth_failure_permanent_code,  # noqa: F401
     _websocket_auth_failure_requires_reauth,  # noqa: F401
-    _websocket_auth_request_can_switch_account,  # noqa: F401
-    _websocket_client_previous_response_full_resend_is_retry_safe,  # noqa: F401
     _websocket_connect_deadline,  # noqa: F401
-    _websocket_continuity_anchor_for_payload,  # noqa: F401
-    _websocket_continuity_error_fields,  # noqa: F401
-    _websocket_continuity_response_ids,  # noqa: F401
     _websocket_downstream_response_id,  # noqa: F401
     _websocket_event_error_code,  # noqa: F401
     _websocket_event_error_message,  # noqa: F401
     _websocket_event_error_param,  # noqa: F401
-    _websocket_event_error_payload,  # noqa: F401
     _websocket_event_error_type,  # noqa: F401
-    _websocket_full_resend_conflicts_with_visible_pending,  # noqa: F401
-    _websocket_input_item_type,  # noqa: F401
     _websocket_owner_pinned_quota_error_code,  # noqa: F401
     _websocket_precreated_auth_error_code,  # noqa: F401
     _websocket_precreated_retry_error_code,  # noqa: F401
-    _websocket_receive_timeout_for_pending_requests,  # noqa: F401
     _websocket_response_id,  # noqa: F401
     _websocket_top_level_error_payload,  # noqa: F401
-    _wrapped_websocket_error_event,  # noqa: F401
 )
 from app.modules.proxy.affinity import (
     _AffinityPolicy,
     _sticky_key_for_codex_control_request,
-    _sticky_key_from_session_header,  # noqa: F401
-)
-from app.modules.proxy.affinity import (
-    _owner_lookup_session_id_from_headers as _owner_lookup_session_id_from_headers,
-)
-from app.modules.proxy.affinity import (
-    _sticky_key_for_responses_request as _sticky_key_for_responses_request,
 )
 from app.modules.proxy.caller_policy import resolve_caller_selection_policy
 from app.modules.proxy.compat_errors import is_account_neutral_error_code as _is_account_neutral_error_code
-from app.modules.proxy.durable_bridge_coordinator import (
-    DurableBridgeLookup as DurableBridgeLookup,
-)
 from app.modules.proxy.durable_bridge_coordinator import (
     DurableBridgeSessionCoordinator,
 )
@@ -651,13 +481,7 @@ from app.modules.proxy.helpers import (
     _upstream_error_from_openai,
 )
 from app.modules.proxy.http_bridge_forwarding import (
-    HTTPBridgeForwardContext as HTTPBridgeForwardContext,
-)
-from app.modules.proxy.http_bridge_forwarding import (
     HTTPBridgeOwnerClient,
-)
-from app.modules.proxy.http_bridge_forwarding import (
-    OwnerForwardRelayFailure as OwnerForwardRelayFailure,
 )
 from app.modules.proxy.load_balancer import AccountLease, AccountLeaseKind, AccountSelection, LoadBalancer
 from app.modules.proxy.mirror_tokens import pull_mirrored_account
@@ -1918,10 +1742,6 @@ def _openai_error_envelope_from_response_failed_payload(
     return envelope
 
 
-def _is_previous_response_not_found_message(message: str | None) -> bool:
-    return is_previous_response_not_found_message(message)
-
-
 def _previous_response_id_from_not_found_message(message: str | None) -> str | None:
     return previous_response_id_from_not_found_message(message)
 
@@ -2373,21 +2193,6 @@ def _previous_response_owner_lookup_failed_error_envelope() -> OpenAIErrorEnvelo
         "Previous response owner lookup failed; retry later.",
         error_type="server_error",
     )
-
-
-def _mark_request_state_previous_response_not_found(
-    request_state: _WebSocketRequestState,
-    detail: str,
-) -> None:
-    previous_response_id = request_state.previous_response_id
-    if previous_response_id is None:
-        return
-    payload = _http_bridge_previous_response_error_envelope(previous_response_id, detail)
-    error = payload["error"]
-    request_state.error_code_override = error.get("code")
-    request_state.error_message_override = error.get("message")
-    request_state.error_type_override = error.get("type")
-    request_state.error_param_override = error.get("param")
 
 
 def _header_value_case_insensitive(headers: Mapping[str, str], name: str) -> str | None:

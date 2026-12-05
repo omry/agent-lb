@@ -138,9 +138,9 @@ def make_home(tmp_path: Path) -> tuple[Path, dict]:
 
 
 def installer(tmp_path: Path, home: Path):
-    floors = home / ".claude/rules/floors.md"
-    floors.parent.mkdir(parents=True, exist_ok=True)
-    floors.write_text("# Install fixture\n\nFixture body.\n")
+    kernel = home / ".agents/AGENTS.md"
+    kernel.parent.mkdir(parents=True, exist_ok=True)
+    kernel.write_text("# Install fixture\n\nFixture body.\n")
     env = os.environ | {
         "HOME": str(home),
         "AGENT_LB_URL": "http://127.0.0.1:1",
@@ -191,13 +191,15 @@ def dispatcher_home(tmp_path: Path, entry: Any) -> tuple[Path, dict]:
     home = tmp_path / "home"
     (home / ".claude/hooks/dispatch").mkdir(parents=True)
     shutil.copy(SOURCE / "hooks/hook-dispatch.py", home / ".claude/hooks/hook-dispatch.py")
-    for helper in (SOURCE / "hooks").glob("hook_*.py"):
+    for helper in (*(SOURCE / "hooks").glob("hook_*.py"), SOURCE / "hooks/floor_hooks.py"):
         shutil.copy(helper, home / ".claude/hooks" / helper.name)
     shutil.copy(LINK_GUARD, home / ".claude/hooks/link-cli-guard.sh")
     (home / "g").mkdir()
     (home / "g/merge.py").write_text(MERGE_GUARD)
     registry = {"schema": 1, "entries": {"PreToolUse": {"Bash": entry}}, "inproc": []}
     (home / ".claude/hooks/dispatch/registry.json").write_text(json.dumps(registry))
+    installed = {"matcher": "Bash", "hooks": [{"type": "command", "command": DISPATCH_BASH}]}
+    (home / ".claude/settings.json").write_text(json.dumps({"hooks": {"PreToolUse": [installed]}}))
     env = {
         key: value
         for key, value in os.environ.items()

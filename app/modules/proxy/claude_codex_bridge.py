@@ -211,11 +211,6 @@ async def responses_to_claude_events(
         yield translated
 
 
-async def responses_to_claude_sse(source: AsyncIterator[bytes | str]) -> AsyncIterator[str]:
-    async for event in responses_to_claude_events(source):
-        yield format_sse_event(event)
-
-
 async def format_claude_events(events: AsyncIterator[JsonObject]) -> AsyncIterator[str]:
     async for event in events:
         yield format_sse_event(event)
@@ -473,11 +468,6 @@ def _parallel_tool_calls(value: JsonValue | None) -> bool | None:
         return None
     disabled = value.get("disable_parallel_tool_use")
     return not disabled if isinstance(disabled, bool) else None
-
-
-def _encode_reasoning_signature(value: str) -> str:
-    encoded = base64.urlsafe_b64encode(value.encode()).decode().rstrip("=")
-    return _SIGNATURE_PREFIX + encoded
 
 
 def _decode_reasoning_signature(value: JsonValue | None) -> str | None:

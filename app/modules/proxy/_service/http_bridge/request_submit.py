@@ -25,15 +25,6 @@ from app.core.types import JsonValue
 from app.core.utils.request_id import ensure_request_id, get_request_id
 from app.core.utils.sse import format_sse_event, parse_sse_data_json
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
-from app.modules.proxy._service.api_key_usage import (
-    _API_KEY_RESERVATION_HEARTBEAT_SECONDS as _API_KEY_RESERVATION_HEARTBEAT_SECONDS,
-)
-from app.modules.proxy._service.compact import (
-    _sticky_key_for_compact_request as _sticky_key_for_compact_request,
-)
-from app.modules.proxy._service.compact import (
-    _sticky_key_from_compact_payload as _sticky_key_from_compact_payload,
-)
 from app.modules.proxy._service.http_bridge.helpers import (
     _build_http_bridge_prewarm_text,
     _http_bridge_key_strength,
@@ -66,21 +57,6 @@ from app.modules.proxy._service.http_bridge.service_stubs import (
     _websocket_auth_failure_requires_reauth,
 )
 from app.modules.proxy._service.http_bridge.socket_errors import socket_retired_error
-from app.modules.proxy._service.observability import (
-    _hash_identifier as _hash_identifier,
-)
-from app.modules.proxy._service.observability import (
-    _hash_identifier_or_none as _hash_identifier_or_none,
-)
-from app.modules.proxy._service.observability import (
-    _interesting_header_keys as _interesting_header_keys,
-)
-from app.modules.proxy._service.observability import (
-    _tools_hash as _tools_hash,
-)
-from app.modules.proxy._service.observability import (
-    _truncate_identifier as _truncate_identifier,
-)
 from app.modules.proxy._service.support import (
     _clear_websocket_request_error_overrides,
     _copy_websocket_route_metadata_from_session,
@@ -91,39 +67,6 @@ from app.modules.proxy._service.support import (
     _WebSocketRequestState,
     request_input_contains_compaction_trigger,
     strip_encrypted_reasoning_input_items,
-)
-from app.modules.proxy._service.support import (
-    _websocket_route_log_kwargs as _websocket_route_log_kwargs,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupExecutionData as WarmupExecutionData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupFailedAccountData as WarmupFailedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSkippedAccountData as WarmupSkippedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSubmittedAccountData as WarmupSubmittedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    _is_warmup_usage_eligible as _is_warmup_usage_eligible,
-)
-from app.modules.proxy._service.warmup import (
-    _materialize_warmup_account as _materialize_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _snapshot_warmup_account as _snapshot_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupAccountSnapshot as _WarmupAccountSnapshot,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupSubmitResult as _WarmupSubmitResult,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupUsageSnapshot as _WarmupUsageSnapshot,
 )
 from app.modules.proxy.affinity import (
     _extract_model_class,

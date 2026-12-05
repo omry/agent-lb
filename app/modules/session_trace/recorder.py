@@ -1,5 +1,4 @@
 import logging
-from dataclasses import asdict
 
 from sqlalchemy import insert as sa_insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -37,21 +36,4 @@ async def insert_context_parts(session: AsyncSession, log_id: int, captured: Cap
         else:
             await session.execute(_INSERT_CONTEXT_PARTS_STMT, values)
     except Exception:
-        logger.warning("Context parts storage failed for log %s", log_id)
-
-
-async def store_context_parts(session: AsyncSession, log_id: int, captured: Captured | None) -> None:
-    if captured is None:
-        return
-    try:
-        values = asdict(captured.parts) if captured.parts is not None else {}
-        session.add(
-            RequestContextParts(request_log_id=log_id, body_bytes=captured.body_bytes, measured_at=utcnow(), **values)
-        )
-        await session.commit()
-    except Exception:
-        try:
-            await session.rollback()
-        except Exception:
-            pass
         logger.warning("Context parts storage failed for log %s", log_id)

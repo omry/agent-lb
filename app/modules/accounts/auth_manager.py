@@ -402,10 +402,6 @@ class AuthManager:
         return account
 
 
-def _chatgpt_account_id_from_id_token(id_token: str) -> str | None:
-    return get_provider(OPENAI_PROVIDER_NAME).account_metadata_from_id_token(id_token).account_id
-
-
 def _refresh_singleflight_key(encryptor: TokenEncryptor, account: Account) -> _RefreshSingleflightKey:
     return (account.id, refresh_token_material_fingerprint(encryptor, account.refresh_token_encrypted))
 
@@ -468,10 +464,6 @@ def account_needs_refresh(encryptor: TokenEncryptor, account: Account, *, now: d
 
 
 _account_needs_refresh = account_needs_refresh
-
-
-def _clear_refresh_singleflight_state() -> None:
-    _REFRESH_SINGLEFLIGHT.clear()
 
 
 def expiry_datetime(

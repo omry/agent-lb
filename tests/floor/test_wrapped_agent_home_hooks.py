@@ -43,9 +43,9 @@ def test_install_prunes_wrapped_agent_home_hooks_and_converges(tmp_path: Path, p
     home = tmp_path / "home"
     settings_path = home / ".claude/settings.json"
     settings_path.parent.mkdir(parents=True)
-    floors = home / ".claude/rules/floors.md"
-    floors.parent.mkdir(parents=True, exist_ok=True)
-    floors.write_text("# Install fixture\n\n## Nested section\n\nFixture body.\n")
+    kernel = home / ".agents/AGENTS.md"
+    kernel.parent.mkdir(parents=True, exist_ok=True)
+    kernel.write_text("# Install fixture\n\n## Nested section\n\nFixture body.\n")
     hooks_dir = home / ".claude/hooks"
     hooks_dir.mkdir(parents=True, exist_ok=True)
     for name in CLAUDE_CONFIG_STUBS:

@@ -48,13 +48,6 @@ def set_normal(*, provider: str | None = None) -> None:
     _provider_reasons.clear()
 
 
-def is_degraded(*, provider: str | None = None) -> bool:
-    provider_key = _normalize_provider(provider)
-    if provider_key is not None:
-        return provider_key in _provider_reasons or _level != DegradationLevel.NORMAL
-    return _level != DegradationLevel.NORMAL or bool(_provider_reasons)
-
-
 def get_status(*, provider: str | None = None) -> dict[str, str | None]:
     provider_key = _normalize_provider(provider)
     if provider_key is not None:

@@ -204,12 +204,3 @@ def collect_response_from_chunk(
             event_usage = message.usage
         usage = merge_usage_values(usage, event_usage)
     return normalized, usage, error_event, saw_output, resolved_metadata
-
-
-def collect_usage_from_chunk(
-    text_buffer: str,
-    chunk: bytes,
-    usage: AnthropicUsage | None,
-) -> tuple[str, AnthropicUsage | None, AnthropicErrorEvent | None, bool]:
-    normalized, updated_usage, error_event, saw_output, _ = collect_response_from_chunk(text_buffer, chunk, usage)
-    return normalized, updated_usage, error_event, saw_output

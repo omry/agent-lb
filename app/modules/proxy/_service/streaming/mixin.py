@@ -15,31 +15,19 @@ from app.core.clients.files import create_file as core_create_file  # noqa: F401
 from app.core.clients.files import finalize_file as core_finalize_file  # noqa: F401
 from app.core.clients.http import lease_http_session as lease_http_session  # noqa: F401
 from app.core.clients.proxy import CodexControlResponse as CodexControlResponse
-from app.core.clients.proxy import (  # noqa: F401  # noqa: F401
-    ImageFetchSession,
+from app.core.clients.proxy import (
+    ImageFetchSession,  # noqa: F401
     ProxyResponseError,
     UpstreamProxyRouteTrace,
-    _as_image_fetch_session,
-    _inline_content_images,
-    _inline_input_image_urls,
-    _ws_transport_payload_budget_bytes,
-    filter_inbound_headers,
-    pop_compact_timeout_overrides,
-    pop_stream_timeout_overrides,
-    pop_transcribe_timeout_overrides,
-    push_compact_timeout_overrides,
-    push_stream_timeout_overrides,
-    push_transcribe_timeout_overrides,
+    _as_image_fetch_session,  # noqa: F401
+    _inline_content_images,  # noqa: F401
+    _inline_input_image_urls,  # noqa: F401
+    filter_inbound_headers,  # noqa: F401
+    push_stream_timeout_overrides,  # noqa: F401
 )
 from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
 from app.core.clients.proxy import compact_responses as core_compact_responses  # noqa: F401
 from app.core.clients.proxy import transcribe_audio as core_transcribe_audio  # noqa: F401
-from app.core.errors import (
-    PREVIOUS_RESPONSE_STALE_CODE as PREVIOUS_RESPONSE_STALE_CODE,
-)
-from app.core.errors import (
-    PREVIOUS_RESPONSE_STALE_MESSAGE as PREVIOUS_RESPONSE_STALE_MESSAGE,
-)
 from app.core.errors import (
     response_failed_event,
 )
@@ -60,20 +48,10 @@ from app.core.utils.sse import format_sse_event, parse_sse_data_json
 from app.core.utils.time import utcnow as utcnow
 from app.db.models import (
     Account,
-    AccountStatus,  # noqa: F401
 )
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
-from app.modules.proxy._service.api_key_usage import (
-    _API_KEY_RESERVATION_HEARTBEAT_SECONDS as _API_KEY_RESERVATION_HEARTBEAT_SECONDS,
-)
 from app.modules.proxy._service.compact import (
     _service_tier_from_compact_payload as _service_tier_from_compact_payload,
-)
-from app.modules.proxy._service.compact import (
-    _sticky_key_for_compact_request as _sticky_key_for_compact_request,
-)
-from app.modules.proxy._service.compact import (
-    _sticky_key_from_compact_payload as _sticky_key_from_compact_payload,
 )
 from app.modules.proxy._service.http_bridge.helpers import (
     _http_bridge_previous_response_alias_key as _http_bridge_previous_response_alias_key,
@@ -166,15 +144,6 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _trim_http_bridge_previous_response_input_items as _trim_http_bridge_previous_response_input_items,
 )
 from app.modules.proxy._service.observability import (
-    _hash_identifier as _hash_identifier,
-)
-from app.modules.proxy._service.observability import (
-    _hash_identifier_or_none as _hash_identifier_or_none,
-)
-from app.modules.proxy._service.observability import (
-    _interesting_header_keys as _interesting_header_keys,
-)
-from app.modules.proxy._service.observability import (
     _maybe_log_proxy_request_payload as _maybe_log_proxy_request_payload,
 )
 from app.modules.proxy._service.observability import (
@@ -192,20 +161,10 @@ from app.modules.proxy._service.observability import (
 from app.modules.proxy._service.observability import (
     _summarize_input as _summarize_input,
 )
-from app.modules.proxy._service.observability import (
-    _tools_hash as _tools_hash,
-)
-from app.modules.proxy._service.observability import (
-    _truncate_identifier as _truncate_identifier,
-)
 from app.modules.proxy._service.streaming.protocol import _StreamingServiceProtocol
 from app.modules.proxy._service.streaming.retry import _StreamingRetryMixin
 from app.modules.proxy._service.streaming.retry_selection import filter_optional_selector_kwargs
 from app.modules.proxy._service.support import (
-    _HARD_HTTP_BRIDGE_AFFINITY_KINDS,  # noqa: F401
-    _REQUEST_TRANSPORT_WEBSOCKET,  # noqa: F401
-    _WEBSOCKET_FULL_REPLAY_WAIT_MIN_ITEMS,  # noqa: F401
-    _WEBSOCKET_FULL_REPLAY_WAIT_POLL_SECONDS,  # noqa: F401
     _ApiKeyReservationTouchState,
     _event_type_from_payload,
     _RequestLogFailureMetadata,
@@ -216,107 +175,39 @@ from app.modules.proxy._service.support import (
     _WebSocketUpstreamControl,
     is_first_output_event,
 )
-from app.modules.proxy._service.support import (
-    _HTTPBridgeOwnerForward as _HTTPBridgeOwnerForward,
-)
-from app.modules.proxy._service.support import (
-    _record_websocket_route_metadata as _record_websocket_route_metadata,
-)
-from app.modules.proxy._service.support import (
-    _websocket_route_log_kwargs as _websocket_route_log_kwargs,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupExecutionData as WarmupExecutionData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupFailedAccountData as WarmupFailedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSkippedAccountData as WarmupSkippedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    WarmupSubmittedAccountData as WarmupSubmittedAccountData,
-)
-from app.modules.proxy._service.warmup import (
-    _is_warmup_usage_eligible as _is_warmup_usage_eligible,
-)
-from app.modules.proxy._service.warmup import (
-    _materialize_warmup_account as _materialize_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _snapshot_warmup_account as _snapshot_warmup_account,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupAccountSnapshot as _WarmupAccountSnapshot,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupSubmitResult as _WarmupSubmitResult,
-)
-from app.modules.proxy._service.warmup import (
-    _WarmupUsageSnapshot as _WarmupUsageSnapshot,
-)
 from app.modules.proxy._service.websocket.helpers import (
-    _app_error_to_websocket_event,  # noqa: F401
     _assign_websocket_response_id,  # noqa: F401
-    _draining_websocket_request_states,  # noqa: F401
     _find_websocket_request_state_by_response_id,  # noqa: F401
-    _is_websocket_previous_response_output_item,  # noqa: F401
-    _is_websocket_response_create,  # noqa: F401
     _match_websocket_request_state_for_anonymous_event,  # noqa: F401
-    _match_websocket_request_state_for_precreated_terminal_event,  # noqa: F401
-    _match_websocket_request_state_for_previous_response_error,  # noqa: F401
     _matching_websocket_request_states_for_missing_tool_output_error,  # noqa: F401
     _matching_websocket_request_states_for_previous_response_error,  # noqa: F401
     _maybe_rewrite_websocket_previous_response_not_found_event,  # noqa: F401
-    _parse_websocket_payload,  # noqa: F401
     _pop_matching_websocket_request_states,  # noqa: F401
-    _pop_replayable_precreated_websocket_request_state,  # noqa: F401
     _pop_terminal_websocket_request_state,  # noqa: F401
     _prepare_websocket_request_state_for_auth_replay,  # noqa: F401
     _prepare_websocket_request_state_for_visible_output_replay,  # noqa: F401
-    _record_websocket_continuity_completion,  # noqa: F401
-    _refresh_websocket_request_input_fingerprint_from_text,  # noqa: F401
     _release_websocket_response_create_gate,  # noqa: F401
     _rewrite_websocket_continuity_corruption_event,  # noqa: F401
     _rewrite_websocket_downstream_response_id,  # noqa: F401
     _rewrite_websocket_previous_response_owner_unavailable_event,  # noqa: F401
     _rewrite_websocket_suppressed_duplicate_tool_call_completion_event,  # noqa: F401
-    _sanitize_websocket_connect_failure,  # noqa: F401
-    _sanitize_websocket_previous_response_error,  # noqa: F401
-    _sanitize_websocket_terminal_error_fields,  # noqa: F401
-    _serialize_websocket_error_event,  # noqa: F401
-    _trim_websocket_previous_response_input_items,  # noqa: F401
     _upstream_websocket_disconnect_message,  # noqa: F401
     _websocket_auth_failure_permanent_code,  # noqa: F401
     _websocket_auth_failure_requires_reauth,  # noqa: F401
-    _websocket_auth_request_can_switch_account,  # noqa: F401
-    _websocket_client_previous_response_full_resend_is_retry_safe,  # noqa: F401
     _websocket_connect_deadline,  # noqa: F401
-    _websocket_continuity_anchor_for_payload,  # noqa: F401
-    _websocket_continuity_error_fields,  # noqa: F401
-    _websocket_continuity_response_ids,  # noqa: F401
     _websocket_downstream_response_id,  # noqa: F401
     _websocket_event_error_code,  # noqa: F401
     _websocket_event_error_message,  # noqa: F401
     _websocket_event_error_param,  # noqa: F401
-    _websocket_event_error_payload,  # noqa: F401
     _websocket_event_error_type,  # noqa: F401
-    _websocket_full_resend_conflicts_with_visible_pending,  # noqa: F401
-    _websocket_input_item_type,  # noqa: F401
     _websocket_owner_pinned_quota_error_code,  # noqa: F401
     _websocket_precreated_auth_error_code,  # noqa: F401
     _websocket_precreated_retry_error_code,  # noqa: F401
-    _websocket_receive_timeout_for_pending_requests,  # noqa: F401
     _websocket_response_id,  # noqa: F401
     _websocket_top_level_error_payload,  # noqa: F401
-    _wrapped_websocket_error_event,  # noqa: F401
 )
 from app.modules.proxy.affinity import (
     _owner_lookup_session_id_from_headers,
-    _sticky_key_from_session_header,  # noqa: F401
-)
-from app.modules.proxy.durable_bridge_coordinator import (
-    DurableBridgeLookup as DurableBridgeLookup,
 )
 from app.modules.proxy.helpers import (
     _header_account_id,
@@ -324,12 +215,6 @@ from app.modules.proxy.helpers import (
     _parse_openai_error,
     _upstream_error_from_openai,
     classify_upstream_failure,
-)
-from app.modules.proxy.http_bridge_forwarding import (
-    HTTPBridgeForwardContext as HTTPBridgeForwardContext,
-)
-from app.modules.proxy.http_bridge_forwarding import (
-    OwnerForwardRelayFailure as OwnerForwardRelayFailure,
 )
 from app.modules.proxy.load_balancer import AccountLease, AccountSelection
 from app.modules.proxy.tool_call_dedupe import (
@@ -463,6 +348,7 @@ class _StreamingMixin(_StreamingRetryMixin):
                 request_id=request_id,
                 surface="stream",
             )
+
         api_key_reservation_heartbeat_stop = asyncio.Event()
         api_key_reservation_heartbeat_task: asyncio.Task[None] | None = None
         if api_key_reservation is not None:
@@ -720,9 +606,7 @@ class _StreamingMixin(_StreamingRetryMixin):
                 if event_service_tier is not None:
                     actual_service_tier = event_service_tier
                     service_tier = event_service_tier
-                line, ev_payload, event, event_type = rewrite_parallel_tool_call_sse_line(
-                    line, ev_payload, event=event
-                )
+                line, ev_payload, event, event_type = rewrite_parallel_tool_call_sse_line(line, ev_payload, event=event)
                 if event_type in _facade()._TEXT_DELTA_EVENT_TYPES:
                     saw_text_delta = True
                 if _facade()._should_suppress_text_done_event(

@@ -69,10 +69,6 @@ def reserve(hours_left: float) -> float:
     return 10.0 * min(1.0, max(0.0, hours_left) / 12.0)
 
 
-def no_reserve(hours_left: float) -> float:
-    return 0.0
-
-
 def project(
     accounts: list[Account],
     now: datetime,

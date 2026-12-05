@@ -28,9 +28,6 @@ class AccountIdentityConflictError(Exception):
 class AccountIdentityRepository:
     _session: AsyncSession
 
-    async def exists_active_chatgpt_account_id(self, chatgpt_account_id: str) -> bool:
-        return await self.get_active_by_chatgpt_account_id(chatgpt_account_id) is not None
-
     async def get_active_by_chatgpt_account_id(self, chatgpt_account_id: str) -> Account | None:
         result = await self._session.execute(
             select(Account)
@@ -114,11 +111,6 @@ class AccountIdentityRepository:
         await self._session.commit()
         await self._session.refresh(account)
         return account
-
-    async def upsert_reauthorized(self, account: Account) -> Account:
-        if account.chatgpt_account_id:
-            return await self.upsert(account, merge_by_email=False, merge_by_chatgpt_identity=True)
-        return await self.upsert_account_slot(account, preserve_unknown_workspace_duplicates=False)
 
     async def upsert_account_slot(
         self,

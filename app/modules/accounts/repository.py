@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config.settings import get_settings
 from app.db.account_state_models import AccountExchangeIntent
 from app.db.models import Account, AccountStatus
-from app.modules.accounts.identity_repository import AccountIdentityRepository, _slot_lock_keys
+from app.modules.accounts.identity_repository import AccountIdentityRepository
 from app.modules.accounts.removal_repository import AccountRemovalRepository
 from app.modules.accounts.state_repository import AccountStateRepository
 from app.modules.accounts.usage_repository import AccountUsageRepository
@@ -440,10 +440,3 @@ class AccountsRepository(
             select(Account.id).where(Account.id != account_id).where(or_(*predicates)).limit(1)
         )
         return result.scalar_one_or_none() is not None
-
-
-def _slot_lock_key(account: Account, *, preserve_unknown_workspace_duplicates: bool = True) -> str:
-    return _slot_lock_keys(
-        account,
-        preserve_unknown_workspace_duplicates=preserve_unknown_workspace_duplicates,
-    )[0]

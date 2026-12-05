@@ -251,11 +251,6 @@ class ModelRegistry:
 
         return any(fnmatchcase(normalized_slug, pattern) for pattern in _BOOTSTRAP_WEBSOCKET_PREFERRED_MODEL_PATTERNS)
 
-    def needs_refresh(self) -> bool:
-        if self._snapshot is None:
-            return True
-        return (time.monotonic() - self._snapshot.fetched_at) >= self._ttl_seconds
-
     async def update(self, per_plan_results: dict[str, list[UpstreamModel]]) -> None:
         if not per_plan_results:
             logger.warning("Model registry refresh produced no plan results; keeping cached snapshot")

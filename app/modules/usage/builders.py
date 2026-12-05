@@ -18,7 +18,7 @@ from app.core.usage.types import (  # noqa: I001  # fmt: skip
     UsageWindowSnapshot,
 )
 from app.core.utils.time import from_epoch_seconds
-from app.db.models import Account, AdditionalUsageHistory
+from app.db.models import Account
 from app.db.request_models import RequestLog
 from app.modules.usage.schemas import (  # noqa: I001  # fmt: skip
     MetricsTrends,
@@ -426,68 +426,3 @@ class AdditionalQuotaSummary:
     metered_feature: str
     primary_window: AdditionalWindowSummary | None
     secondary_window: AdditionalWindowSummary | None
-
-
-def build_additional_usage_summary(
-    additional_usage_data: dict[str, dict[str, dict[str, AdditionalUsageHistory]]],
-) -> list[AdditionalQuotaSummary]:
-
-    results: list[AdditionalQuotaSummary] = []
-
-    for limit_name, windows in additional_usage_data.items():
-        primary_entries = windows.get("primary", {})
-        secondary_entries = windows.get("secondary", {})
-
-        metered_feature = _metered_feature_from_entries(primary_entries, secondary_entries)
-
-        primary_window = _aggregate_additional_window(primary_entries)
-        secondary_window = _aggregate_additional_window(secondary_entries)
-
-        results.append(
-            AdditionalQuotaSummary(
-                limit_name=limit_name,
-                metered_feature=metered_feature,
-                primary_window=primary_window,
-                secondary_window=secondary_window,
-            )
-        )
-
-    return results
-
-
-def _aggregate_additional_window(
-    entries: dict[str, AdditionalUsageHistory],
-) -> AdditionalWindowSummary | None:
-
-    if not entries:
-        return None
-
-    total_percent = 0.0
-    count = 0
-    reset_candidates: list[int] = []
-    wm_candidates: list[int] = []
-
-    for entry in entries.values():
-        total_percent += entry.used_percent
-        count += 1
-        if entry.reset_at is not None:
-            reset_candidates.append(entry.reset_at)
-        if entry.window_minutes is not None:
-            wm_candidates.append(entry.window_minutes)
-
-    return AdditionalWindowSummary(
-        used_percent=total_percent / count,
-        reset_at=min(reset_candidates) if reset_candidates else None,
-        window_minutes=max(wm_candidates) if wm_candidates else None,
-    )
-
-
-def _metered_feature_from_entries(
-    primary: dict[str, AdditionalUsageHistory],
-    secondary: dict[str, AdditionalUsageHistory],
-) -> str:
-
-    for entries in (primary, secondary):
-        for entry in entries.values():
-            return entry.metered_feature
-    return ""

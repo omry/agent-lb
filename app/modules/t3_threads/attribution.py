@@ -21,15 +21,6 @@ def hour_index(value: datetime) -> int:
     return int(stamp.timestamp() // HOUR_SECONDS)
 
 
-def token_equivalents(input_tokens: int, output_tokens: int, cache_creation: int, cache_read: int) -> float:
-    return (
-        input_tokens
-        + OUTPUT_WEIGHT * output_tokens
-        + CACHE_CREATION_WEIGHT * cache_creation
-        + CACHE_READ_WEIGHT * cache_read
-    )
-
-
 def weekly_rises(
     samples: Iterable[tuple[datetime, float, datetime | None]], factor: float, start: datetime | None = None
 ) -> dict[int, float]:

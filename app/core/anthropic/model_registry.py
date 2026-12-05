@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass
-from typing import AsyncContextManager, Protocol
+from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, TypeAdapter, ValidationError
 
@@ -45,12 +44,6 @@ class AnthropicModelRegistry:
             return {}
         return self._snapshot.models
 
-    def update_from_payload(self, payload: JsonValue) -> AnthropicModelRegistrySnapshot:
-        model_list = parse_model_list_payload(payload)
-        models = {model.id: model for model in model_list.data}
-        self._snapshot = AnthropicModelRegistrySnapshot(models=models, fetched_at=time.monotonic())
-        return self._snapshot
-
 
 _MODEL_LIST_ADAPTER = TypeAdapter(AnthropicModelList)
 
@@ -61,30 +54,8 @@ class ModelListResponse(Protocol):
     async def json(self) -> JsonValue: ...
 
 
-class ModelListSession(Protocol):
-    def get(
-        self,
-        url: str,
-        *,
-        headers: dict[str, str] | None = None,
-    ) -> AsyncContextManager[ModelListResponse]: ...
-
-
 def parse_model_list_payload(payload: JsonValue) -> AnthropicModelList:
     try:
         return _MODEL_LIST_ADAPTER.validate_python(payload)
     except ValidationError as exc:
         raise ValueError("Invalid Anthropic model list payload") from exc
-
-
-async def fetch_model_list(
-    session: ModelListSession,
-    *,
-    base_url: str,
-    headers: dict[str, str] | None = None,
-) -> AnthropicModelList:
-    url = f"{base_url.rstrip('/')}/v1/models"
-    async with session.get(url, headers=headers) as response:
-        response.raise_for_status()
-        payload = await response.json()
-    return parse_model_list_payload(payload)

@@ -76,14 +76,6 @@ class _HTTPBridgeSessionRegistryMixin(_HTTPBridgeServiceProtocol):
             except Exception:
                 logger.warning("Failed to persist durable HTTP bridge previous_response_id alias", exc_info=True)
 
-    async def _unregister_http_bridge_turn_states(self, session: "_HTTPBridgeSession") -> None:
-        async with self._http_bridge_lock:
-            self._unregister_http_bridge_turn_states_locked(session)
-
-    async def _unregister_http_bridge_previous_response_ids(self, session: "_HTTPBridgeSession") -> None:
-        async with self._http_bridge_lock:
-            self._unregister_http_bridge_previous_response_ids_locked(session)
-
     def _detach_http_bridge_session_locked(
         self,
         key: "_HTTPBridgeSessionKey",
