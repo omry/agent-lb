@@ -1,13 +1,7 @@
 import { useState } from "react";
-import "./routing-dashboard.css";
+import "./account-plan-card.css";
 
-import {
-  modelLabel,
-  poolRows,
-  type AccountPlan,
-  type DashboardPool,
-  type PlanLevel,
-} from "../pool-rows";
+import { modelLabel, type AccountPlan, type PlanLevel } from "../pool-rows";
 
 const LEVELS = ["budget", "balanced", "unlimited"] as const;
 const LEVEL_LABEL = { budget: "Budget", balanced: "Balanced", unlimited: "Unlimited" } as const;
@@ -18,56 +12,11 @@ const LADDERS = [
   ["review", "Review"],
 ] as const;
 
-const toneFill = {
-  success: "var(--ok-fill)",
-  warning: "var(--warn-fill)",
-  danger: "var(--bad-fill)",
-} as const;
-
-export function RoutingDashboard({
-  pools,
-  plan,
-  now = new Date(),
-  timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone,
-}: {
-  pools: DashboardPool[];
-  plan: AccountPlan | null;
-  now?: Date;
-  timeZone?: string;
-}) {
-  const rows = poolRows(pools, now, timeZone);
-  return (
-    <div className="routing-dashboard">
-      {plan ? <AccountPlanCard plan={plan} /> : null}
-      <section className="card">
-        <h2>Pools</h2>
-        <div className="pool-rows">
-          {rows.map((row) => (
-            <div key={row.name} className="pool-row">
-              <div className="pool-row-head">
-                <span className="pool-name">{row.name}</span>
-                <span className="pool-value">{row.value}</span>
-              </div>
-              <div className="pool-bar" aria-hidden>
-                <i style={{ width: `${row.fraction * 100}%`, background: toneFill[row.tone] }} />
-                {row.ticks.map((tick, index) => (
-                  <span key={index} className="pool-tick" style={{ left: `${tick * 100}%` }} />
-                ))}
-              </div>
-              {row.subline ? <p className="pool-sub">{row.subline}</p> : null}
-            </div>
-          ))}
-        </div>
-      </section>
-    </div>
-  );
-}
-
-function AccountPlanCard({ plan }: { plan: AccountPlan }) {
+export function AccountPlanCard({ plan }: { plan: AccountPlan }) {
   const [level, setLevel] = useState<(typeof LEVELS)[number]>(plan.recommended);
   const current: PlanLevel = plan.levels[level];
   return (
-    <section className="card" aria-label="Account plan">
+    <section className="card routing-dashboard" aria-label="Account plan">
       <div className="plan-head">
         <h2>Account plan</h2>
         <p className="plan-rec">Recommended: {LEVEL_LABEL[plan.recommended]}</p>

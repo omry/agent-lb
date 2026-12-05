@@ -246,16 +246,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.lb .policy-evals {
-  margin-top: 24px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-.lb .policy-evals .lb-empty {
-  max-width: 720px;
-  margin: auto;
-}
 @media (max-width: 1000px) {
   .lb .policy-split {
     grid-template-columns: minmax(0, 1fr);

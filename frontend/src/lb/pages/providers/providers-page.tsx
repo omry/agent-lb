@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { KeyRound, Plus } from "lucide-react";
 import { useAccounts } from "@/features/accounts/hooks/use-accounts";
 import {
   usePools,
@@ -19,7 +20,7 @@ import {
   Section,
   Seg,
 } from "../../kit/primitives";
-import { RoutingDashboard } from "@/features/dashboard/components/routing-dashboard";
+import { AccountPlanCard } from "@/features/dashboard/components/account-plan-card";
 import { useAccountPlan } from "@/features/dashboard/use-account-plan";
 import { PoolRow, ProxyAccountRow, SeatAccountRow } from "./provider-rows";
 import {
@@ -42,6 +43,46 @@ function durationWords(milliseconds: number) {
     .join(" ");
 }
 
+function FirstRun() {
+  return (
+    <section className="first-run">
+      <ol>
+        <li>
+          <h2>Connect an account</h2>
+          <p>Sign in to a subscription or paste an API key. agent-lb never sees your password.</p>
+          <div className="toolbar">
+            {(["claude", "openai", "gemini"] as const).map((id) => (
+              <Link
+                key={id}
+                className="btn"
+                to={`/providers/add?provider=${id === "claude" ? "anthropic" : id}`}
+              >
+                <ProviderMark id={id} size={16} />
+                {id === "openai" ? "ChatGPT · Codex" : vendorName(id)}
+              </Link>
+            ))}
+            <Link className="btn" to="/providers/add?provider=openrouter">
+              <KeyRound size={15} />
+              API key
+            </Link>
+          </div>
+        </li>
+        <li>
+          <h2>Point a client at agent-lb</h2>
+          <p>Claude Code, Codex, the OpenAI SDK or curl: copy the snippet and create a key.</p>
+          <Link className="btn" to="/keys">
+            Connect a client
+          </Link>
+        </li>
+        <li>
+          <h2>Watch quota and usage</h2>
+          <p>Pool headroom, reset timers and every request show up here as traffic arrives.</p>
+        </li>
+      </ol>
+    </section>
+  );
+}
+
 export function ProvidersPage() {
   usePrivacyStore((state) => state.blurred);
   const pools = usePools();
@@ -62,6 +103,7 @@ export function ProvidersPage() {
     pools.data?.pools.filter(
       (p) =>
         p.kind !== "fable_scoped" &&
+        p.accounts > 0 &&
         !(
           p.kind === "cli_seat" &&
           pools.data.pools.some(
@@ -109,22 +151,20 @@ export function ProvidersPage() {
             new Date(b.resetAtPrimary || b.resetAtSecondary || "9999-01-01").getTime(),
     );
   const groups = [
-    {
-      title: "Claude",
-      mark: "claude" as const,
-      list: filtered.filter((a) => a.provider === "anthropic"),
-    },
-    {
-      title: "ChatGPT · Codex",
-      mark: "openai" as const,
-      list: filtered.filter((a) => a.provider === "openai"),
-    },
-    {
-      title: "Other providers",
-      mark: "glm" as const,
-      list: filtered.filter((a) => !["anthropic", "openai"].includes(a.provider || "")),
-    },
-  ];
+    { title: "Claude", provider: "anthropic", mark: <ProviderMark id="claude" /> },
+    { title: "ChatGPT · Codex", provider: "openai", mark: <ProviderMark id="openai" /> },
+    { title: "Gemini", provider: "gemini", mark: <ProviderMark id="gemini" /> },
+  ].map((group) => ({ ...group, list: filtered.filter((a) => a.provider === group.provider) }));
+  const connected = new Set<string | undefined>(accounts.map((a) => a.provider));
+  const missing = groups.filter((group) => !connected.has(group.provider));
+  groups.push({
+    title: "API keys",
+    provider: "",
+    mark: <KeyRound className="logo" size={18} aria-hidden="true" />,
+    list: filtered.filter((a) => !["anthropic", "openai", "gemini"].includes(a.provider || "")),
+  });
+  const firstRun =
+    !accountsQuery.isPending && !seat.isPending && !accounts.length && !seatAccounts.length;
   const seatFiltered = seatAccounts
     .filter(
       (a) =>
@@ -152,155 +192,175 @@ export function ProvidersPage() {
         title="Providers"
         action={
           <Link className="btn primary" to="/providers/add">
-            ＋ Add account
+            <Plus size={16} />
+            Add account
           </Link>
         }
       >
-        {pools.data
-          ? `${ready} of ${activePools.length} pools can take work. ${soon?.resetAtPrimary ? `Next 5-hour reset in ${durationWords(new Date(soon.resetAtPrimary).getTime() - now)} (${accountName(soon)}).` : "No upcoming 5-hour reset."}`
-          : "See which providers can take work."}
+        {firstRun
+          ? "Connect a provider account to start routing requests."
+          : pools.data
+            ? `${ready} of ${activePools.length} pools can take work. ${soon?.resetAtPrimary ? `Next 5-hour reset in ${durationWords(new Date(soon.resetAtPrimary).getTime() - now)} (${accountName(soon)}).` : "No upcoming 5-hour reset."}`
+            : "See which providers can take work."}
       </PageHead>
-      <RoutingDashboard pools={pools.data?.pools ?? []} plan={plan.data ?? null} />
-      <section>
-        <div className="sec-h">
-          <h2>Pool details</h2>
-          <span className="aside">What each group of accounts has left</span>
-        </div>
-        <div className="rows pools">
-          <div className="row hd">
-            <span>Pool</span>
-            <span>Status</span>
-            <span>Limit</span>
-            <span>5-hour</span>
-            <span className="r">Pace</span>
-          </div>
-          {pools.isPending ? (
-            Array.from({ length: 6 }, (_, i) => (
-              <div className="row" key={i}>
-                <div className="lb-skeleton" />
+      {plan.data && <AccountPlanCard plan={plan.data} />}
+      {firstRun ? (
+        <FirstRun />
+      ) : (
+        <>
+          <section>
+            <div className="sec-h">
+              <h2>Pools</h2>
+              <span className="aside">What each group of accounts has left</span>
+            </div>
+            <div className="rows pools">
+              <div className="row hd">
+                <span>Pool</span>
+                <span>Status</span>
+                <span>Limit</span>
+                <span>5-hour</span>
+                <span className="r">Pace</span>
               </div>
-            ))
-          ) : pools.isError ? (
-            <EmptyState title="Pools could not load" description="Try refreshing this page." />
-          ) : activePools.length ? (
-            activePools.map((p) => (
-              <PoolRow key={p.id} pool={p} bestAccount={bestAccountForPool(p)} />
-            ))
-          ) : (
-            <EmptyState title="No pools yet" />
-          )}
-        </div>
-      </section>
-      <Section
-        title="Accounts"
-        aside={
-          <div className="toolbar acct-tools">
-            <SearchField value={search} onChange={setSearch} />
-            <Seg
-              options={[
-                {
-                  label: "All",
-                  value: "all",
-                  count: accounts.length + seatAccounts.length,
-                },
-                { label: "Paused", value: "paused", count: paused },
-              ]}
-              value={filter}
-              onChange={setFilter}
-            />
-            <FilterSelect
-              label="Sort"
-              value={sort}
-              onChange={setSort}
-              options={[
-                { label: "Soonest reset", value: "reset" },
-                { label: "Most left", value: "left" },
-                { label: "Name", value: "name" },
-              ]}
-            />
-          </div>
-        }
-      >
-        <div className="rows accts">
-          <div className="row hd">
-            <span>Account</span>
-            <span>State</span>
-            <span>Limit</span>
-            <span>5-hour</span>
-            <span className="r">Today</span>
-            <span />
-          </div>
-          {accountsQuery.isPending ? (
-            Array.from({ length: 8 }, (_, i) => (
-              <div className="row" key={i}>
-                <div className="lb-skeleton" />
+              {pools.isPending ? (
+                Array.from({ length: 6 }, (_, i) => (
+                  <div className="row" key={i}>
+                    <div className="lb-skeleton" />
+                  </div>
+                ))
+              ) : pools.isError ? (
+                <EmptyState title="Pools could not load" description="Try refreshing this page." />
+              ) : activePools.length ? (
+                activePools.map((p) => (
+                  <PoolRow key={p.id} pool={p} bestAccount={bestAccountForPool(p)} />
+                ))
+              ) : (
+                <EmptyState title="No pools yet" />
+              )}
+            </div>
+          </section>
+          <Section
+            title="Accounts"
+            aside={
+              <div className="toolbar acct-tools">
+                <SearchField value={search} onChange={setSearch} />
+                <Seg
+                  options={[
+                    {
+                      label: "All",
+                      value: "all",
+                      count: accounts.length + seatAccounts.length,
+                    },
+                    { label: "Paused", value: "paused", count: paused },
+                  ]}
+                  value={filter}
+                  onChange={setFilter}
+                />
+                <FilterSelect
+                  label="Sort"
+                  value={sort}
+                  onChange={setSort}
+                  options={[
+                    { label: "Soonest reset", value: "reset" },
+                    { label: "Most left", value: "left" },
+                    { label: "Name", value: "name" },
+                  ]}
+                />
               </div>
-            ))
-          ) : accountsQuery.isError ? (
-            <EmptyState title="Accounts could not load" description="Try refreshing this page." />
-          ) : (
-            <>
-              {groups.map((group) =>
-                group.list.length ? (
-                  <div key={group.title}>
+            }
+          >
+            <div className="rows accts">
+              <div className="row hd">
+                <span>Account</span>
+                <span>State</span>
+                <span>Limit</span>
+                <span>5-hour</span>
+                <span className="r">Today</span>
+                <span />
+              </div>
+              {accountsQuery.isPending ? (
+                Array.from({ length: 8 }, (_, i) => (
+                  <div className="row" key={i}>
+                    <div className="lb-skeleton" />
+                  </div>
+                ))
+              ) : accountsQuery.isError ? (
+                <EmptyState
+                  title="Accounts could not load"
+                  description="Try refreshing this page."
+                />
+              ) : (
+                <>
+                  {groups.map((group) =>
+                    group.list.length ? (
+                      <div key={group.title}>
+                        <div className="grp">
+                          {group.mark}
+                          <span className="gn">{group.title}</span>
+                          <span className="gs">
+                            · {group.list.length} {group.list.length === 1 ? "account" : "accounts"}
+                          </span>
+                          <span className="ga">
+                            <Link className="btn ghost sm" to="/providers/add">
+                              <Plus size={14} />
+                              Add
+                            </Link>
+                          </span>
+                        </div>
+                        {group.list.map((a) => (
+                          <ProxyAccountRow
+                            key={a.accountId}
+                            a={a}
+                            summary={summaryById.get(a.accountId)}
+                            sessions={
+                              sticky.data?.entries.filter((e) => e.key === a.accountId).length
+                            }
+                          />
+                        ))}
+                      </div>
+                    ) : null,
+                  )}
+                </>
+              )}
+              <>
+                {seatGroups.map((group) => (
+                  <div key={group.vendor}>
                     <div className="grp">
-                      <ProviderMark id={group.mark} />
-                      <span className="gn">{group.title}</span>
-                      <span className="gs">· {group.list.length} accounts</span>
-                      <span className="ga">
-                        <Link className="btn ghost sm" to="/providers/add">
-                          ＋ Add
-                        </Link>
+                      <ProviderMark id={providerMark(group.vendor)} />
+                      <span className="gn">{vendorName(group.vendor)}</span>
+                      <span className="gs">
+                        · {group.list.length} {group.list.length === 1 ? "account" : "accounts"} ·
+                        CLI seat
                       </span>
                     </div>
                     {group.list.map((a) => (
-                      <ProxyAccountRow
-                        key={a.accountId}
-                        a={a}
-                        summary={summaryById.get(a.accountId)}
-                        sessions={sticky.data?.entries.filter((e) => e.key === a.accountId).length}
-                      />
+                      <SeatAccountRow key={a.id} a={a} />
                     ))}
                   </div>
-                ) : null,
-              )}
-            </>
-          )}
-          <>
-            {seatGroups.map((group) => (
-              <div key={group.vendor}>
-                <div className="grp">
-                  <ProviderMark id={providerMark(group.vendor)} />
-                  <span className="gn">{vendorName(group.vendor)}</span>
-                  <span className="gs">
-                    · {group.list.length} {group.list.length === 1 ? "account" : "accounts"} · CLI
-                    seat
-                  </span>
-                </div>
-                {group.list.map((a) => (
-                  <SeatAccountRow key={a.id} a={a} />
                 ))}
-              </div>
-            ))}
-            {!accountsQuery.isPending && !filtered.length && !seatFiltered.length && (
-              <EmptyState
-                title={search || filter !== "all" ? "No matching accounts" : "No accounts yet"}
-              />
-            )}
-          </>
-          <div className="add-more">
-            Not connected yet:{" "}
-            {!pools.data?.pools.some((p) => p.id === "gemini") && (
-              <Link className="btn sm" to="/providers/add">
-                <ProviderMark id="gemini" size={16} /> Gemini
-              </Link>
-            )}
-            <Link className="btn sm" to="/providers/add">
-              <ProviderMark id="ollama" size={16} /> Ollama
-            </Link>
-          </div>
-        </div>
-      </Section>
+                {!accountsQuery.isPending && !filtered.length && !seatFiltered.length && (
+                  <EmptyState
+                    title={search || filter !== "all" ? "No matching accounts" : "No accounts yet"}
+                  />
+                )}
+              </>
+              {missing.length > 0 && (
+                <div className="add-more">
+                  Not connected yet:{" "}
+                  {missing.map((group) => (
+                    <Link
+                  key={group.provider}
+                  className="btn sm"
+                  to={`/providers/add?provider=${group.provider}`}
+                >
+                      {group.mark} {group.title}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Section>
+        </>
+      )}
     </>
   );
 }

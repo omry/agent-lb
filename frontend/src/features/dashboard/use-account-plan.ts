@@ -47,7 +47,7 @@ export function useAccountPlan() {
       try {
         return await get("/api/pools/plan", PlanSchema);
       } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return null;
+        if (error instanceof ApiError && [404, 503].includes(error.status)) return null;
         throw error;
       }
     },

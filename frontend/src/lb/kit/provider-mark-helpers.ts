@@ -11,7 +11,6 @@ export type ProviderId =
   | "openrouter"
   | "abliteration"
   | "gemini"
-  | "ollama"
   | "grok"
   | "unknown";
 const KNOWN: readonly ProviderId[] = [
@@ -27,7 +26,6 @@ const KNOWN: readonly ProviderId[] = [
   "openrouter",
   "abliteration",
   "gemini",
-  "ollama",
   "grok",
 ];
 export function modelMark(modelId: string): ProviderId | null {
@@ -39,6 +37,7 @@ export function modelMark(modelId: string): ProviderId | null {
   if (id.includes("kimi")) return "kimi";
   if (id.includes("abliterat")) return "abliteration";
   if (id.includes("muse")) return "muse";
+  if (/(gemini|neon|hydrogen)/.test(id)) return "gemini";
   if (/(swe-|devin)/.test(id)) return "devin";
   if (id.includes("composer")) return "cursor";
   return null;
@@ -69,10 +68,25 @@ const VENDOR_NAMES: Record<string, string> = {
   openrouter: "OpenRouter",
   abliteration: "Abliteration",
   gemini: "Gemini",
-  ollama: "Ollama",
   grok: "Grok",
 };
 export function vendorName(id?: string | null): string {
   if (!id) return "Other";
   return VENDOR_NAMES[id.toLowerCase()] ?? id.charAt(0).toUpperCase() + id.slice(1);
 }
+const POOL_LABELS: Record<string, string> = {
+  "anthropic-general": "Claude",
+  "openai-codex": "ChatGPT · Codex",
+  glm: "GLM",
+  kimi: "Kimi",
+  openrouter: "OpenRouter",
+  abliteration: "Abliteration",
+  cursor: "Cursor",
+  "cursor-models": "Cursor models",
+  "cursor-other": "Cursor · other models",
+  devin: "Devin",
+  muse: "Muse",
+  gemini: "Gemini",
+  grok: "Grok",
+};
+export const poolLabel = (id: string) => POOL_LABELS[id] ?? id;

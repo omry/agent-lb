@@ -201,6 +201,9 @@ html.dark .lb {
   grid-template-columns: 1fr 28px 1.25fr 28px 1.25fr 28px 1fr;
   align-items: stretch;
 }
+.lb .flow.direct {
+  grid-template-columns: 1fr 28px 1.25fr 28px 1fr;
+}
 .lb .stage {
   background: var(--card);
   border: 1px solid var(--line);
@@ -296,7 +299,8 @@ html.dark .lb {
   }
 }
 @media (max-width: 900px) {
-  .lb .flow {
+  .lb .flow,
+  .lb .flow.direct {
     grid-template-columns: 1fr;
   }
 }

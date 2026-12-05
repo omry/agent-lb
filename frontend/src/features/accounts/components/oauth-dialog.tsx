@@ -26,8 +26,8 @@ import {
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import type { AccountProvider, OAuthState } from "@/features/accounts/schemas";
-import { ProviderBadge } from "@/features/accounts/components/provider-badge";
-import { providerLabel } from "@/features/accounts/components/provider-label";
+import { ProviderMark } from "@/lb/kit/provider-mark";
+import { providerMark, vendorName } from "@/lb/kit/provider-mark-helpers";
 import { OAUTH_PROVIDER_OPTIONS } from "@/features/accounts/components/oauth-provider-options";
 import { formatCountdown } from "@/utils/formatters";
 import { copyToClipboard } from "@/utils/clipboard";
@@ -243,7 +243,7 @@ export function OauthDialog({
         <DialogHeader>
           <DialogTitle>
             {stage === "success"
-              ? `${providerLabel(activeProvider)} account added`
+              ? `${vendorName(activeProvider)} account added`
               : stage === "error"
                 ? "Authorization failed"
                 : "Add account with OAuth"}
@@ -282,9 +282,9 @@ export function OauthDialog({
                   >
                     <div className="flex items-center justify-between gap-2">
                       <p className="text-sm font-medium">{option.title}</p>
-                      <ProviderBadge
-                        provider={option.provider}
-                        className="text-[10px]"
+                      <ProviderMark
+                        id={option.provider === "anthropic" ? "claude" : providerMark(option.provider)}
+                        size={16}
                       />
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">

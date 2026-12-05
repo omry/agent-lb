@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChevronRight } from "lucide-react";
 import { compact } from "../../format";
-import { FilterSelect, PageHead, EmptyState } from "../../kit/primitives";
+import { FilterSelect, PageHead, EmptyState, Tabs } from "../../kit/primitives";
+import { USAGE_TABS } from "../usage/usage-format";
 import {
   useThreadsBurn,
   type PoolTotals,
@@ -272,10 +273,11 @@ export function ThreadsPage() {
   ).sort();
   return (
     <div className="threads-page">
-      <PageHead title="Threads">
-        Which T3 threads burn which pool&apos;s weekly quota, with their subagents and workflow
-        agents rolled up under the root thread.
+      <PageHead title="Usage">
+        Which T3 Code threads burn each pool&apos;s weekly quota, with subagents rolled up under
+        their root thread.
       </PageHead>
+      <Tabs label="Usage" items={USAGE_TABS} />
       <div className="toolbar filters thr-filters">
         <FilterSelect
           label="Time"

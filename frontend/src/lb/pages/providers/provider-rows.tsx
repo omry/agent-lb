@@ -4,31 +4,22 @@ import { useNavigate } from "react-router-dom";
 import { useAccounts } from "@/features/accounts/hooks/use-accounts";
 import type { AccountSummarySchema } from "@/features/accounts/schemas";
 import { type Pool, type PoolWindow, type SeatAccount, type SeatQuotaWindow } from "../../api";
-import { accountLabel, compact, money } from "../../format";
+import { accountLabel, compact, dayTime, money } from "../../format";
 import { usePrivacyStore } from "@/hooks/use-privacy";
 import { SEAT_VENDORS, accountName, seatName, seatStatus } from "./provider-row-helpers";
 
 import { ProviderMark } from "../../kit/provider-mark";
-import { poolProvider, providerMark, vendorName } from "../../kit/provider-mark-helpers";
+import {
+  poolLabel,
+  poolProvider,
+  providerMark,
+  vendorName,
+} from "../../kit/provider-mark-helpers";
 import { AccountState, LimitMeter, Pace, PoolState, RowMenu } from "../../kit/primitives";
 import { PausePopover } from "../../kit/pause-popover";
 import type { z } from "zod";
 
 type Account = z.infer<typeof AccountSummarySchema>;
-const poolName: Record<string, string> = {
-  "anthropic-general": "Anthropic general",
-  "openai-codex": "ChatGPT · Codex",
-  glm: "GLM",
-  kimi: "Kimi",
-  openrouter: "OpenRouter",
-  abliteration: "Abliteration",
-  cursor: "Cursor",
-  "cursor-models": "Cursor models",
-  "cursor-other": "Cursor · other models",
-  devin: "Devin",
-  muse: "Muse",
-  gemini: "Gemini",
-};
 const poolModels: Record<string, string> = {
   "anthropic-general": "opus-latest · sonnet-latest",
   "openai-codex": "sol-latest · luna-latest",
@@ -40,9 +31,7 @@ const poolModels: Record<string, string> = {
   muse: "Muse seat",
   gemini: "gemini-4-neon · Gemini seat",
 };
-const ET = "America/New_York";
-
-function etWhen(iso: string, now: number) {
+function localWhen(iso: string, now: number) {
   const at = new Date(iso);
   const ahead = at.getTime() - now;
   const options: Intl.DateTimeFormatOptions =
@@ -51,7 +40,7 @@ function etWhen(iso: string, now: number) {
       : Math.abs(ahead) > 18 * 3_600_000
         ? { weekday: "short", hour: "numeric", minute: "2-digit" }
         : { hour: "numeric", minute: "2-digit" };
-  return `${new Intl.DateTimeFormat("en-US", { ...options, timeZone: ET }).format(at)} ET`;
+  return new Intl.DateTimeFormat("en-US", options).format(at);
 }
 function unavailableText(vendor: string, reason?: string | null) {
   const text = seatUsageReason(vendor, reason);
@@ -69,7 +58,7 @@ function sourceNote(
 ) {
   if (source === "estimate") return "est.";
   if ((source === "vendor_observed" || stale) && observedAt)
-    return `as of ${etWhen(observedAt, now)}`;
+    return `as of ${localWhen(observedAt, now)}`;
   return null;
 }
 function windowOut(pool: Pool, w: PoolWindow, poolWide: boolean) {
@@ -102,7 +91,7 @@ function seatPoolMeters(pool: Pool, now: number) {
         : (pool.aggregateRemainingPercent ?? pool.headroomPercent ?? null);
     const reset = pool.cycleResetAt || pool.resetAt;
     const parts = [
-      reset ? `resets ${etWhen(reset, now)}` : null,
+      reset ? `resets ${localWhen(reset, now)}` : null,
       sourceNote(pool.percentSource, null, false, now),
     ].filter(Boolean);
     return {
@@ -137,7 +126,7 @@ function seatPoolMeters(pool: Pool, now: number) {
             }
             detail={[
               long.length > 1 ? w.label : null,
-              w.resetsAt ? `resets ${etWhen(w.resetsAt, now)}` : null,
+              w.resetsAt ? `resets ${localWhen(w.resetsAt, now)}` : null,
               sourceNote(w.source, null, false, now),
             ]
               .filter(Boolean)
@@ -174,12 +163,13 @@ export function PoolRow({ pool, bestAccount }: { pool: Pool; bestAccount?: strin
     pool.weeklyRemainingPercent ?? (pool.windowLabel ? pool.aggregateRemainingPercent : null);
   const reset = pool.weeklyResetAt || pool.resetAt;
   const longLabel = pool.windowLabel === "month" ? "mo" : "wk";
+  const refill = pool.refills?.find((r) => r.at !== reset && new Date(r.at).getTime() > now);
   return (
     <div className="row link">
       <div className="c-who who">
         <ProviderMark id={pool.provider === "anthropic" ? "claude" : poolProvider(pool.id)} />
         <div className="t">
-          <span className="n">{poolName[pool.id] || pool.id}</span>
+          <span className="n">{poolLabel(pool.id)}</span>
           <span className="s">
             {poolModels[pool.id] ||
               (seatPool ? `${vendorName(pool.provider)} seat` : pool.provider)}
@@ -197,6 +187,7 @@ export function PoolRow({ pool, bestAccount }: { pool: Pool; bestAccount?: strin
             remaining={long}
             out={pool.status === "exhausted" || (long != null && long <= 0)}
             resetAt={reset}
+            detail={refill ? `+${refill.accounts} back ${dayTime(refill.at)}` : undefined}
             empty={["glm", "kimi"].includes(pool.provider) ? "No cap" : "No reading"}
             unit={longLabel}
           />
@@ -471,7 +462,7 @@ export function SeatAccountRow({ a }: { a: SeatAccount }) {
           w.remainingPercent != null && expected != null ? w.remainingPercent - expected : undefined
         }
         empty={unavailableText(a.vendor, quota?.unavailableReason)}
-        detail={[w.label, w.resetsAt ? `resets ${etWhen(w.resetsAt, now)}` : null, note(w)]
+        detail={[w.label, w.resetsAt ? `resets ${localWhen(w.resetsAt, now)}` : null, note(w)]
           .filter(Boolean)
           .join(" · ")}
       />
@@ -498,11 +489,11 @@ export function SeatAccountRow({ a }: { a: SeatAccount }) {
     ) : null;
   const stateSub =
     status === "rate_limited" && a.statusResetAt
-      ? `until ${etWhen(a.statusResetAt, now)}`
+      ? `until ${localWhen(a.statusResetAt, now)}`
       : status === "paused"
         ? "turned off"
         : status === "active" && a.lastRunAt
-          ? `last run ${etWhen(a.lastRunAt, now)}`
+          ? `last run ${localWhen(a.lastRunAt, now)}`
           : undefined;
   return (
     <AccountRow

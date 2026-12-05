@@ -13,7 +13,7 @@ const Candidate = z.object({
   score: nullableNumber,
   excludedReason: nullableString,
 });
-export const Decision = z.object({
+const Decision = z.object({
   id: z.string(),
   ts: z.string(),
   sessionId: nullableString,
@@ -106,11 +106,11 @@ const PlannerDecision = z.object({
   status: z.string(),
 });
 const Forecast = z.object({ peakSlotStart: nullableString.optional() });
-const useRoutingQuery = <T>(key: string, url: string, schema: z.ZodType<T>) =>
+const useRoutingQuery = <T>(key: string, url: string, schema: z.ZodType<T>, retry = 1) =>
   useQuery({
     queryKey: ["routing", key, url],
     queryFn: () => get(url, schema),
-    retry: 1,
+    retry,
     refetchInterval: 30_000,
   });
 export const localMidnight = () => {
@@ -124,7 +124,7 @@ export const useRouteDecisions = (since: string, taskClass = "", outcome = "") =
   if (outcome) params.set("outcome", outcome);
   return useRoutingQuery("decisions", `/api/route-decisions?${params}`, Decisions);
 };
-export const useMenu = () => useRoutingQuery("menu", "/api/menu", Menu);
+export const useMenu = () => useRoutingQuery("menu", "/api/menu", Menu, 0);
 export const useRoutingPolicy = () =>
   useRoutingQuery("policy", "/api/routing-policy/versions", PolicyVersions);
 export const useTodaySummary = () =>

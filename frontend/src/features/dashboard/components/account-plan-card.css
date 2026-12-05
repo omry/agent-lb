@@ -1,11 +1,5 @@
 .routing-dashboard {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
   font-variant-numeric: tabular-nums;
-}
-.routing-dashboard > .card + .card {
-  margin-top: 0;
 }
 .routing-dashboard .plan-head {
   display: flex;
@@ -30,19 +24,13 @@
 }
 .routing-dashboard .plan-why,
 .routing-dashboard .plan-reason,
-.routing-dashboard .plan-risk,
-.routing-dashboard .pool-sub,
-.routing-dashboard .pool-foot {
+.routing-dashboard .plan-risk {
   color: var(--ink-2);
   margin: 6px 0 0;
 }
-.routing-dashboard .plan-reason,
-.routing-dashboard .pool-sub,
-.routing-dashboard .pool-foot {
-  font-size: 12px;
-}
 .routing-dashboard .plan-reason {
   display: block;
+  font-size: 12px;
 }
 .routing-dashboard .plan-accounts {
   width: 100%;
@@ -111,43 +99,6 @@
 .routing-dashboard .rd-arrow {
   color: var(--ink-2);
   margin-right: 8px;
-}
-.routing-dashboard .pool-rows {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 8px;
-}
-.routing-dashboard .pool-row-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-}
-.routing-dashboard .pool-name {
-  font-weight: 600;
-}
-.routing-dashboard .pool-value {
-  font-variant-numeric: tabular-nums;
-}
-.routing-dashboard .pool-bar {
-  position: relative;
-  height: 6px;
-  margin-top: 4px;
-  border-radius: 999px;
-  background: var(--track);
-  overflow: visible;
-}
-.routing-dashboard .pool-bar i {
-  display: block;
-  height: 6px;
-  border-radius: 999px;
-}
-.routing-dashboard .pool-tick {
-  position: absolute;
-  top: -2px;
-  width: 2px;
-  height: 10px;
-  background: var(--ink);
 }
 @media (max-width: 720px) {
   .routing-dashboard .plan-ladders li {

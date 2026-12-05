@@ -23,9 +23,6 @@ const ReauthPage = lazy(() =>
 const DecisionsTab = lazy(() =>
   import("@/lb/pages/routing/decisions-tab").then((m) => ({ default: m.DecisionsTab })),
 );
-const EvalsTab = lazy(() =>
-  import("@/lb/pages/routing/evals-tab").then((m) => ({ default: m.EvalsTab })),
-);
 const PipelineTab = lazy(() =>
   import("@/lb/pages/routing/pipeline-tab").then((m) => ({ default: m.PipelineTab })),
 );
@@ -53,6 +50,8 @@ const REDIRECTS: Record<string, string> = {
   "/accounts": "/",
   "/reports": "/usage",
   "/sessions": "/usage",
+  "/threads": "/usage/threads",
+  "/routing/evals": "/routing",
   "/apis": "/keys",
   "/team": "/keys",
   "/firewall": "/settings/security",
@@ -75,10 +74,9 @@ export default function App() {
                 <Route index element={<PipelineTab />} />
                 <Route path="decisions" element={<DecisionsTab />} />
                 <Route path="policy" element={<PolicyTab />} />
-                <Route path="evals" element={<EvalsTab />} />
               </Route>
               <Route path="/usage" element={<UsagePage />} />
-              <Route path="/threads" element={<ThreadsPage />} />
+              <Route path="/usage/threads" element={<ThreadsPage />} />
               <Route path="/sessions/:sessionId" element={<TracePage />} />
               <Route path="/keys" element={<KeysPage />} />
               <Route path="/settings/:section" element={<SettingsPage />} />

@@ -14,8 +14,8 @@ import {
   type Receipt,
 } from "../../api/receipts";
 import { usePools, useSeatActivity } from "../../api";
-import { FilterSelect, PageHead, Section, Toast } from "../../kit/primitives";
-import { displayAccount, providerName } from "./usage-format";
+import { FilterSelect, PageHead, Section, Tabs, Toast } from "../../kit/primitives";
+import { USAGE_TABS, displayAccount, providerName } from "./usage-format";
 import { Breakdown, type Group } from "./usage-breakdown";
 import { SummaryStats, SeatActivityStats, SubscriptionQuota } from "./usage-stats";
 import { UsageChart } from "./usage-chart";
@@ -169,6 +169,7 @@ export function UsagePage() {
         Every request agent-lb served: which key asked, which account served it, and its API
         list-price equivalent (not billed).
       </PageHead>
+      <Tabs label="Usage" items={USAGE_TABS} />
       <div className="toolbar filters usage-filters">
         <FilterSelect
           label="Time"
@@ -191,7 +192,6 @@ export function UsagePage() {
               "openrouter",
               "abliteration",
               "gemini",
-              "ollama",
               "grok",
             ].map((p) => ({ value: p, label: providerName(p) })),
             "All",

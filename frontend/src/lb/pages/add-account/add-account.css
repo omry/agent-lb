@@ -49,10 +49,6 @@
   border-color: var(--ink);
   box-shadow: inset 0 0 0 1px var(--ink);
 }
-.lb .pt.soon {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
 .lb .steps {
   background: var(--card);
   border: 1px solid var(--line);

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
+import { Link, NavLink } from "react-router-dom";
 import { DropdownMenu, Dialog } from "radix-ui";
 import {
   Search,
@@ -55,6 +55,24 @@ export function Section({
       </div>
       {children}
     </section>
+  );
+}
+export function Tabs({
+  label,
+  items,
+}: {
+  label: string;
+  items: { to: string; label: string; end?: boolean; badge?: ReactNode }[];
+}) {
+  return (
+    <nav className="tabs" aria-label={label}>
+      {items.map(({ to, label: text, end, badge }) => (
+        <NavLink key={to} to={to} end={end}>
+          {text}
+          {badge != null && <span className="n">{badge}</span>}
+        </NavLink>
+      ))}
+    </nav>
   );
 }
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {

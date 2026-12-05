@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { Eye, EyeOff, Menu } from "lucide-react";
+import { AgentLbLogo } from "@/components/brand/agent-lb-logo";
 import { usePrivacyStore } from "@/hooks/use-privacy";
 import { useAuthStore } from "@/features/auth/hooks/use-auth";
 import { useConnectAddress, usePools, useRuntimeVersion, useStickySessions } from "../api";
@@ -10,7 +11,6 @@ const nav = [
   { label: "Providers", path: "/" },
   { label: "Routing", path: "/routing" },
   { label: "Usage", path: "/usage" },
-  { label: "Threads", path: "/threads" },
   { label: "Keys", path: "/keys" },
   { label: "Settings", path: "/settings" },
 ];
@@ -49,15 +49,7 @@ export function AppShell() {
       <header className="top">
         <div className="top-in">
           <Link className="brand" to="/">
-            <svg viewBox="0 0 32 32" fill="none" aria-hidden="true">
-              <path
-                stroke="currentColor"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth="2.4"
-                d="M8.5 16h5m0 0 8.5-5.75M13.5 16l8.5 5.75M13.5 16H22M30.758 16c0 8.15-6.607 14.758-14.758 14.758-8.15 0-14.758-6.607-14.758-14.758C1.242 7.85 7.85 1.242 16 1.242c8.15 0 14.758 6.608 14.758 14.758Z"
-              />
-            </svg>
+            <AgentLbLogo size={22} />
             agent-lb
           </Link>
           <nav className="nav" aria-label="Primary">

@@ -160,6 +160,44 @@
 .lb .add-more .btn {
   gap: 7px;
 }
+.lb .first-run ol {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card);
+  counter-reset: step;
+}
+.lb .first-run li {
+  display: grid;
+  gap: 8px;
+  align-content: start;
+  justify-items: start;
+  padding: 20px;
+  counter-increment: step;
+}
+.lb .first-run li + li {
+  border-left: 1px solid var(--line);
+}
+.lb .first-run li::before {
+  content: counter(step);
+  font: 500 11.5px var(--mono);
+  color: var(--ink-2);
+}
+.lb .first-run p {
+  color: var(--ink-2);
+  font-size: 13px;
+  margin-bottom: 4px;
+}
+@media (max-width: 900px) {
+  .lb .first-run ol {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lb .first-run li + li {
+    border-left: 0;
+    border-top: 1px solid var(--line);
+  }
+}
 @media (max-width: 720px) {
   .lb .lim .u.m {
     display: inline;

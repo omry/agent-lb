@@ -7,7 +7,7 @@ import { usePools, useStickySessions } from "@/lb/api";
 import { clock } from "@/lb/format";
 import { ModelChip, Panel, Section, Seg, SidePanel } from "@/lb/kit/primitives";
 import { ProviderMark } from "@/lb/kit/provider-mark";
-import { poolProvider, providerMark } from "@/lb/kit/provider-mark-helpers";
+import { poolLabel, poolProvider, providerMark } from "@/lb/kit/provider-mark-helpers";
 import {
   localMidnight,
   poolPaceText,
@@ -21,7 +21,7 @@ import {
   useTodaySummary,
 } from "./data";
 
-function PipelineStages() {
+function PipelineStages({ routed }: { routed: boolean }) {
   const decisions = useRouteDecisions(localMidnight());
   const policy = useRoutingPolicy();
   const receipts = useTodaySummary();
@@ -60,46 +60,59 @@ function PipelineStages() {
     </div>
   );
   return (
-    <div className="flow">
+    <div className={`flow${routed ? "" : " direct"}`}>
       {stage(
-        "1 · task",
-        "A task comes in",
-        "Each request carries its kind of task, a session and a key.",
+        routed ? "1 · task" : "1 · request",
+        routed ? "A task comes in" : "A request comes in",
+        routed
+          ? "Each request carries its kind of task, a session and a key."
+          : "Each request carries a key and, when the client sends one, a session.",
         <div className="live">
           <span>
-            <b>{(decisions.data?.counts.total ?? rows.length).toLocaleString()}</b> tasks today
-            {decisions.data?.truncated && " (latest 500)"}
-          </span>
-        </div>,
-      )}
-      {arrow}
-      {stage(
-        "2 · Open Factory",
-        "Picks a model and agent",
-        "Goes down the task's list of options, skips any that are over pace or unhealthy, and asks a small, fast decider model to choose.",
-        <div className="live">
-          <span>
-            policy{" "}
             <b>
-              {policy.data?.activeVersion != null ? `v${policy.data.activeVersion}` : "unavailable"}
-            </b>
-          </span>
-          <span>
-            <b>
-              {decisions.data?.counts.noPick ??
-                rows.filter((row) => row.abstained || !row.pick).length}
+              {routed
+                ? (decisions.data?.counts.total ?? rows.length).toLocaleString()
+                : (receipts.data?.totals.requests.toLocaleString() ?? "—")}
             </b>{" "}
-            with no pick
-          </span>
-          <span>
-            decider median <b>{median == null ? "no decider runs yet" : `${median} ms`}</b>
+            {routed ? "tasks" : "requests"} today
+            {routed && decisions.data?.truncated && " (latest 500)"}
           </span>
         </div>,
-        true,
       )}
       {arrow}
+      {routed && (
+        <>
+          {stage(
+            "2 · task router",
+            "Picks a model and agent",
+            "Goes down the task's list of options, skips any that are over pace or unhealthy, and asks a small, fast decider model to choose.",
+            <div className="live">
+              <span>
+                policy{" "}
+                <b>
+                  {policy.data?.activeVersion != null
+                    ? `v${policy.data.activeVersion}`
+                    : "unavailable"}
+                </b>
+              </span>
+              <span>
+                <b>
+                  {decisions.data?.counts.noPick ??
+                    rows.filter((row) => row.abstained || !row.pick).length}
+                </b>{" "}
+                with no pick
+              </span>
+              <span>
+                decider median <b>{median == null ? "no decider runs yet" : `${median} ms`}</b>
+              </span>
+            </div>,
+            true,
+          )}
+          {arrow}
+        </>
+      )}
       {stage(
-        "3 · agent-lb",
+        routed ? "3 · agent-lb" : "2 · agent-lb",
         "Picks an account in the pool",
         "Keeps a session on the account it started on, else weighs accounts by remaining capacity.",
         <div className="live">
@@ -115,7 +128,7 @@ function PipelineStages() {
       )}
       {arrow}
       {stage(
-        "4 · upstream",
+        routed ? "4 · upstream" : "3 · upstream",
         "Serves it and writes a receipt",
         null,
         <>
@@ -208,7 +221,6 @@ function MenuSection() {
             </span>
           </div>
         ))}
-        {menu.isError && <div className="row">Menu unavailable right now.</div>}
       </div>
     </Section>
   );
@@ -218,17 +230,6 @@ function PaceLimits() {
   const menu = useMenu();
   const pools = usePools();
   const poolById = new Map(pools.data?.pools.map((p) => [p.id, p]));
-  const displayNames: Record<string, string> = {
-    "anthropic-general": "Anthropic general",
-    "openai-codex": "OpenAI Codex",
-    cursor: "Cursor",
-    "cursor-models": "Cursor models",
-    "cursor-other": "Cursor · other models",
-    devin: "Devin",
-    muse: "Muse",
-    glm: "GLM",
-    kimi: "Kimi",
-  };
   const classes = Object.entries(menu.data?.classes ?? {}).filter(([, task]) => !task.driver);
   const admittedClasses = (pool: string) =>
     classes
@@ -255,7 +256,7 @@ function PaceLimits() {
             <div className="row" key={name}>
               <span className="c-who who">
                 <ProviderMark id={poolProvider(name)} size={20} />
-                <span className="n">{displayNames[name] ?? name}</span>
+                <span className="n">{poolLabel(name)}</span>
               </span>
               <span className="c-st">{poolPaceText(name, pool.pace, poolById.get(name))}</span>
               <span className="c-gate muted">{admission(name, pool.status)}</span>
@@ -309,7 +310,7 @@ function AccountSelection() {
     <section>
       <div className="sec-h">
         <h2>Account selection</h2>
-        <span className="aside">Step 3 settings</span>
+        <span className="aside">How agent-lb picks an account</span>
       </div>
       <Panel>
         <dl className="dl">
@@ -410,14 +411,15 @@ function AccountSelection() {
 }
 
 export function PipelineTab() {
+  const routed = !!useMenu().data;
   return (
     <>
-      <PipelineStages />
-      <MenuSection />
+      <PipelineStages routed={routed} />
       <div className="two sec">
-        <PaceLimits />
         <AccountSelection />
+        {routed && <PaceLimits />}
       </div>
+      {routed && <MenuSection />}
     </>
   );
 }

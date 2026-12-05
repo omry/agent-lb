@@ -27,3 +27,7 @@ export const providerName = (provider?: string | null) =>
         : provider
           ? provider.charAt(0).toUpperCase() + provider.slice(1)
           : "Other";
+export const USAGE_TABS = [
+  { to: "/usage", label: "Requests", end: true },
+  { to: "/usage/threads", label: "Threads" },
+];

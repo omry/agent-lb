@@ -21,9 +21,8 @@ type Provider =
   | "glm"
   | "openrouter"
   | "abliteration"
-  | "gemini"
-  | "ollama";
-type Tile = { id: Provider; label: string; detail: string; disabled?: boolean };
+  | "gemini";
+type Tile = { id: Provider; label: string; detail: string };
 const groups: { name: string; tiles: Tile[] }[] = [
   {
     name: "Subscriptions",
@@ -49,10 +48,6 @@ const groups: { name: string; tiles: Tile[] }[] = [
       { id: "abliteration", label: "Abliteration", detail: "Paste a key" },
     ],
   },
-  {
-    name: "On this machine",
-    tiles: [{ id: "ollama", label: "Ollama", detail: "Not available yet", disabled: true }],
-  },
 ];
 const labels: Record<Provider, string> = Object.fromEntries(
   groups.flatMap((group) => group.tiles.map((tile) => [tile.id, tile.label])),
@@ -66,7 +61,7 @@ export function AddAccountPage() {
   const [params] = useSearchParams();
   const initial = params.get("provider");
   const [selected, setSelected] = useState<Provider>(
-    groups.flatMap((g) => g.tiles).some((t) => t.id === initial && !t.disabled)
+    groups.flatMap((g) => g.tiles).some((t) => t.id === initial)
       ? (initial as Provider)
       : "anthropic",
   );
@@ -168,8 +163,7 @@ export function AddAccountPage() {
                   <button
                     type="button"
                     key={tile.id}
-                    className={`pt ${selected === tile.id ? "sel" : ""} ${tile.disabled ? "soon" : ""}`}
-                    disabled={tile.disabled}
+                    className={`pt ${selected === tile.id ? "sel" : ""}`}
                     aria-pressed={selected === tile.id}
                     onClick={() => choose(tile.id)}
                   >

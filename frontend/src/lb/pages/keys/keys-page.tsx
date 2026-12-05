@@ -55,12 +55,14 @@ function ConnectClient() {
     configuredAddress && !configuredAddress.includes("<agent-lb-ip-or-dns>")
       ? configuredAddress.replace(/\/$/, "")
       : window.location.origin;
-  const snippet =
-    client === "claude"
-      ? `# from any machine on your private network\nexport ANTHROPIC_BASE_URL=${base}\nexport ANTHROPIC_API_KEY=${placeholder}`
-      : client === "codex"
-        ? `# from any machine on your private network\nexport OPENAI_BASE_URL=${base}/v1\nexport OPENAI_API_KEY=${placeholder}`
-        : `# OpenAI SDK\nexport OPENAI_BASE_URL=${base}/v1\nexport OPENAI_API_KEY=${placeholder}`;
+  const snippet = (
+    {
+      claude: `export ANTHROPIC_BASE_URL=${base}\nexport ANTHROPIC_API_KEY=${placeholder}\nclaude`,
+      codex: `export OPENAI_BASE_URL=${base}/v1\nexport OPENAI_API_KEY=${placeholder}\ncodex`,
+      sdk: `from openai import OpenAI\n\nclient = OpenAI(base_url="${base}/v1", api_key="${placeholder}")`,
+      curl: `curl ${base}/v1/models \\\n  -H "Authorization: Bearer ${placeholder}"`,
+    } as Record<string, string>
+  )[client];
   return (
     <section className="connect keys-connect">
       <div className="top2">
@@ -72,6 +74,7 @@ function ConnectClient() {
             { label: "Claude Code", value: "claude" },
             { label: "Codex", value: "codex" },
             { label: "OpenAI SDK", value: "sdk" },
+            { label: "curl", value: "curl" },
           ]}
         />
       </div>
@@ -128,6 +131,9 @@ export function KeysPage() {
   const [remove, setRemove] = useState<TeamMember | null>(null);
   const [suspend, setSuspend] = useState<TeamMember | null>(null);
   const [onboarding, setOnboarding] = useState<TeamMember | null>(null);
+  const [scriptExpiry] = useState(
+    () => `${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 13)}:00Z`,
+  );
   const members = membersQuery.data ?? [];
   const revoked = (ownerKeys.data ?? apiKeysQuery.data ?? []).filter((key) => !key.isActive);
   const { personal, byMember, runs } = useMemo(() => {
@@ -160,7 +166,6 @@ export function KeysPage() {
         payload: { name: payload.name, expiresAt: payload.expiresAt },
       });
       setCreated(result.key);
-
 
       const restrictions: ApiKeyUpdateRequest = { ...payload };
       delete restrictions.name;
@@ -290,13 +295,15 @@ export function KeysPage() {
               {...actions}
             />
           ))}
-          <OwnerGroup
-            name="Run keys"
-            detail={`expiry within 7 days or of- name · ${keyCount(runs.length)} live`}
-            keys={runs}
-            onRevokeAll={runs.length > 0 ? () => setRevokeRuns(true) : undefined}
-            {...actions}
-          />
+          {runs.length > 0 && (
+            <OwnerGroup
+              name="Short-lived keys"
+              detail={`expire within 7 days · ${keyCount(runs.length)} live`}
+              keys={runs}
+              onRevokeAll={() => setRevokeRuns(true)}
+              {...actions}
+            />
+          )}
           {revoked.length > 0 && (
             <>
               <button
@@ -327,13 +334,13 @@ export function KeysPage() {
           Add team member
         </button>
         <div className="qline">
-          <span>Run keys from a script:</span>
+          <span>Short-lived keys from a script:</span>
           <code>
             POST {typeof window === "undefined" ? "" : window.location.origin}
             /api/api-keys{" "}
             {JSON.stringify({
-              name: "of-eval · arm-d",
-              expires_at: "2026-09-26T14:00Z",
+              name: "nightly-eval",
+              expires_at: scriptExpiry,
               limits: [
                 {
                   limit_type: "cost_usd",
@@ -412,10 +419,10 @@ export function KeysPage() {
       />
       <ConfirmDialog
         open={revoke !== null || revokeRuns}
-        title={revokeRuns ? "Revoke all run keys?" : `Revoke ${revoke?.name ?? "key"}?`}
+        title={revokeRuns ? "Revoke all short-lived keys?" : `Revoke ${revoke?.name ?? "key"}?`}
         description={
           revokeRuns
-            ? `This will stop ${runs.filter((key) => key.isActive).length} run keys immediately.`
+            ? `This will stop ${runs.filter((key) => key.isActive).length} short-lived keys immediately.`
             : `The key ${revoke?.name ?? ""} will stop working immediately.`
         }
         confirmLabel="Revoke"

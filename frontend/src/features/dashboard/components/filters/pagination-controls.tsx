@@ -11,7 +11,7 @@ import {
 
 const PAGE_SIZE_OPTIONS = [10, 25, 50, 100];
 
-export type PaginationControlsProps = {
+type PaginationControlsProps = {
   total: number;
   limit: number;
   offset: number;
