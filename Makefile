@@ -1,7 +1,7 @@
 PYTEST_ARGS := -v -ra -o faulthandler_timeout=300 -o faulthandler_exit_on_timeout=true --timeout=180 --timeout-method=thread --durations=20
 POSTGRES_TEST_DATABASE_URL ?=
 CI_RUN_ID := $(shell date +%s)-$(shell echo $$$$)
-CI_IMAGE ?= ghcr.io/aneym/agent-lb-ci:$(CI_RUN_ID)
+CI_IMAGE ?= ghcr.io/rails-so/agent-lb-ci:$(CI_RUN_ID)
 CI_BASE_REF ?= origin/main
 CI_HEAD_REF ?=
 CI_EVENT_PATH ?=
@@ -14,7 +14,8 @@ SHELL := /bin/bash
 help:
 	@printf '%s\n' \
 	  'Common targets:' \
-	  '  make lint                    native ruff, modcheck, and architecture checks' \
+	  '  make lint                    native ruff, oxlint, typecheck, and architecture checks' \
+	  '  make guards                  OSS hygiene, 20 KB file-size cap, and test policy checks' \
 	  '  make architecture-check      proxy architecture fitness ratchets' \
 	  '  make test-floor              kept-floor pytest guards, same as CI' \
 	  '  make package                 build and verify sdist/wheel' \
@@ -29,9 +30,14 @@ frontend-install:
 frontend-build: frontend-install
 	cd frontend && bun run build
 
-.PHONY: lint architecture-check
+.PHONY: lint guards architecture-check
 lint:
 	$(PYTHON_BIN) scripts/lint.py --changed
+
+guards:
+	$(PYTHON_BIN) scripts/check_oss_hygiene.py --all
+	$(PYTHON_BIN) scripts/check_file_size.py --all
+	$(PYTHON_BIN) scripts/check_test_policy.py
 
 architecture-check:
 	$(PYTHON_BIN) scripts/check_proxy_architecture.py
@@ -81,7 +87,7 @@ docker:
 	fi
 
 .PHONY: ci-fast ci ci-targets ci-doctor menubar-build
-ci-fast: lint test-floor package
+ci-fast: lint guards test-floor package
 
 CI_TARGETS := frontend-build \
 	lint test-floor test-e2e \

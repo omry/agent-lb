@@ -1,3 +1,4 @@
+from app.core.balancer.exclusions import drop_excluded
 from app.core.balancer.failures import (
     ACCOUNT_ON_HOLD_REASON,
     DEAD_REFRESH_GRANT_REASONS,
@@ -15,7 +16,6 @@ from app.core.balancer.failures import (
     handle_rate_limit,
     permanent_failure_reason,
 )
-from app.core.balancer.exclusions import drop_excluded
 from app.core.balancer.logic import select_account
 from app.core.balancer.state import (
     HEALTH_TIER_DRAINING,

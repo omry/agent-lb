@@ -1,16 +1,16 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import socket
 import subprocess
 import sys
 import time
-import json
 from pathlib import Path
 
-from app.core.thread_delivery import send
 from app.core.config.service_database import LOCAL_DATABASE_URL, primary_database_url
+from app.core.thread_delivery import send
 
 
 def receipt_count(url: str, minutes: int) -> int:

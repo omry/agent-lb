@@ -10,7 +10,6 @@ import tomllib
 from pathlib import Path
 from urllib.parse import urlsplit
 
-
 CANONICAL_SERVERS = {
     "exa": {"url": "https://mcp.exa.ai/mcp"},
 }

@@ -9,7 +9,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.utils.time import utcnow
 from app.db.models import Account, UsageHistory
 from app.db.request_models import ApiKey, ApiKeyAccountAssignment, ApiKeyLimit, LimitType
-from app.modules.api_keys.repository_data import _UNSET, ApiKeyUsageSummary, ReservationResult, UsageReservationData, UsageReservationItemData, _Unset  # noqa: I001  # fmt: skip
+from app.modules.api_keys.repository_data import (  # noqa: I001  # fmt: skip
+    _UNSET,
+    ApiKeyUsageSummary,
+    ReservationResult,
+    UsageReservationData,
+    UsageReservationItemData,
+    _Unset,
+)
 from app.modules.api_keys.repository_protocol import ApiKeysRepositoryProtocol
 from app.modules.api_keys.service import ApiKeysService
 from app.modules.api_keys.service_data import ApiKeyCreateData, LimitRuleInput

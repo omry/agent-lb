@@ -14,7 +14,6 @@ from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from app.lb_caller_key import caller_key_headers
-
 from app.status_projection import _model_observation, _optional_text, _project_account, _provider_summaries, _text
 
 SCHEMA_VERSION = 1

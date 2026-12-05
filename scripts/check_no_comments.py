@@ -2,27 +2,18 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import importlib.machinery
-import importlib.util
 import io
-import os
 import re
-import shutil
 import subprocess
 import sys
 import tokenize
 from pathlib import Path, PurePosixPath
-from types import ModuleType, SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_GATE_CANDIDATES = (
-    str(Path.home() / "repos" / "agent-rails" / "tools" / "gate"),
-    "/Volumes/StudioExt/repos/agent-rails/tools/gate",
-)
-
+VENDORED = re.compile(r"(^|/)(vendor|node_modules|dist|build|\.venv)/")
+EXTENSIONS = {".py", ".sh"}
 HASH_NAMES = {"Dockerfile", "Containerfile", "Makefile", "GNUmakefile", "Caddyfile"}
-ALIASES = {".bash": ".sh", ".zsh": ".sh", ".mk": ".sh", ".cjs": ".js", ".pyi": ".py"}
+ALIASES = {".bash": ".sh", ".zsh": ".sh", ".mk": ".sh", ".pyi": ".py"}
 
 DIRECTIVE = re.compile(
     r"""^(?:
@@ -59,23 +50,7 @@ GENERATED_BY = re.compile(r"\bgenerated\s+by\s+[`\"']?([\w./\-]+)", re.I)
 FIX = "delete it, and fix the hack it excuses or encode its constraint as a type, runtime check or lint rule"
 
 
-def _resolve_gate(explicit: str | None) -> Path | None:
-    candidates: list[str] = []
-    if explicit:
-        candidates.append(explicit)
-    if env_gate := os.environ.get("AGENT_RAILS_GATE_DIR"):
-        candidates.append(env_gate)
-    candidates.extend(DEFAULT_GATE_CANDIDATES)
-    if modcheck := shutil.which("modcheck"):
-        candidates.append(str(Path(modcheck).resolve().parent))
-    for item in candidates:
-        gate = Path(item)
-        if (gate / "no-new-comments").is_file():
-            return gate
-    return None
-
-
-def _fallback_comments(text: str, suffix: str):
+def _comments(text: str, suffix: str):
     if suffix == ".py":
         try:
             tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
@@ -90,36 +65,6 @@ def _fallback_comments(text: str, suffix: str):
             stripped = line.lstrip()
             if stripped.startswith("#"):
                 yield idx, idx, stripped[1:]
-
-
-def _fallback_tokenizer() -> ModuleType | SimpleNamespace:
-    class _PolicyError(Exception):
-        pass
-
-    return SimpleNamespace(
-        UPSTREAM=".upstream-pins",
-        PolicyError=_PolicyError,
-        VENDORED=re.compile(r"(^|/)(vendor|node_modules|dist|build|\.venv)/"),
-        EXTENSIONS={".py", ".sh"},
-        manifest=lambda _name, _body: {},
-        comments=_fallback_comments,
-    )
-
-
-def load_tokenizer(gate: Path | None) -> ModuleType | SimpleNamespace:
-    if gate is None:
-        return _fallback_tokenizer()
-    source = gate / "no-new-comments"
-    if not source.is_file():
-        return _fallback_tokenizer()
-    sys.path.insert(0, str(gate))
-    loader = importlib.machinery.SourceFileLoader("no_new_comments", str(source))
-    spec = importlib.util.spec_from_loader("no_new_comments", loader)
-    if spec is None:
-        return _fallback_tokenizer()
-    module = importlib.util.module_from_spec(spec)
-    loader.exec_module(module)
-    return module
 
 
 def git(*args: str) -> bytes:
@@ -147,25 +92,10 @@ def tracked(staged: bool) -> dict[str, bytes]:
     return contents
 
 
-def pinned(files: dict[str, bytes], tokenizer: ModuleType) -> set[str]:
-    exempt = set()
-    for name, data in files.items():
-        if PurePosixPath(name).name != tokenizer.UPSTREAM:
-            continue
-        try:
-            listed = tokenizer.manifest(name, data.decode("utf-8", "replace"))
-        except tokenizer.PolicyError:
-            continue
-        for path, digest in listed.items():
-            if path in files and hashlib.sha256(files[path]).hexdigest() == digest:
-                exempt.add(path)
-    return exempt
-
-
-def language(path: str, text: str, extensions: set[str]) -> str | None:
+def language(path: str, text: str) -> str | None:
     pure = PurePosixPath(path)
     suffix = ALIASES.get(pure.suffix, pure.suffix)
-    if suffix in extensions:
+    if suffix in EXTENSIONS:
         return suffix
     if pure.name in HASH_NAMES or pure.name.startswith(("Dockerfile.", "Containerfile.")):
         return ".sh"
@@ -190,34 +120,28 @@ def allowed(body: str, line: int) -> bool:
     return all(DIRECTIVE.match(part) for part in parts if part)
 
 
-def violations(files: dict[str, bytes], tokenizer: ModuleType):
-    exempt = pinned(files, tokenizer)
+def violations(files: dict[str, bytes]):
     for path in sorted(files):
-        if path in exempt or tokenizer.VENDORED.search(path):
+        if VENDORED.search(path):
             continue
         try:
             text = files[path].decode("utf-8")
         except UnicodeDecodeError:
             continue
-        suffix = language(path, text, tokenizer.EXTENSIONS)
+        suffix = language(path, text)
         if suffix is None or generated(text, files):
             continue
-        rows = text.splitlines()
-        for first, _last, body in tokenizer.comments(text, suffix):
+        for first, _last, body in _comments(text, suffix):
             if allowed(body, first):
                 continue
-            docstring = suffix == ".py" and f"#{body}" not in rows[first - 1]
-            kind = "docstring" if docstring else "comment"
-            yield f"{path}:{first}: {kind} outside the keep list (shebang, license, lint/type directive, generated marker); fix: {FIX}"
+            yield f"{path}:{first}: comment outside the keep list (shebang, license, lint/type directive, generated marker); fix: {FIX}"
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Refuse every code comment outside the keep list.")
     parser.add_argument("--staged", action="store_true")
-    parser.add_argument("--gate", default=None)
     args = parser.parse_args()
-    tokenizer = load_tokenizer(_resolve_gate(args.gate))
-    found = list(violations(tracked(args.staged), tokenizer))
+    found = list(violations(tracked(args.staged)))
     for line in found:
         print(line, file=sys.stderr)
     if found:

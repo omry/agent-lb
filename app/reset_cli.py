@@ -9,7 +9,6 @@ from urllib.parse import quote
 from urllib.request import ProxyHandler, Request, build_opener
 
 from app.lb_caller_key import caller_key_headers
-
 from app.status_cli import DEFAULT_BASE_URL, NoRedirect, StatusObservationError, validated_base_url
 
 

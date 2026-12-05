@@ -12,7 +12,15 @@ from app.core.utils.time import from_epoch_seconds, utcnow
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory, UsageHistory
 from app.db.request_models import AccountLimitWarmup
 from app.modules.accounts.credits import OPENROUTER_CREDITS_QUOTA_KEY
-from app.modules.accounts.schemas import AccountAdditionalQuota, AccountAuthStatus, AccountFableScopedWeekly, AccountIdentityMismatch, AccountLimitWarmupStatus, AccountSubscriptionLedger, AccountTokenStatus  # noqa: I001  # fmt: skip
+from app.modules.accounts.schemas import (  # noqa: I001  # fmt: skip
+    AccountAdditionalQuota,
+    AccountAuthStatus,
+    AccountFableScopedWeekly,
+    AccountIdentityMismatch,
+    AccountLimitWarmupStatus,
+    AccountSubscriptionLedger,
+    AccountTokenStatus,
+)
 from app.modules.accounts.subscription_status import is_subscription_usable, normalize_subscription_status
 from app.modules.usage.additional_quota_keys import raw_model_ids_for_quota_key
 from app.modules.usage.identity_mismatch import get_identity_mismatch

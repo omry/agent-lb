@@ -61,21 +61,6 @@ def _find_ruff() -> list[str]:
     raise RuntimeError("ruff not found (expected .venv/bin/ruff, ruff on PATH, or uv)")
 
 
-def _find_modcheck() -> str | None:
-    if found := shutil.which("modcheck"):
-        return found
-    for base in (
-        os.environ.get("AGENT_RAILS_GATE_DIR", ""),
-        str(Path.home() / "repos" / "agent-rails" / "tools" / "gate"),
-        "/Volumes/StudioExt/repos/agent-rails/tools/gate",
-    ):
-        if base:
-            candidate = Path(base) / "modcheck"
-            if candidate.is_file() and os.access(candidate, os.X_OK):
-                return str(candidate)
-    return None
-
-
 def _find_python() -> str:
     for root in _venv_roots():
         venv_python = root / ".venv" / "bin" / "python"
@@ -98,7 +83,7 @@ def _is_python_target(rel: str) -> bool:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Native lint runner for agent-lb.")
+    parser = argparse.ArgumentParser(description="Self-contained OSS lint runner for agent-lb.")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--changed", action="store_true")
     group.add_argument("--staged", action="store_true")
@@ -123,15 +108,6 @@ def main(argv: list[str] | None = None) -> int:
 
     if py_targets:
         rc |= _run("ruff check", [*ruff_cmd, "check", *py_targets])
-
-    if modcheck := _find_modcheck():
-        if mode == "staged":
-            mc_args = [modcheck, "--staged", "--repo", str(ROOT)]
-        elif mode == "all":
-            mc_args = [modcheck, "--tree", "--repo", str(ROOT)]
-        else:
-            mc_args = [modcheck, "--base", args.base, "--rev", "HEAD", "--repo", str(ROOT)]
-        rc |= _run("modcheck", mc_args)
 
     proxy_touched = mode == "all" or any(
         rel == prefix or rel.startswith(prefix) for rel in changed for prefix in PROXY_ARCH_PREFIXES

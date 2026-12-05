@@ -41,7 +41,6 @@ d = json.load(sys.stdin)
 rows = d if isinstance(d, list) else d.get("accounts", d.get("data", []))
 for a in rows:
     provider = a.get("provider")
-    # Legacy OpenAI accounts may omit provider (default) or carry null/"".
     if provider in (None, "", "openai"):
         sub = (a.get("subscription") or {}).get("status") or "-"
         state = a.get("status", "?")

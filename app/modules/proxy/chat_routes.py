@@ -33,6 +33,7 @@ from app.modules.proxy.cursor_streams import (
     is_cursor_compat_client,
     stream_with_cursor_usage_fallback,
 )
+from app.modules.proxy.pre_attempt_timing import PreAttemptTimer
 from app.modules.proxy.request_admission import enforce_request_limits, opportunistic_admission_denial
 from app.modules.proxy.request_policy import (
     apply_api_key_enforcement,
@@ -42,7 +43,6 @@ from app.modules.proxy.request_policy import (
     openai_validation_error,
     validate_model_access,
 )
-from app.modules.proxy.pre_attempt_timing import PreAttemptTimer
 from app.modules.proxy.reservations import effective_model_for_api_key, release_reservation
 from app.modules.proxy.response_errors import logged_error_json_response, mask_previous_response_not_found_error
 from app.modules.proxy.stream_iteration import prepend_first

@@ -6,11 +6,10 @@ import re
 from pathlib import Path
 from typing import Any
 
+import hookd_install  # type: ignore[missing-import]
 from policy_hook_groups import foldable_groups, is_dispatch_hook, keep_config_order, matcher_key, unfold_shared  # type: ignore[missing-import]  # fmt: skip
 from policy_inventory import DISPATCH_INPROC  # type: ignore[missing-import]
 from policy_layout import DISPATCH_EVENTS, DISPATCH_REGISTRY, DISPATCH_REV, DISPATCH_SCRIPT  # type: ignore[missing-import]  # fmt: skip
-
-import hookd_install  # type: ignore[missing-import]
 
 
 def registry_problem(registry: Any) -> str | None:

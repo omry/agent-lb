@@ -1,60 +1,26 @@
 #!/bin/sh
 set -eu
 
-resolve_gate() {
-    for candidate in \
-        "${AGENT_RAILS_GATE_DIR:-}" \
-        "$HOME/repos/agent-rails/tools/gate" \
-        /Volumes/StudioExt/repos/agent-rails/tools/gate
-    do
-        if [ -n "$candidate" ] && [ -d "$candidate" ]; then
-            printf '%s\n' "$candidate"
-            return 0
-        fi
-    done
-    if command -v modcheck >/dev/null 2>&1; then
-        resolved=$(readlink -f "$(command -v modcheck)" 2>/dev/null || command -v modcheck)
-        dir=$(dirname "$resolved")
-        if [ -d "$dir" ]; then
-            printf '%s\n' "$dir"
-            return 0
-        fi
-    fi
-    return 0
-}
-
-gate=$(resolve_gate)
-
 usage() {
-  printf '%s\n' 'usage: ./check [--staged|--full]' >&2
+  printf '%s\n' 'usage: ./check [--changed|--staged|--all|--full]' >&2
 }
 
-mode=all
+mode=changed
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --changed) mode=changed ;;
     --staged) mode=staged ;;
+    --all) mode=all ;;
     --full) mode=full ;;
+    -h|--help) usage; exit 0 ;;
     *) usage; exit 2 ;;
   esac
   shift
 done
 
-if [ -n "$gate" ] && [ -x "$gate/css-changed" ]; then
-    if [ "$mode" = staged ]; then
-        "$gate/css-changed" --staged
-    else
-        "$gate/css-changed"
-    fi
-fi
-
-if [ -f atoms.toml ] && command -v atoms >/dev/null 2>&1; then
-    atoms validate --repo . --base origin/main
-fi
-
-if [ "$mode" = staged ]; then
-    python3 scripts/test_guard.py --staged
-else
-    python3 scripts/test_guard.py --base origin/main
+PYTHON_BIN=python3
+if [ -x .venv/bin/python ]; then
+  PYTHON_BIN=.venv/bin/python
 fi
 
 run_step() {
@@ -70,24 +36,39 @@ run_step() {
   return "$result"
 }
 
-if [ "$mode" = staged ]; then
-  run_step 'lint staged' python3 scripts/lint.py --staged
-  run_step 'no comments' python3 scripts/check_no_comments.py --staged ${gate:+--gate "$gate"}
-else
-  run_step 'make lint' make lint
-  run_step 'no comments' python3 scripts/check_no_comments.py ${gate:+--gate "$gate"}
-fi
-if [ "$mode" = full ]; then
-  run_step 'make architecture-check' make architecture-check
-  run_step 'make test-floor' make test-floor
-fi
-if [ -n "$gate" ] && [ -x "$gate/filecap" ]; then
-  if [ "$mode" = staged ]; then
-    run_step 'filecap check' "$gate/filecap" check --staged
-  else
-    run_step 'filecap check' "$gate/filecap" check --rev HEAD
-  fi
-fi
-if command -v feature-map >/dev/null 2>&1; then
-  run_step 'feature-map check' feature-map check --repo .
-fi
+case "$mode" in
+  staged)
+    run_step 'lint (staged)' "$PYTHON_BIN" scripts/lint.py --staged
+    run_step 'oss hygiene (staged)' "$PYTHON_BIN" scripts/check_oss_hygiene.py --staged
+    run_step 'file size (staged)' "$PYTHON_BIN" scripts/check_file_size.py --staged
+    run_step 'test policy (staged)' "$PYTHON_BIN" scripts/check_test_policy.py --staged
+    run_step 'no comments (staged)' "$PYTHON_BIN" scripts/check_no_comments.py --staged
+    if command -v gitleaks >/dev/null 2>&1; then
+      run_step 'gitleaks (staged)' gitleaks git --staged --no-banner --redact
+    fi
+    ;;
+  changed)
+    run_step 'lint (changed)' "$PYTHON_BIN" scripts/lint.py --changed
+    run_step 'oss hygiene (changed)' "$PYTHON_BIN" scripts/check_oss_hygiene.py --changed
+    run_step 'file size (changed)' "$PYTHON_BIN" scripts/check_file_size.py --changed
+    run_step 'test policy' "$PYTHON_BIN" scripts/check_test_policy.py
+    run_step 'no comments' "$PYTHON_BIN" scripts/check_no_comments.py
+    if command -v gitleaks >/dev/null 2>&1 && git rev-parse --verify origin/main >/dev/null 2>&1; then
+      run_step 'gitleaks (diff)' gitleaks git --log-opts="origin/main..HEAD" --no-banner --redact
+    fi
+    ;;
+  all|full)
+    run_step 'lint (all)' "$PYTHON_BIN" scripts/lint.py --all
+    run_step 'oss hygiene (all)' "$PYTHON_BIN" scripts/check_oss_hygiene.py --all
+    run_step 'file size (all)' "$PYTHON_BIN" scripts/check_file_size.py --all
+    run_step 'test policy' "$PYTHON_BIN" scripts/check_test_policy.py
+    run_step 'no comments' "$PYTHON_BIN" scripts/check_no_comments.py
+    run_step 'architecture check' make architecture-check
+    if command -v gitleaks >/dev/null 2>&1 && git rev-parse --verify origin/main >/dev/null 2>&1; then
+      run_step 'gitleaks (diff)' gitleaks git --log-opts="origin/main..HEAD" --no-banner --redact
+    fi
+    if [ "$mode" = full ]; then
+      run_step 'test floor' make test-floor
+    fi
+    ;;
+esac

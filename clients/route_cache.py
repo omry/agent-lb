@@ -10,7 +10,6 @@ from typing import Any
 
 from route_storage import atomic_write  # pyrefly: ignore [missing-import]
 
-
 ERROR_BODY_CAP = 65536
 
 
