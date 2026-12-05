@@ -6,6 +6,7 @@ import type { AccountSummarySchema } from "@/features/accounts/schemas";
 import { type Pool, type PoolWindow, type SeatAccount, type SeatQuotaWindow } from "../../api";
 import { accountLabel, compact, money } from "../../format";
 import { usePrivacyStore } from "@/hooks/use-privacy";
+import { SEAT_VENDORS, accountName, seatName, seatStatus } from "./provider-row-helpers";
 
 import { ProviderMark } from "../../kit/provider-mark";
 import { poolProvider, providerMark, vendorName } from "../../kit/provider-mark-helpers";
@@ -39,7 +40,6 @@ const poolModels: Record<string, string> = {
   muse: "Muse seat",
   gemini: "gemini-4-neon · T3 on ax102",
 };
-export const SEAT_VENDORS = ["cursor", "devin", "muse"];
 const ET = "America/New_York";
 
 function etWhen(iso: string, now: number) {
@@ -92,7 +92,6 @@ function MeterStack({ children }: { children: ReactNode }) {
   return <div style={{ display: "grid", gap: 10, minWidth: 0 }}>{children}</div>;
 }
 
-export const accountName = (a: Account) => accountLabel(a, usePrivacyStore.getState().blurred);
 function seatPoolMeters(pool: Pool, now: number) {
   const windows = pool.windows;
   const vendor = pool.provider;
@@ -407,19 +406,6 @@ export function ProxyAccountRow({
     />
   );
 }
-export function seatStatus(a: SeatAccount) {
-  if (a.status) return a.status;
-  if (!a.enabled) return "paused";
-  if (a.authOk === false) return "reauth_required";
-  return a.ready ? "active" : "rate_limited";
-}
-export function seatName(a: SeatAccount) {
-  return `${vendorName(a.vendor)} · ${a.planLabel || a.tier || "seat"}`;
-}
-function primaryWindow(a: SeatAccount) {
-  const windows = a.quota?.windows ?? [];
-  return windows.find((w) => w.id === a.quota?.primaryWindowId) ?? windows[0] ?? null;
-}
 function SeatToday({ today, vendor }: { today?: SeatAccount["today"]; vendor: string }) {
   if (!today) return <span className="num">—</span>;
   const tokens =
@@ -536,9 +522,4 @@ export function SeatAccountRow({ a }: { a: SeatAccount }) {
       today={<SeatToday today={a.today} vendor={a.vendor} />}
     />
   );
-}
-export function seatSortKey(a: SeatAccount, sort: string) {
-  const primary = primaryWindow(a);
-  if (sort === "left") return -(primary?.remainingPercent ?? -1);
-  return new Date(a.statusResetAt || primary?.resetsAt || "9999-01-01").getTime();
 }

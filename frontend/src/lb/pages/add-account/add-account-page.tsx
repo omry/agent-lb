@@ -91,6 +91,7 @@ export function AddAccountPage() {
       await accounts.probeMutation.mutateAsync({ accountId: id });
       await accounts.accountsQuery.refetch();
     } catch {
+      return;
     } finally {
       setReading(false);
     }

@@ -21,16 +21,14 @@ import {
 } from "../../kit/primitives";
 import { RoutingDashboard } from "@/features/dashboard/components/routing-dashboard";
 import { useAccountPlan } from "@/features/dashboard/use-account-plan";
+import { PoolRow, ProxyAccountRow, SeatAccountRow } from "./provider-rows";
 import {
-  PoolRow,
-  ProxyAccountRow,
-  SeatAccountRow,
   SEAT_VENDORS,
   accountName,
   seatStatus,
   seatName,
   seatSortKey,
-} from "./provider-rows";
+} from "./provider-row-helpers";
 
 function durationWords(milliseconds: number) {
   const minutes = Math.max(0, Math.ceil(milliseconds / 60_000));

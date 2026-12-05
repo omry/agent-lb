@@ -6,7 +6,7 @@ import { ProviderMark } from "../../kit/provider-mark";
 import { Section, Seg, ModelChip } from "../../kit/primitives";
 import { number, percent, usageMoney, displayAccount, markFor, providerName } from "./usage-format";
 
-export const groups = ["account", "pool", "key", "session", "model", "day"] as const;
+const groups = ["account", "pool", "key", "session", "model", "day"] as const;
 export type Group = (typeof groups)[number];
 
 export function Breakdown({

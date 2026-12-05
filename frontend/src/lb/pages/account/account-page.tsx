@@ -273,7 +273,7 @@ export function AccountPage() {
       setExportData(await mutations.exportAuthMutation.mutateAsync(accountId));
       setExportOpen(true);
     } catch {
-
+      return;
     }
   };
   const saveAlias = async () => {
@@ -281,7 +281,7 @@ export function AccountPage() {
       await mutations.setAliasMutation.mutateAsync({ accountId, alias: alias.trim() || null });
       setRenameOpen(false);
     } catch {
-
+      return;
     }
   };
   const remove = async () => {
@@ -289,7 +289,7 @@ export function AccountPage() {
       await mutations.deleteMutation.mutateAsync({ accountId, deleteHistory: false });
       navigate("/");
     } catch {
-
+      return;
     }
   };
   return (

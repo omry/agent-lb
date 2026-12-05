@@ -191,7 +191,7 @@ export function KeysPage() {
       setCreated(result.key);
       refresh();
     } catch {
-
+      return;
     }
   };
   const confirmRevoke = async () => {
@@ -202,7 +202,7 @@ export function KeysPage() {
       setRevokeRuns(false);
       refresh();
     } catch {
-
+      return;
     }
   };
   const submitMember = async (payload: TeamMemberCreateRequest | TeamMemberUpdateRequest) => {
@@ -219,7 +219,7 @@ export function KeysPage() {
       setCreated(result.key);
       refresh();
     } catch {
-
+      return;
     }
   };
   const error = [

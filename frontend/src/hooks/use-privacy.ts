@@ -23,7 +23,7 @@ function persist(value: boolean): void {
   try {
     window.localStorage.setItem(PRIVACY_STORAGE_KEY, value ? "1" : "0");
   } catch {
-
+    return;
   }
 }
 

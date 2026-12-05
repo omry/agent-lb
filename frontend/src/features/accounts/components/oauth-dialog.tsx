@@ -136,7 +136,7 @@ function ManualCallbackInputBody({
       await onSubmit(callbackUrl.trim());
       setCallbackUrl("");
     } catch {
-
+      return;
     } finally {
       setSubmitting(false);
     }

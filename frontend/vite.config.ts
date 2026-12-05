@@ -13,7 +13,8 @@ const manualChunkPackages: Record<string, string[]> = {
   "vendor-react": ["react", "react-dom", "react-router-dom"],
   "vendor-query": ["@tanstack/react-query"],
   "vendor-charts": ["recharts"],
-  "vendor-ui": ["radix-ui"],
+  "vendor-ui": ["radix-ui", "@radix-ui", "lucide-react", "sonner"],
+  "vendor-forms": ["zod", "react-hook-form", "@hookform", "date-fns", "react-day-picker", "input-otp", "zustand"],
 };
 
 function manualChunks(id: string): string | undefined {
