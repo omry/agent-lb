@@ -1,8 +1,5 @@
 import Foundation
 
-
-
-
 enum ProviderScope: String, CaseIterable, Sendable {
   static let allCases: [ProviderScope] = [.all, .openai, .anthropic, .google, .cursor, .devin, .other]
   case all
@@ -13,7 +10,6 @@ enum ProviderScope: String, CaseIterable, Sendable {
   case devin
   case muse
   case other
-
 
   var label: String {
     switch self {
@@ -53,8 +49,6 @@ enum ProviderScope: String, CaseIterable, Sendable {
     return provider == rawValue
   }
 
-
-
   var providerParam: String? {
     self == .all ? nil : rawValue
   }
@@ -62,7 +56,6 @@ enum ProviderScope: String, CaseIterable, Sendable {
   func filter(_ accounts: [Account]) -> [Account] {
     accounts.filter { includes($0) }
   }
-
 
   static func counts(in accounts: [Account], seats: [SeatAccount] = []) -> [ProviderScope: Int] {
     var counts = Dictionary(uniqueKeysWithValues: allCases.map { ($0, 0) })
@@ -81,42 +74,23 @@ enum ProviderScope: String, CaseIterable, Sendable {
     return counts
   }
 
-
-
   enum Window: Sendable {
     case primary, secondary
   }
 
-
-
-
   struct ScopedPoolWindow: Equatable, Sendable {
     let usage: UsageWindow
-
-
 
     let recoveredCredits: Double?
   }
 
-
-
   struct AccountReset: Equatable, Sendable {
-
     let accountId: String
     let displayName: String
     let resetAt: Date
 
     let recoveredCredits: Double?
   }
-
-
-
-
-
-
-
-
-
 
   static func summarizeWindow(
     _ accounts: [Account], window: Window, now: Date
@@ -139,8 +113,6 @@ enum ProviderScope: String, CaseIterable, Sendable {
         earliestReset = reset
       }
     }
-
-
 
     var recovered: Double?
     if let earliest = earliestReset {
@@ -168,8 +140,6 @@ enum ProviderScope: String, CaseIterable, Sendable {
     )
   }
 
-
-
   static func resetSchedule(
     _ accounts: [Account], window: Window, now: Date
   ) -> [AccountReset] {
@@ -194,8 +164,6 @@ enum ProviderScope: String, CaseIterable, Sendable {
         return $0.displayName.lowercased() < $1.displayName.lowercased()
       }
   }
-
-
 
   private static func windowCredits(
     of account: Account, window: Window

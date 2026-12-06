@@ -1,19 +1,8 @@
 import Darwin
 import Foundation
 
-
-
-
-
 enum SingleInstanceGuard {
-
-
   nonisolated(unsafe) private static var lockFileDescriptor: Int32 = -1
-
-
-
-
-
 
   @discardableResult
   static func acquire(lockURL: URL, attempts: Int = 10, retryDelay: TimeInterval = 0.5) -> Bool {
@@ -39,8 +28,6 @@ enum SingleInstanceGuard {
     return false
   }
 
-
-
   static func defaultLockURL() -> URL {
     let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
       ?? FileManager.default.homeDirectoryForCurrentUser
@@ -48,14 +35,5 @@ enum SingleInstanceGuard {
     let directory = appSupport.appendingPathComponent("AgentLB", isDirectory: true)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory.appendingPathComponent("menubar.lock")
-  }
-
-
-
-  static func releaseForTesting() {
-    guard lockFileDescriptor >= 0 else { return }
-    flock(lockFileDescriptor, LOCK_UN)
-    close(lockFileDescriptor)
-    lockFileDescriptor = -1
   }
 }

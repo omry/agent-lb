@@ -1,7 +1,5 @@
 import Foundation
 
-
-
 enum APIError: Error, @unchecked Sendable {
   case serviceDown
   case timeout
@@ -41,8 +39,6 @@ private enum ServiceLocality {
   }
 }
 
-
-
 struct APIClient: @unchecked Sendable {
   let base: URL
   let isRemote: Bool
@@ -72,17 +68,12 @@ struct APIClient: @unchecked Sendable {
     config.waitsForConnectivity = false
     self.session = URLSession(configuration: config)
 
-
-
-
     let probeConfig = URLSessionConfiguration.ephemeral
     probeConfig.timeoutIntervalForRequest = 30
     probeConfig.timeoutIntervalForResource = 45
     probeConfig.waitsForConnectivity = false
     self.probeSession = URLSession(configuration: probeConfig)
   }
-
-
 
   static func makeDecoder() -> JSONDecoder {
     let decoder = JSONDecoder()
@@ -98,8 +89,6 @@ struct APIClient: @unchecked Sendable {
     }
     return decoder
   }
-
-
 
   func health() async throws {
     let (_, response) = try await fetch(path: "/health", on: healthSession)
@@ -126,8 +115,6 @@ struct APIClient: @unchecked Sendable {
     }
   }
 
-
-
   func accounts() async throws -> AccountsResponse {
     try await get("/api/accounts")
   }
@@ -139,7 +126,6 @@ struct APIClient: @unchecked Sendable {
   func pools() async throws -> PoolsDocument {
     try await get("/api/pools")
   }
-
 
   func poolsPlan() async throws -> PoolPlan? {
     let (data, response) = try await fetch(path: "/api/pools/plan")
@@ -191,8 +177,6 @@ struct APIClient: @unchecked Sendable {
     try await postDecoding("/api/accounts/\(id)/subscription/check")
   }
 
-
-
   func resetCredits(_ id: String) async throws -> ResetCreditInventory {
     try await get("/api/accounts/\(id)/rate-limit-reset-credits")
   }
@@ -203,8 +187,6 @@ struct APIClient: @unchecked Sendable {
     ])
     return try await postDecoding("/api/accounts/\(id)/rate-limit-reset-credits/consume", body: body)
   }
-
-
 
   private func get<T: Decodable>(_ path: String) async throws -> T {
     let (data, response) = try await fetch(path: path)
@@ -223,8 +205,6 @@ struct APIClient: @unchecked Sendable {
     let (_, response) = try await executeRequest(request, on: session)
     try assertOK(response, endpoint: path)
   }
-
-
 
   private func postDecoding<T: Decodable>(_ path: String, body: Data? = nil) async throws -> T {
     let url = URL(string: path, relativeTo: base) ?? base.appendingPathComponent(path)

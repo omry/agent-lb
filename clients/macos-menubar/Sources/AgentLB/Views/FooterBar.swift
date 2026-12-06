@@ -90,16 +90,8 @@ struct FooterBar: View {
   }
 }
 
-
-
-
-
-
-
-
 @MainActor
 enum PanelResizer {
-
   static func apply(_ height: Double) {
     let target = min(height, PanelMetrics.maxHeight)
     guard target > 60, let panel = visiblePanel() else { return }
@@ -118,13 +110,6 @@ enum PanelResizer {
     }
   }
 }
-
-
-
-
-
-
-
 
 struct MonochromeProminentButtonStyle: ButtonStyle {
   @Environment(\.isEnabled) private var isEnabled
@@ -160,9 +145,6 @@ struct SectionLabel: View {
   }
 }
 
-
-
-
 struct MonoMeter: View {
   let percent: Double?
 
@@ -181,9 +163,6 @@ struct MonoMeter: View {
     .animation(.easeOut(duration: 0.15), value: percent)
   }
 }
-
-
-
 
 struct RingGauge: View {
   let percent: Double?
@@ -232,21 +211,6 @@ struct StatusGlyph: View {
   }
 }
 
-struct CountdownText: View {
-  let target: Date
-  var prefix: String = ""
-
-  var body: some View {
-
-
-    let cadence: TimeInterval = target.timeIntervalSinceNow > 3600 ? 60 : 1
-    TimelineView(.periodic(from: .now, by: cadence)) { _ in
-      Text(prefix + Format.countdown(to: target))
-        .monospacedDigit()
-    }
-  }
-}
-
 struct RetryRow: View {
   let retry: () -> Void
 
@@ -263,15 +227,10 @@ struct RetryRow: View {
   }
 }
 
-
-
 enum StatusIconRenderer {
   enum IconState: Hashable, Sendable {
     case healthy, risk, down, update
   }
-
-
-
 
   private struct Key: Hashable {
     let state: IconState
@@ -282,11 +241,6 @@ enum StatusIconRenderer {
   @MainActor private static var cache: [Key: NSImage] = [:]
 
   private static let cellSize: CGFloat = 18
-
-
-
-
-
 
   @MainActor
   static func icon(
@@ -310,7 +264,6 @@ enum StatusIconRenderer {
   ) -> NSImage {
     let image = NSImage(size: NSSize(width: cellSize, height: cellSize), flipped: false) { _ in
 
-
       let rect = NSRect(x: 0, y: 0, width: cellSize, height: cellSize)
       let stroke: CGFloat = 2.0
       let ringAlpha: CGFloat = state == .down ? 0.35 : 1
@@ -320,8 +273,6 @@ enum StatusIconRenderer {
       let innerRadius = outerRadius - 3.0
 
       drawRing(center: center, radius: outerRadius, stroke: stroke, bucket: outerBucket, ringAlpha: ringAlpha)
-
-
 
       if state != .risk {
         drawRing(center: center, radius: innerRadius, stroke: stroke, bucket: innerBucket, ringAlpha: ringAlpha)
@@ -357,9 +308,6 @@ enum StatusIconRenderer {
     return image
   }
 
-
-
-
   private static func drawRing(
     center: NSPoint,
     radius: CGFloat,
@@ -388,9 +336,6 @@ enum StatusIconRenderer {
     NSColor.black.withAlphaComponent(ringAlpha).setStroke()
     arc.stroke()
   }
-
-
-
 
   private static func drawSymbol(
     _ name: String,

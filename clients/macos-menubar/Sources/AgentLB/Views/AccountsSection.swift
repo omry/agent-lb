@@ -1,15 +1,6 @@
 import AppKit
 import SwiftUI
 
-
-
-
-
-
-
-
-
-
 struct AccountsSection: View {
   @Environment(AppState.self) private var appState
   let accounts: [Account]
@@ -139,8 +130,6 @@ struct AccountsSection: View {
     .accessibilityLabel(filter.hasActiveFilters ? "Filter accounts (active)" : "Filter accounts")
   }
 
-
-
   private var searchField: some View {
     HStack(spacing: 6) {
       Image(systemName: "magnifyingglass")
@@ -169,17 +158,8 @@ struct AccountsSection: View {
     withAnimation(.easeOut(duration: 0.15)) { searchVisible = false }
   }
 
-
-
   @ViewBuilder
   private func list(_ filtered: [AccountListItem]) -> some View {
-
-
-
-
-
-
-
     TimelineView(.periodic(from: .now, by: 30)) { context in
       let rows = VStack(spacing: 0) {
         ForEach(filtered) { item in

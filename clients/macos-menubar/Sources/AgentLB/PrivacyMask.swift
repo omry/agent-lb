@@ -1,22 +1,11 @@
 import SwiftUI
 
-
-
-
-
-
-
 struct PrivacyMask: Equatable, Sendable {
   let enabled: Bool
-
-
 
   private let names: [String: String]
 
   static let disabled = PrivacyMask(enabled: false, names: [:])
-
-
-
 
   static func build(enabled: Bool, accounts: [Account], seats: [SeatAccount] = []) -> PrivacyMask {
     guard enabled else { return .disabled }
@@ -50,20 +39,15 @@ struct PrivacyMask: Equatable, Sendable {
     "seat:" + id
   }
 
-
-
-
   func name(for account: Account, real: @autoclosure () -> String) -> String {
     guard enabled else { return real() }
     return names[account.accountId] ?? Self.providerLabel(account.provider)
   }
 
-
   func name(forId accountId: String, provider: String, real: @autoclosure () -> String) -> String {
     guard enabled else { return real() }
     return names[accountId] ?? Self.providerLabel(provider)
   }
-
 
   func sharedChipText(for account: Account) -> String? {
     guard let source = account.sharedFrom else { return nil }
@@ -75,7 +59,6 @@ struct PrivacyMask: Equatable, Sendable {
     if enabled { return "Shared account. This LB only routes on it." }
     return "Shared from \(source)'s agent-lb. It owns and refreshes this account; this LB only routes on it."
   }
-
 
   func host(_ real: String) -> String {
     enabled ? "remote" : real

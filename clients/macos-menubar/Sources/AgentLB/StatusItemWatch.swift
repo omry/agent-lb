@@ -1,15 +1,6 @@
 import AppKit
 import Foundation
 
-
-
-
-
-
-
-
-
-
 enum StatusItemWatch {
   static let exitCode: Int32 = 3
   static let maxConsecutiveExits = 5
@@ -44,7 +35,6 @@ enum StatusItemWatch {
       exit(exitCode)
     }
   }
-
 
   nonisolated static func hasStatusItemWindow(_ windows: [NSWindow]) -> Bool {
     windows.contains { String(describing: type(of: $0)).contains("StatusBarWindow") }

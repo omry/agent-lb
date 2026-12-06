@@ -61,7 +61,6 @@ struct AccountRow: View {
     }
     .contextMenu { menuItems }
     .help(account.deactivationReason ?? "")
-
   }
 
   private var isDimmed: Bool {
@@ -82,10 +81,6 @@ struct AccountRow: View {
   private var leadingRing: some View {
     RowRing(percent: ringPercent, presentation: presentation, pending: pendingAction)
   }
-
-
-
-
 
   private var displayName: String {
     privacyMask.name(for: account, real: realDisplayName)
@@ -182,12 +177,6 @@ struct AccountRow: View {
     }
   }
 
-
-
-
-
-
-
   @ViewBuilder
   private var refreshControl: some View {
     if let action = AccountRefreshAction.action(for: account) {
@@ -245,9 +234,6 @@ struct AccountRow: View {
     }
   }
 
-
-
-
   private var trailingStatus: some View {
     RowTrailing(presentation: presentation, text: presentation.label(
       now: now,
@@ -269,7 +255,6 @@ struct AccountRow: View {
       return nil
     }
   }
-
 
   @ViewBuilder
   private var windowGrid: some View {
@@ -328,7 +313,6 @@ struct AccountRow: View {
       Button("Manage Resets (\(account.resetCreditsAvailable ?? 0) banked)…") {
         manageResets()
       }
-
     }
     Button("Copy Account ID") {
       NSPasteboard.general.clearContents()

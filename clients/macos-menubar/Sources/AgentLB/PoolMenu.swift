@@ -15,6 +15,7 @@ struct PoolMenuRow: Equatable, Sendable {
   let subline: String?
   let percent: Double?
   let shortName: String
+  let logo: ProviderLogo?
   let caption: String
   let help: String
 }
@@ -111,6 +112,7 @@ enum PoolMenu {
       subline: detail,
       percent: percent,
       shortName: shortName,
+      logo: ProviderLogo(poolID: id),
       caption: caption,
       help: help
     )

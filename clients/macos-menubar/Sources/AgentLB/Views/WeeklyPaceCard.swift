@@ -14,7 +14,7 @@ struct WeeklyPaceCard: View {
           .foregroundStyle(.secondary)
         Spacer(minLength: 4)
         Text("burn ÷ sustainable")
-          .font(.system(size: 9, design: .monospaced))
+          .font(.system(size: 10, design: .monospaced))
           .foregroundStyle(.tertiary)
       }
       .lineLimit(1)
@@ -42,10 +42,15 @@ private struct PaceRowView: View {
   var body: some View {
     HStack(spacing: 10) {
       if showsName {
-        Text(row.name)
-          .font(.system(size: 11))
-          .foregroundStyle(.secondary)
-          .frame(width: 44, alignment: .leading)
+        HStack(spacing: 5) {
+          if let logo = ProviderLogo(poolID: row.id) {
+            ProviderLogoView(logo: logo, size: 11)
+          }
+          Text(row.name)
+            .font(.system(size: 11))
+        }
+        .foregroundStyle(.secondary)
+        .frame(width: 62, alignment: .leading)
       }
       PaceTrack(multiple: row.multiple, over: row.isOver)
       Text(row.multipleText)

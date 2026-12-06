@@ -1,16 +1,11 @@
 import SwiftUI
 
-
-
-
 struct PoolSection: View {
   @Environment(\.privacyMask) private var privacyMask
   let summary: UsageSummary?
   let projections: ProjectionsResponse?
   let scope: ProviderScope
   let scopedAccounts: [Account]
-
-
 
   let arbitrage: ArbitrageStats?
   let hasError: Bool
@@ -29,8 +24,6 @@ struct PoolSection: View {
   var displayedWindows: [ProviderScope.Window] {
     scope == .openai ? [.secondary] : [.primary, .secondary]
   }
-
-
 
   var body: some View {
     VStack(alignment: .leading, spacing: PanelMetrics.poolSpacing) {
@@ -197,9 +190,6 @@ struct PoolSection: View {
       : summary?.secondaryWindow ?? summary?.monthlyWindow
   }
 
-
-
-
   private func recovered(_ window: ProviderScope.Window, now: Date) -> Double? {
     guard isScoped else { return nil }
     return ProviderScope.summarizeWindow(scopedAccounts, window: window, now: now)
@@ -213,8 +203,6 @@ struct PoolSection: View {
     let usage = window == .primary ? summary?.primaryWindow : summary?.secondaryWindow ?? summary?.monthlyWindow
     return usage.map(ResetDisplay.isKnownFull) ?? false
   }
-
-
 
   private func scheduleTooltip(_ window: ProviderScope.Window, now: Date) -> String {
     let byId = Dictionary(scopedAccounts.map { ($0.accountId, $0) }, uniquingKeysWith: { first, _ in first })
@@ -236,8 +224,6 @@ struct PoolSection: View {
     let elevated = ["warning", "danger", "critical"].contains(level)
     return .init(text: "risk: \(level)", emphasized: elevated, warning: elevated)
   }
-
-
 
   private var metricsStrip: some View {
     VStack(alignment: .leading, spacing: PanelMetrics.metricsSpacing) {
@@ -280,9 +266,6 @@ struct PoolSection: View {
     .lineLimit(1)
   }
 
-
-
-
   private var allTabSeatRuns: Int? {
     guard scope == .all, let runs = summary?.seatActivity?.runs, runs > 0 else { return nil }
     return runs
@@ -313,8 +296,14 @@ private struct PoolTileView: View {
 
   var body: some View {
     VStack(alignment: .center, spacing: 5) {
-      RingGauge(percent: row.percent, lineWidth: 3)
-        .frame(width: 30, height: 30)
+      ZStack {
+        RingGauge(percent: row.percent, lineWidth: 3)
+        if let logo = row.logo {
+          ProviderLogoView(logo: logo, size: 13)
+            .foregroundStyle(.secondary)
+        }
+      }
+      .frame(width: 34, height: 34)
       Text(row.value == "out" ? "out" : row.percent.map(Format.percent) ?? "—")
         .font(.system(size: 13, weight: lowRemaining ? .bold : .semibold, design: .monospaced))
         .monospacedDigit()
@@ -325,7 +314,7 @@ private struct PoolTileView: View {
         .lineLimit(1)
         .minimumScaleFactor(0.75)
       Text(row.caption.isEmpty ? " " : row.caption)
-        .font(.system(size: 9, design: .monospaced))
+        .font(.system(size: 10, design: .monospaced))
         .foregroundStyle(.tertiary)
         .lineLimit(1)
         .minimumScaleFactor(0.75)
@@ -400,8 +389,6 @@ private struct WindowCard: View {
     .padding(12)
     .frame(maxWidth: .infinity, alignment: .leading)
 
-
-
     .frame(height: PanelMetrics.poolCard, alignment: .top)
     .background(.thinMaterial, in: .rect(cornerRadius: 8))
 
@@ -411,7 +398,6 @@ private struct WindowCard: View {
   private var lowRemaining: Bool {
     (window?.remainingPercent ?? 100) < 15
   }
-
 
   @ViewBuilder
   private var creditsLine: some View {
@@ -423,13 +409,6 @@ private struct WindowCard: View {
         .lineLimit(1)
     }
   }
-
-
-
-
-
-
-
 
   @ViewBuilder
   private var resetLine: some View {

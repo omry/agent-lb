@@ -24,9 +24,6 @@ struct AgentLBApp: App {
     }
   }
 
-
-
-
   private static func scheduleWindowDiagnostics(_ state: AppState) {
     guard ProcessInfo.processInfo.environment["AGENTLB_DEBUG_WINDOWS"] == "1" else { return }
     Task { @MainActor in
@@ -57,9 +54,6 @@ struct AgentLBApp: App {
     }
   }
 
-
-
-
   @MainActor
   private static func panelDump() -> String {
     guard
@@ -89,9 +83,6 @@ struct AgentLBApp: App {
 
   var body: some Scene {
     MenuBarExtra {
-
-
-
       RootView()
         .environment(appState)
         .frame(width: PanelMetrics.width)

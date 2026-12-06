@@ -1,7 +1,5 @@
 import SwiftUI
 
-
-
 struct ActivitySection: View {
   let entries: [RequestLogEntry]
   let hasError: Bool
@@ -50,8 +48,6 @@ struct ActivitySection: View {
   }
 
   private var card: some View {
-
-
     TimelineView(.periodic(from: .now, by: 30)) { context in
       VStack(spacing: 0) {
         ForEach(entries.prefix(5)) { entry in

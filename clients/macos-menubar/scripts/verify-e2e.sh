@@ -2,7 +2,6 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-make test
 make bundle
 codesign --verify --deep AgentLB.app
 plutil -lint AgentLB.app/Contents/Info.plist

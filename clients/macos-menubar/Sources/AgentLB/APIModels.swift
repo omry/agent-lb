@@ -1,7 +1,5 @@
 import Foundation
 
-
-
 struct AccountsResponse: Decodable {
   let accounts: [Account]
 }
@@ -73,11 +71,6 @@ extension Account {
     isHeadlineCountable && status != "paused"
   }
 
-
-
-
-
-
   var canRedeemResetCredit: Bool {
     guard ["openai", "anthropic"].contains(provider.lowercased()) else { return false }
     guard (resetCreditsAvailable ?? 0) > 0 else { return false }
@@ -88,8 +81,6 @@ extension Account {
 
 struct AccountSubscriptionLedger: Decodable, Sendable, Equatable {
   let status: String?
-
-
 
   let amount: Double?
   let currency: String?
@@ -115,13 +106,6 @@ struct AccountAdditionalWindow: Decodable, Sendable, Equatable {
   let windowMinutes: Int?
 }
 
-
-
-
-
-
-
-
 enum AccountRefreshAction: Sendable, Equatable {
   case checkSubscription
   case probe
@@ -138,10 +122,6 @@ struct AccountProbeResponse: Decodable, Sendable, Equatable {
   let accountId: String
   let probeStatusCode: Int
 }
-
-
-
-
 
 struct AccountResetCreditConsumeResponse: Decodable, Sendable, Equatable {
   let status: String
@@ -164,8 +144,6 @@ struct AccountSubscriptionCheckResponse: Decodable, Sendable, Equatable {
   let probeStatusCode: Int
   let subscription: AccountSubscriptionLedger?
 }
-
-
 
 struct UsageSummary: Decodable, Sendable, Equatable {
   let primaryWindow: UsageWindow?
@@ -216,8 +194,6 @@ struct SummaryMetrics: Decodable, Sendable, Equatable {
   let cachedTokensSecondaryWindow: Int?
 }
 
-
-
 struct ProjectionsResponse: Decodable, Sendable, Equatable {
   let depletionPrimary: Depletion?
   let depletionSecondary: Depletion?
@@ -229,8 +205,6 @@ struct Depletion: Decodable, Sendable, Equatable {
   let projectedExhaustionAt: Date?
   let secondsUntilExhaustion: Double?
 }
-
-
 
 struct RequestLogsResponse: Decodable, Sendable, Equatable {
   let requests: [RequestLogEntry]
@@ -252,22 +226,12 @@ struct RequestLogEntry: Decodable, Identifiable, Sendable, Equatable {
   var id: String { requestId }
 }
 
-
-
 struct RuntimeVersion: Decodable, Sendable, Equatable {
   let currentVersion: String?
   let latestVersion: String?
   let updateAvailable: Bool
   let releaseUrl: String?
 }
-
-
-
-struct HealthResponse: Decodable, Sendable {
-  let status: String
-}
-
-
 
 struct SeatAccountsResponse: Decodable {
   let stateUpdatedAt: Date?

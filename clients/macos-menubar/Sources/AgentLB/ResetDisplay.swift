@@ -1,7 +1,5 @@
 import Foundation
 
-
-
 enum ResetDisplay {
   static func isKnownFull(_ window: UsageWindow) -> Bool {
     if let capacity = window.capacityCredits, capacity <= 0 { return false }
@@ -30,8 +28,6 @@ enum ResetDisplay {
     }
     return values.percent.map { $0 >= 100 } ?? false
   }
-
-
 
   static func allKnownFull(_ accounts: [Account], window: ProviderScope.Window) -> Bool {
     let routable = accounts.filter { $0.isRoutable }

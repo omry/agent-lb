@@ -1,21 +1,11 @@
 import Foundation
 import Darwin
 
-
-
 enum ServiceError: Error, Sendable {
   case commandFailed(exit: Int32, stderr: String)
 }
 
-
-
-
-
-
-
-
 struct ServiceController: Sendable {
-
   static let label = "agent-lb"
 
   static var plistPath: String {
@@ -27,13 +17,9 @@ struct ServiceController: Sendable {
     "gui/\(getuid())/\(label)"
   }
 
-
-
   static func statusCommand() -> [String] {
     ["launchctl", "list", label]
   }
-
-
 
   static func startCommand(loaded: Bool) -> [String] {
     if loaded {
@@ -51,19 +37,12 @@ struct ServiceController: Sendable {
     ["launchctl", "unload", plistPath]
   }
 
-
-
-
-
-
   static func parsePIDColumn(_ line: String) -> Bool {
     let parts = line.split(separator: "\t", omittingEmptySubsequences: false)
     guard let first = parts.first else { return false }
     let pid = String(first)
     return pid != "-" && Int(pid) != nil
   }
-
-
 
   func isLoadedWithPID() async -> Bool {
     guard let output = try? await run(ServiceController.statusCommand()) else {
@@ -75,10 +54,6 @@ struct ServiceController: Sendable {
     }
     return false
   }
-
-
-
-
 
   func isLoaded() async -> Bool {
     (try? await run(ServiceController.statusCommand())) != nil
@@ -96,8 +71,6 @@ struct ServiceController: Sendable {
   func stop() async throws {
     try await run(ServiceController.stopCommand())
   }
-
-
 
   @discardableResult
   private func run(_ args: [String]) async throws -> String {

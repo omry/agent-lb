@@ -8,6 +8,7 @@ let package = Package(
     .executableTarget(
       name: "AgentLB",
       path: "Sources/AgentLB",
+      exclude: ["Fixtures"],
       linkerSettings: [
         .linkedFramework("ServiceManagement"),
       ]

@@ -1,24 +1,12 @@
 import Foundation
 
-
-
-
-
-
-
-
-
-
-
 enum PanelMetrics {
   static let width: Double = 460
   static let maxHeight: Double = 720
 
-
   static let headerLine1: Double = 28
   static let headerLine2: Double = 16
   static let header: Double = 12 + headerLine1 + 6 + headerLine2 + 10
-
 
   static let scopeControl: Double = 26
   static let scopeBar: Double = scopeControl + 10
@@ -26,7 +14,6 @@ enum PanelMetrics {
   static let divider: Double = 1
   static let sectionPad: Double = 12
   static let degradedBanner: Double = 24
-
 
   static let poolLabel: Double = 14
   static let poolSpacing: Double = 8
@@ -46,7 +33,6 @@ enum PanelMetrics {
 
   static let retryRow: Double = 16
 
-
   static let accountsHeader: Double = 22
   static let accountsSpacing: Double = 6
   static let searchField: Double = 24
@@ -56,12 +42,10 @@ enum PanelMetrics {
   static let emptyState: Double = 110
   static let noMatches: Double = 76
 
-
   static let recentHeader: Double = 16
   static let recentRow: Double = 18
   static let recentCardPadding: Double = 8
   static let recentEmptyLine: Double = 16
-
 
   static let footerControls: Double = 28
   static let footer: Double = 12 + footerControls + 12
@@ -71,11 +55,9 @@ enum PanelMetrics {
 }
 
 struct PanelLayout: Equatable {
-
   let panelHeight: Double
 
   let listRows: Int
-
 
   let listHeight: Double
 
@@ -91,7 +73,6 @@ struct PanelLayout: Equatable {
     var metricsLines = 1
     var paceRows = 0
     var poolHasError = false
-
 
     var poolHasData = true
     var scopedAccountCount = 0
@@ -149,8 +130,6 @@ struct PanelLayout: Equatable {
       )
     }
 
-
-
     let cap = min(input.filteredAccountRows, PanelMetrics.maxListRows)
     let budget = PanelMetrics.maxHeight - base - PanelMetrics.listPadding
     let fitting = Int(budget / PanelMetrics.accountRow)
@@ -163,11 +142,8 @@ struct PanelLayout: Equatable {
     )
   }
 
-
-
   private static func poolHeight(_ input: Inputs) -> Double {
     guard input.poolHasData else {
-
       return PanelMetrics.sectionPad + PanelMetrics.poolLabel + PanelMetrics.poolSpacing
         + PanelMetrics.retryRow
     }
@@ -183,7 +159,6 @@ struct PanelLayout: Equatable {
     }
     return height
   }
-
 
   private static func accountsFixedHeight(_ input: Inputs) -> Double {
     var height = PanelMetrics.sectionPad + PanelMetrics.accountsHeader

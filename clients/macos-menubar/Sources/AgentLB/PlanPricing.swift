@@ -1,31 +1,11 @@
 import Foundation
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 enum PlanPricing {
-
-
-
   static func monthlyUSD(provider: String, planType: String?) -> Double? {
     let plan = (planType ?? "").lowercased()
     switch provider.lowercased() {
     case "anthropic":
       switch plan {
-
-
-
       case "max", "claude": return 200
       case "max5", "max_5x": return 100
       case "pro": return 20
@@ -44,10 +24,6 @@ enum PlanPricing {
     }
   }
 
-
-
-
-
   static func monthlyUSD(for account: Account) -> (amount: Double, estimated: Bool)? {
     if let amount = account.subscription?.amount, amount > 0,
        (account.subscription?.currency ?? "USD").uppercased() == "USD" {
@@ -60,12 +36,7 @@ enum PlanPricing {
   }
 }
 
-
-
-
-
 struct ArbitrageStats: Equatable, Sendable {
-
   let valueUSD: Double
 
   let monthlyPlanUSD: Double
@@ -78,11 +49,7 @@ struct ArbitrageStats: Equatable, Sendable {
 
   let estimated: Bool
 
-
-
   static let daysPerMonth = 30.4375
-
-
 
   static func compute(summary: UsageSummary?, accounts: [Account]) -> ArbitrageStats? {
     guard let value = summary?.cost?.totalUsd7d, value > 0 else { return nil }
@@ -109,8 +76,6 @@ struct ArbitrageStats: Equatable, Sendable {
       estimated: estimated
     )
   }
-
-
 
   var multipleLabel: String {
     (estimated ? "≈" : "") + Format.multiple(multiple)

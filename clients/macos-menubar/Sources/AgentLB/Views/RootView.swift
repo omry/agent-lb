@@ -9,8 +9,6 @@ struct RootView: View {
 
   @AppStorage("privacyMode") private var privacyMode = false
 
-
-
   @State private var accountStatus: AccountFilter.Status = .all
   @State private var accountQuery = ""
   @State private var searchVisible = false
@@ -20,15 +18,9 @@ struct RootView: View {
     providerScopeRaw == "muse" ? .other : (ProviderScope(rawValue: providerScopeRaw) ?? .all)
   }
 
-
-
   private var privacyMask: PrivacyMask {
     PrivacyMask.build(enabled: privacyMode, accounts: appState.accounts, seats: appState.seatAccounts)
   }
-
-
-
-
 
   private var arbitrage: ArbitrageStats? {
     guard !scope.isSeatVendor else { return nil }
@@ -56,14 +48,11 @@ struct RootView: View {
         Divider().opacity(0.5)
         bodyContent(layout)
 
-
         Spacer(minLength: 0)
         Divider().opacity(0.5)
         FooterBar()
       }
     }
-
-
 
     .environment(\.privacyMask, privacyMask)
     .frame(height: layout.panelHeight)
@@ -81,13 +70,9 @@ struct RootView: View {
     .onDisappear { appState.popoverClosed() }
   }
 
-
-
   private var scopedAccounts: [Account] {
     scope.filter(appState.accounts)
   }
-
-
 
   private var scopedRecent: [RequestLogEntry] {
     guard scope != .all else { return appState.recent }
@@ -96,8 +81,6 @@ struct RootView: View {
       entry.accountId.map { ids.contains($0) } ?? false
     }
   }
-
-
 
   private var scopedSeats: [SeatAccount] {
     scope.filter(appState.seatAccounts)
@@ -126,7 +109,6 @@ struct RootView: View {
     }
     inputs.showsScopeBar = showsScopeBar
 
-
     inputs.metricsLines = PoolSection.metricsLineCount(
       scope: scope, summary: appState.summary, hasArbitrage: arbitrage != nil,
       googleUsage: appState.googleUsage
@@ -143,7 +125,6 @@ struct RootView: View {
     inputs.recentHasError = appState.sectionErrors.contains(.recent)
     return PanelLayout.compute(inputs)
   }
-
 
   private var showsScopeBar: Bool {
     switch appState.serviceStatus {
@@ -194,9 +175,6 @@ struct RootView: View {
       || !appState.pools.isEmpty || appState.lastSyncAt != nil
   }
 
-
-
-
   private func content(_ layout: PanelLayout) -> some View {
     ScopeTabContent(
       scope: scope,
@@ -231,10 +209,6 @@ struct RootView: View {
     Task { await appState.refreshNow() }
   }
 }
-
-
-
-
 
 struct ScopeTabContent: View {
   let scope: ProviderScope
@@ -326,28 +300,33 @@ struct ProviderScopeBar: View {
     return Button {
       withAnimation(.easeOut(duration: 0.15)) { scopeRaw = scope.rawValue }
     } label: {
-      Text("\(scope.label) \(counts[scope] ?? 0)")
-        .monospacedDigit()
-        .font(.system(size: 11, weight: selected ? .semibold : .regular))
-        .foregroundStyle(selected ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
-        .lineLimit(1)
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 4)
-        .background {
-          if selected {
-            RoundedRectangle(cornerRadius: 5).fill(.primary)
-          }
+      HStack(spacing: 5) {
+        if let logo = ProviderLogo(scope: scope) {
+          ProviderLogoView(logo: logo, size: 12)
+          Text("\(counts[scope] ?? 0)")
+        } else {
+          Text("\(scope.label) \(counts[scope] ?? 0)")
         }
-        .contentShape(.rect)
+      }
+      .monospacedDigit()
+      .font(.system(size: 11, weight: selected ? .semibold : .regular))
+      .foregroundStyle(selected ? AnyShapeStyle(.background) : AnyShapeStyle(.secondary))
+      .lineLimit(1)
+      .frame(maxWidth: .infinity)
+      .padding(.vertical, 4)
+      .background {
+        if selected {
+          RoundedRectangle(cornerRadius: 5).fill(.primary)
+        }
+      }
+      .contentShape(.rect)
     }
     .buttonStyle(.plain)
+    .help(scope.label)
+    .accessibilityLabel("\(scope.label), \(counts[scope] ?? 0) accounts")
+    .accessibilityAddTraits(selected ? .isSelected : [])
   }
 }
-
-
-
-
-
 
 private struct HeaderView: View {
   @Environment(AppState.self) private var appState
@@ -356,7 +335,6 @@ private struct HeaderView: View {
   @State private var showStopConfirm = false
 
   var body: some View {
-
     VStack(alignment: .leading, spacing: 6) {
       HStack(alignment: .center, spacing: 8) {
         headerStatus
@@ -393,8 +371,6 @@ private struct HeaderView: View {
     }
   }
 
-
-
   @ViewBuilder
   private var headerStatus: some View {
     switch appState.serviceStatus {
@@ -419,7 +395,6 @@ private struct HeaderView: View {
     }
   }
 
-
   private var hostChip: some View {
     Text(hostLabel)
       .font(.system(size: 10, design: .monospaced))
@@ -437,8 +412,6 @@ private struct HeaderView: View {
     let short = host.split(separator: ".").first.map(String.init) ?? host
     return privacyMask.host(short)
   }
-
-
 
   private var privacyButton: some View {
     Button {
@@ -575,8 +548,6 @@ private struct HeaderView: View {
   }
 }
 
-
-
 private struct ServiceDownView: View {
   @Environment(AppState.self) private var appState
 
@@ -604,8 +575,6 @@ private struct ServiceDownView: View {
     .frame(height: PanelMetrics.serviceDown)
   }
 
-
-
   @ViewBuilder
   private var actionButton: some View {
     if appState.isRemote {
@@ -630,8 +599,6 @@ private struct ServiceDownView: View {
     }
   }
 }
-
-
 
 private struct LoadingPlaceholders: View {
   var body: some View {

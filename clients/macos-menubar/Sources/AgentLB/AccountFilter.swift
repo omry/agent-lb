@@ -12,8 +12,6 @@ enum AccountListItem: Identifiable, Equatable, Sendable {
   }
 }
 
-
-
 struct AccountFilter: Equatable, Sendable {
   enum Provider: String, CaseIterable, Sendable {
     case all, anthropic, openai
@@ -33,7 +31,6 @@ struct AccountFilter: Equatable, Sendable {
   var query: String = ""
   var sort: Sort = .resetSoonest
 
-
   var hasActiveFilters: Bool {
     provider != .all || status != .all || !trimmedQuery.isEmpty
   }
@@ -41,11 +38,6 @@ struct AccountFilter: Equatable, Sendable {
   private var trimmedQuery: String {
     query.trimmingCharacters(in: .whitespacesAndNewlines)
   }
-
-
-
-
-
 
   static func classify(_ account: Account, now: Date) -> Status {
     if account.isSubscriptionCanceled { return .unsubscribed }
@@ -57,16 +49,12 @@ struct AccountFilter: Equatable, Sendable {
     return .active
   }
 
-
-
   static func nextReset(of account: Account, now: Date) -> Date? {
     [account.resetAtPrimary, account.resetAtSecondary]
       .compactMap { $0 }
       .filter { $0 > now }
       .min()
   }
-
-
 
   static func classify(_ seat: SeatAccount) -> Status {
     switch seat.displayStatus {
@@ -175,21 +163,6 @@ struct AccountFilter: Equatable, Sendable {
     )
   }
 
-
-
-  func providerCounts(in accounts: [Account], now: Date) -> [Provider: Int] {
-    var counts: [Provider: Int] = [.all: 0, .anthropic: 0, .openai: 0]
-    for account in accounts where matchesStatus(account, now: now) && matchesQuery(account) {
-      counts[.all, default: 0] += 1
-      if let provider = Provider(rawValue: account.provider.lowercased()) {
-        counts[provider, default: 0] += 1
-      }
-    }
-    return counts
-  }
-
-
-
   private func matchesProvider(_ account: Account) -> Bool {
     provider == .all || account.provider.lowercased() == provider.rawValue
   }
@@ -204,8 +177,6 @@ struct AccountFilter: Equatable, Sendable {
     let haystacks = [account.displayName, account.email, account.alias]
     return haystacks.contains { $0?.localizedCaseInsensitiveContains(q) == true }
   }
-
-
 
   private func sorted(_ accounts: [Account], now: Date) -> [Account] {
     switch sort {
@@ -224,8 +195,6 @@ struct AccountFilter: Equatable, Sendable {
     }
   }
 
-
-
   private func byReset(_ lhs: Account, _ rhs: Account, now: Date, ascending: Bool) -> Bool {
     switch (Self.nextReset(of: lhs, now: now), Self.nextReset(of: rhs, now: now)) {
     case (nil, nil): return byName(lhs, rhs, ascending: true)
@@ -236,8 +205,6 @@ struct AccountFilter: Equatable, Sendable {
       return byName(lhs, rhs, ascending: true)
     }
   }
-
-
 
   private func byRemaining(_ lhs: Account, _ rhs: Account, ascending: Bool) -> Bool {
     switch (remainingPercent(of: lhs), remainingPercent(of: rhs)) {
@@ -253,8 +220,6 @@ struct AccountFilter: Equatable, Sendable {
   private func remainingPercent(of account: Account) -> Double? {
     account.usage.secondaryRemainingPercent
   }
-
-
 
   private func byName(_ lhs: Account, _ rhs: Account, ascending: Bool) -> Bool {
     let l = lhs.displayName.lowercased()

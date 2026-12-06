@@ -29,11 +29,9 @@ final class AppState {
   var sectionErrors: Set<Section> = []
   var statusIcon = StatusIconRenderer.icon(for: .healthy, primaryPercent: nil, longWindowPercent: nil)
 
-
   var isRefreshing = false
   var isRestarting = false
   var startupError: String?
-
 
   var providerScope: ProviderScope = {
     let saved = UserDefaults.standard.string(forKey: "providerScope") ?? ""
@@ -55,8 +53,6 @@ final class AppState {
   var remoteHost: String { baseURL.host() ?? "remote" }
   var dashboardURL: URL { baseURL.appending(path: "dashboard") }
 
-
-
   func startBackgroundPolling() {
     closedTask?.cancel()
     closedTask = Task {
@@ -66,13 +62,6 @@ final class AppState {
           await checkHealth()
           await fetchAccountsSilently()
           if tick.isMultiple(of: 4) {
-
-
-
-
-
-
-
             await fetchSummarySilently()
             await fetchMakerData(silently: true)
             await fetchRecentSilently()
@@ -88,13 +77,6 @@ final class AppState {
       }
     }
   }
-
-
-
-
-
-
-
 
   func popoverOpened() {
     popoverIsOpen = true
@@ -121,9 +103,6 @@ final class AppState {
     isRefreshing = false
   }
 
-
-
-
   func scopeChanged(_ scope: ProviderScope) {
     providerScope = scope
     Task {
@@ -139,7 +118,6 @@ final class AppState {
       return
     }
 
-
     await fetchSummary()
     await fetchAccounts()
     await fetchMakerData()
@@ -154,8 +132,6 @@ final class AppState {
     }
     recomputeStatusIcon()
   }
-
-
 
   private func checkHealth() async {
     guard serviceStatus != .starting else { return }
@@ -194,22 +170,12 @@ final class AppState {
     return .unreachable
   }
 
-
-
-
-
-
-
-
   nonisolated static func isCancellation(_ error: any Error) -> Bool {
     if error is CancellationError { return true }
     if let urlError = error as? URLError { return urlError.code == .cancelled }
     if case APIError.transport(let urlError) = error { return urlError.code == .cancelled }
     return false
   }
-
-
-
 
   nonisolated static func updateSectionError(
     _ section: Section,
@@ -234,7 +200,6 @@ final class AppState {
     await fetchGoogleUsage()
     do {
       let fetched = try await client.usageSummary(provider: scope.providerParam)
-
 
       guard scope == providerScope else { return }
       summary = fetched
@@ -292,9 +257,6 @@ final class AppState {
     }
   }
 
-
-
-
   private func fetchSummarySilently() async {
     let scope = providerScope
     await fetchGoogleUsage()
@@ -304,8 +266,6 @@ final class AppState {
     lastSyncAt = .now
     Self.updateSectionError(.pool, error: nil, in: &sectionErrors)
   }
-
-
 
   private func fetchAccountsSilently() async {
     guard let fetched = try? await client.accounts() else { return }
@@ -326,11 +286,6 @@ final class AppState {
   private func fetchVersion() async {
     version = (try? await client.runtimeVersion()) ?? version
   }
-
-
-
-
-
 
   @discardableResult
   func pause(accountId: String) async -> Bool {
@@ -354,14 +309,8 @@ final class AppState {
     return true
   }
 
-
-
-
   @discardableResult
   func refresh(accountId: String, via action: AccountRefreshAction) async -> Bool {
-
-
-
     let verdict: Bool
     do {
       switch action {
@@ -377,13 +326,6 @@ final class AppState {
     await fetchAccounts()
     return verdict
   }
-
-
-
-
-
-
-
 
   func redeemResetCredit(accountId: String, creditId: String, overrideLimits: Bool) async throws -> AccountResetCreditConsumeResponse {
     guard resetCreditAccountsInFlight.insert(accountId).inserted else {
@@ -406,7 +348,6 @@ final class AppState {
       recomputeStatusIcon()
       return
     }
-
 
     let deadline = ContinuousClock.now.advanced(by: .seconds(30))
     while ContinuousClock.now < deadline {
@@ -459,8 +400,6 @@ final class AppState {
     recomputeStatusIcon()
   }
 
-
-
   private func recomputeStatusIcon() {
     let state: StatusIconRenderer.IconState
     switch serviceStatus {
@@ -477,8 +416,6 @@ final class AppState {
       }
     }
 
-
-
     let percents = Self.statusIconPercents(from: summary)
     statusIcon = StatusIconRenderer.icon(
       for: state,
@@ -486,10 +423,6 @@ final class AppState {
       longWindowPercent: percents.longWindow
     )
   }
-
-
-
-
 
   nonisolated static func statusIconPercents(
     from summary: UsageSummary?
