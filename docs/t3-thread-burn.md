@@ -11,7 +11,7 @@ Spec written 2026-10-26 from real rows on both T3 hosts and prod `request_logs`.
 3. An attribution service. It joins `request_logs` to the registry and splits each account's hourly weekly-quota rise across the requests that caused it.
 4. One API route group, `/api/t3/threads`.
 5. One CLI report, `agent-lb threads`.
-6. One dashboard view, **Threads** (`/threads`).
+6. One dashboard view, **Threads** (`/usage/threads`).
 
 ## Where T3 keeps the native ids
 
@@ -125,7 +125,7 @@ Route group `/api/t3/threads` (`app/modules/t3_threads/api.py`):
 
 CLI: `agent-lb threads [--range 24h|7d] [--host HOST] [--pool anthropic|openai] [--limit 20] [--json] [--base-url URL]`. It lives in `app/t3_threads_cli.py`, is registered in `app/cli.py` through the `add_parser` pattern, and fetches through `status_cli.get_status_json`, as `pace_cli` does. It prints one line per root: title (cut to 48 characters), host, Claude % of pool, Codex % of pool, requests, children count. The footer gives matched-request coverage and the T3-unregistered, outside-T3 and unexplained shares for each pool. Example line: `Example thread  server-1  Claude 4.1%  Codex 0.2%  1,786 req  10 sessions`.
 
-Dashboard: a new top-nav entry **Threads**, placed after Usage. Route `/threads`; files `frontend/src/lb/pages/threads/threads-page.tsx` and `threads.css`; the zod schema and hook go in `frontend/src/lb/api/threads.ts`.
+Dashboard: a **Threads** tab under Usage. Route `/usage/threads` (`/threads` redirects there); files `frontend/src/lb/pages/threads/threads-page.tsx` and `threads.css`; the zod schema and hook go in `frontend/src/lb/api/threads.ts`.
 
 - The page has one header: `PageHead` "Threads", a range picker (24h, 7d) and a dynamic host filter (All + observed hosts). No other chrome.
 - One quiet line per pool: "T3 threads used 31% of the Claude pool's weekly quota in the last 24 hours. Unregistered T3 0.4%, outside T3 6%, unexplained 1%." Beside it, a thin stacked bar built with the dataviz skill's neutral palette.

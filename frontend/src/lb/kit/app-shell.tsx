@@ -1,10 +1,10 @@
-import { useState } from "react";
+import { Suspense, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router-dom";
 import { Eye, EyeOff, Menu } from "lucide-react";
 import { AgentLbLogo } from "@/components/brand/agent-lb-logo";
 import { usePrivacyStore } from "@/hooks/use-privacy";
 import { useAuthStore } from "@/features/auth/hooks/use-auth";
-import { useConnectAddress, usePools, useRuntimeVersion, useStickySessions } from "../api";
+import { useConnectAddress, usePools, useRuntimeVersion } from "../api";
 import { clock } from "../format";
 
 const nav = [
@@ -22,9 +22,8 @@ export function AppShell() {
   const toggleEmails = usePrivacyStore((state) => state.toggle);
   const [mobile, setMobile] = useState(false);
   const address = useConnectAddress().data?.connectAddress;
-  const version = useRuntimeVersion().data?.currentVersion;
+  const version = useRuntimeVersion().data?.currentVersion ?? __APP_VERSION__;
   const pools = usePools().data;
-  const sessions = useStickySessions().data;
 
   const links = nav.map((link) => (
     <Link
@@ -63,7 +62,10 @@ export function AppShell() {
                 {address && !address.startsWith("<") ? address : window.location.host}
               </span>
             </span>
-            {version && <span className="mono hide-m">v{version}</span>}
+            <span className="mono hide-m" title="Last pool sync">
+              synced {pools ? clock(pools.generatedAt) : "--:--"}
+            </span>
+            <span className="mono hide-m">v{version}</span>
             <button
               className="btn ghost icon"
               aria-label={hideEmails ? "Show emails" : "Hide emails"}
@@ -95,12 +97,10 @@ export function AppShell() {
         )}
       </header>
       <main>
-        <Outlet />
+        <Suspense fallback={null}>
+          <Outlet />
+        </Suspense>
       </main>
-      <footer className="foot">
-        {pools && <span>Last sync {clock(pools.generatedAt)}</span>}
-        {sessions && <span>{sessions.total.toLocaleString()} sticky sessions</span>}
-      </footer>
     </div>
   );
 }

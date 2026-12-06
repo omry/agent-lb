@@ -1,41 +1,51 @@
 import type { ReceiptSummary } from "../../api/receipts";
 import type { Pool, SeatActivity } from "../../api";
-import { compact } from "../../format";
-import { vendorName } from "../../kit/provider-mark-helpers";
+import { Link } from "react-router-dom";
+import { compact, pct } from "../../format";
+import { ProviderMark } from "../../kit/provider-mark";
+import { poolLabel, poolProvider, vendorName } from "../../kit/provider-mark-helpers";
 import { number, percent, latency, usageMoney } from "./usage-format";
 
 export function SummaryStats({
   totals,
   hours,
 }: {
-  totals: ReceiptSummary["totals"];
+  totals?: ReceiptSummary["totals"];
   hours: number;
 }) {
-  const stats = [
-    ["Requests", number(totals.requests), `${compact(totals.requests / (hours / 24))} a day`],
-    ["Tokens", compact(totals.tokens), `${percent(totals.cacheReadRatio)} read from cache`],
-    ["Errors", percent(totals.errorRate), `most: ${totals.topErrorCode || "none"}`],
-    [
-      "Median latency",
-      latency(totals.p50LatencyMs),
-      `1 in 20 over ${latency(totals.p95LatencyMs)}`,
-    ],
-  ];
+  const stats = totals
+    ? [
+        [
+          "Requests",
+          number(totals.requests),
+          `${compact(Math.round(totals.requests / (hours / 24)))} a day`,
+        ],
+        ["Tokens", compact(totals.tokens), `${percent(totals.cacheReadRatio)} read from cache`],
+        ["Errors", percent(totals.errorRate), `most: ${totals.topErrorCode || "none"}`],
+        [
+          "Median latency",
+          latency(totals.p50LatencyMs),
+          `1 in 20 over ${latency(totals.p95LatencyMs)}`,
+        ],
+        ["API list price", usageMoney(totals.costUsd), "equivalent, not billed"],
+      ]
+    : ["Requests", "Tokens", "Errors", "Median latency", "API list price"].map((label) => [
+        label,
+        "—",
+        "\u00a0",
+      ]);
   return (
-    <>
-      <p>API list-price equivalent (not billed): {usageMoney(totals.costUsd)}</p>
-      <div className="stats">
-        {stats.map(([label, value, sub]) => (
-          <div className="stat" key={label}>
-            <div className="k">{label}</div>
-            <div className="v">{value}</div>
-            <div className="s" title={sub}>
-              {sub}
-            </div>
+    <div className="stats" aria-busy={!totals}>
+      {stats.map(([label, value, sub]) => (
+        <div className="stat" key={label}>
+          <div className="k">{label}</div>
+          <div className="v">{value}</div>
+          <div className="s" title={sub}>
+            {sub}
           </div>
-        ))}
-      </div>
-    </>
+        </div>
+      ))}
+    </div>
   );
 }
 
@@ -110,52 +120,46 @@ export function SeatActivityStats({
   );
 }
 
+function quotaParts(pool: Pool) {
+  const windows = pool.windows?.length
+    ? pool.windows.map((w) => [w.remainingPercent, w.kind === "session" ? "5h" : w.label] as const)
+    : ([
+        [
+          pool.weeklyRemainingPercent ??
+            (pool.windowLabel ? pool.aggregateRemainingPercent : null),
+          pool.windowLabel === "month" ? "mo" : "wk",
+        ],
+        [pool.fiveHourRemainingPercent, "5h"],
+      ] as const);
+  return windows
+    .filter(([left]) => left != null)
+    .map(([left, unit]) => `${pct(left)} ${unit}`);
+}
+
 export function SubscriptionQuota({ pools, failed }: { pools?: Pool[]; failed: boolean }) {
-  const quota = (remaining: number | null | undefined, used?: number | null) => {
-    if (remaining == null && used == null) return "unknown";
-    const left = remaining ?? 100 - used!;
-    return `${left.toFixed(1)}% remaining · ${(used ?? 100 - left).toFixed(1)}% used`;
-  };
-  const reset = (value: string | null | undefined) =>
-    value ? new Date(value).toLocaleString() : "unknown";
+  const shown = pools?.filter((pool) => pool.kind !== "fable_scoped" && pool.accounts > 0) ?? [];
   return (
-    <section aria-label="Subscription quota" data-testid="subscription-quota">
-      <div className="sec-h">
-        <h2>Subscription quota</h2>
-      </div>
-      <p>Current pool quota · independent of the receipt date range. Resets in local time.</p>
-      {!pools?.length && <p>{failed ? "Quota unknown: pools unavailable" : "Loading quota…"}</p>}
-      <div
-        className="stats"
-        style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 300px), 1fr))" }}
-      >
-        {pools
-          ?.filter((pool) => pool.id !== "anthropic-fable")
-          .map((pool) => (
-            <div className="stat" key={pool.id} data-pool={pool.id}>
-              <h3>{pool.id}</h3>
-              <p>
-                5h: {quota(pool.fiveHourRemainingPercent)} · reset {reset(pool.fiveHourResetAt)}
-              </p>
-              <p>
-                Weekly: {quota(pool.weeklyRemainingPercent)} · reset {reset(pool.weeklyResetAt)}
-              </p>
-              {pool.windows?.map((window) => (
-                <p key={window.id}>
-                  {window.label} ({window.kind}):{" "}
-                  {quota(window.remainingPercent, window.usedPercent)} · reset{" "}
-                  {reset(window.resetsAt)}
-                </p>
-              ))}
-              {pool.percentUsed != null && !pool.windows?.length && (
-                <p>
-                  Cycle: {quota(null, pool.percentUsed)} · reset{" "}
-                  {reset(pool.cycleResetAt ?? pool.resetAt)}
-                </p>
-              )}
-            </div>
-          ))}
-      </div>
+    <section className="usage-quota" aria-label="Quota left now" data-testid="subscription-quota">
+      {shown.map((pool) => {
+        const parts = quotaParts(pool);
+        return (
+          <Link className="q" key={pool.id} to="/" data-pool={pool.id}>
+            <ProviderMark
+              id={pool.provider === "anthropic" ? "claude" : poolProvider(pool.id)}
+              size={20}
+            />
+            <span className="t">
+              <span className="n">{poolLabel(pool.id)}</span>
+              <span className="s">{parts.length ? `${parts.join(" · ")} left` : "No cap reported"}</span>
+            </span>
+          </Link>
+        );
+      })}
+      {!shown.length && (
+        <span className="q s">
+          {failed ? "Quota unavailable" : pools ? "No accounts connected yet" : "\u00a0"}
+        </span>
+      )}
     </section>
   );
 }

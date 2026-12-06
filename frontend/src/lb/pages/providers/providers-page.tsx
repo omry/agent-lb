@@ -131,6 +131,7 @@ export function ProvidersPage() {
   ).length;
   const bestAccountForPool = (pool: Pool) => {
     if (!pool.fiveHourResetAt) return undefined;
+    if (accountsQuery.isPending) return "…";
     const match = accounts.find(
       (a) => a.provider === pool.provider && a.resetAtPrimary === pool.fiveHourResetAt,
     );
@@ -151,10 +152,21 @@ export function ProvidersPage() {
             new Date(b.resetAtPrimary || b.resetAtSecondary || "9999-01-01").getTime(),
     );
   const groups = [
-    { title: "Claude", provider: "anthropic", mark: <ProviderMark id="claude" /> },
-    { title: "ChatGPT · Codex", provider: "openai", mark: <ProviderMark id="openai" /> },
+    {
+      title: "Claude",
+      provider: "anthropic",
+      mark: <ProviderMark id="claude" />,
+    },
+    {
+      title: "ChatGPT · Codex",
+      provider: "openai",
+      mark: <ProviderMark id="openai" />,
+    },
     { title: "Gemini", provider: "gemini", mark: <ProviderMark id="gemini" /> },
-  ].map((group) => ({ ...group, list: filtered.filter((a) => a.provider === group.provider) }));
+  ].map((group) => ({
+    ...group,
+    list: filtered.filter((a) => a.provider === group.provider),
+  }));
   const connected = new Set<string | undefined>(accounts.map((a) => a.provider));
   const missing = groups.filter((group) => !connected.has(group.provider));
   groups.push({
@@ -183,7 +195,10 @@ export function ProvidersPage() {
     ...new Set(seatAccounts.map((a) => a.vendor).filter((v) => !SEAT_VENDORS.includes(v))),
   ];
   const seatGroups = seatVendors
-    .map((vendor) => ({ vendor, list: seatFiltered.filter((a) => a.vendor === vendor) }))
+    .map((vendor) => ({
+      vendor,
+      list: seatFiltered.filter((a) => a.vendor === vendor),
+    }))
     .filter((group) => group.list.length);
   const summaryById = new Map(summary.data?.groups.map((g) => [g.key, g]));
   return (
@@ -197,11 +212,7 @@ export function ProvidersPage() {
           </Link>
         }
       >
-        {firstRun
-          ? "Connect a provider account to start routing requests."
-          : pools.data
-            ? `${ready} of ${activePools.length} pools can take work. ${soon?.resetAtPrimary ? `Next 5-hour reset in ${durationWords(new Date(soon.resetAtPrimary).getTime() - now)} (${accountName(soon)}).` : "No upcoming 5-hour reset."}`
-            : "See which providers can take work."}
+        Every account agent-lb can route to, and what each pool has left.
       </PageHead>
       {plan.data && <AccountPlanCard plan={plan.data} />}
       {firstRun ? (
@@ -211,7 +222,18 @@ export function ProvidersPage() {
           <section>
             <div className="sec-h">
               <h2>Pools</h2>
-              <span className="aside">What each group of accounts has left</span>
+              {pools.data && !accountsQuery.isPending && (
+                <span className="aside pools-now">
+                  {ready} of {activePools.length} ready
+                  {soon?.resetAtPrimary && (
+                    <span className="next">
+                      {" "}
+                      · next 5-hour reset in{" "}
+                      {durationWords(new Date(soon.resetAtPrimary).getTime() - now)}
+                    </span>
+                  )}
+                </span>
+              )}
             </div>
             <div className="rows pools">
               <div className="row hd">
@@ -348,10 +370,10 @@ export function ProvidersPage() {
                   Not connected yet:{" "}
                   {missing.map((group) => (
                     <Link
-                  key={group.provider}
-                  className="btn sm"
-                  to={`/providers/add?provider=${group.provider}`}
-                >
+                      key={group.provider}
+                      className="btn sm"
+                      to={`/providers/add?provider=${group.provider}`}
+                    >
                       {group.mark} {group.title}
                     </Link>
                   ))}

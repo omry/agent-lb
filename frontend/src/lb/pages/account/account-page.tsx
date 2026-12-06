@@ -228,26 +228,6 @@ export function AccountPage() {
     ReturnType<typeof mutations.exportAuthMutation.mutateAsync>
   > | null>(null);
   const oauth = useOauth();
-  const refresh = useQuery({
-    queryKey: ["lb", "account-refresh", accountId],
-    queryFn: () =>
-      get(
-        "/api/accounts",
-        z.object({
-          accounts: z.array(
-            z.object({
-              accountId: z.string(),
-              lastRefreshAt: z.string().nullable().optional(),
-              createdAt: z.string().nullable().optional(),
-              addedAt: z.string().nullable().optional(),
-            }),
-          ),
-        }),
-      ),
-  });
-  const accountDetails = refresh.data?.accounts.find((entry) => entry.accountId === accountId);
-  const lastRefreshAt = accountDetails?.lastRefreshAt;
-  const addedAt = accountDetails?.createdAt || accountDetails?.addedAt;
   if (mutations.accountsQuery.isPending) return <EmptyState title="Loading account…" />;
   if (!account)
     return (
@@ -257,6 +237,8 @@ export function AccountPage() {
       />
     );
   const name = accountLabel(account, hideEmails);
+  const lastRefreshAt = account.lastRefreshAt;
+  const addedAt = account.createdAt || account.addedAt;
   const isOAuth = account.provider === "anthropic" || account.provider === "openai" || account.provider === "gemini";
   const signIn = () => {
     if (account.provider === "anthropic" || account.provider === "openai") {

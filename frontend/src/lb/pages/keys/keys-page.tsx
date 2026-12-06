@@ -39,7 +39,7 @@ import { KeyWithOwnerSchema, type KeyWithOwner } from "./keys-model";
 import { OwnerGroup } from "./owner-group";
 import "./keys.css";
 
-const keysQueryKey = ["lb", "keys"];
+const keysQueryKey = ["api-keys", "list"];
 const placeholder = "<a key from the list below>";
 const keyCount = (count: number) => `${count} ${count === 1 ? "key" : "keys"}`;
 const runKey = (key: KeyWithOwner) =>
@@ -49,6 +49,9 @@ const runKey = (key: KeyWithOwner) =>
 
 function ConnectClient() {
   const [client, setClient] = useState("claude");
+  const [scriptExpiry] = useState(
+    () => `${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 13)}:00Z`,
+  );
   const address = useConnectAddress();
   const configuredAddress = address.data?.connectAddress;
   const base =
@@ -61,6 +64,7 @@ function ConnectClient() {
       codex: `export OPENAI_BASE_URL=${base}/v1\nexport OPENAI_API_KEY=${placeholder}\ncodex`,
       sdk: `from openai import OpenAI\n\nclient = OpenAI(base_url="${base}/v1", api_key="${placeholder}")`,
       curl: `curl ${base}/v1/models \\\n  -H "Authorization: Bearer ${placeholder}"`,
+      script: `curl -X POST ${base}/api/api-keys/ \\\n  -H "Content-Type: application/json" \\\n  -d '${JSON.stringify({ name: "nightly-eval", expiresAt: scriptExpiry, limits: [{ limitType: "cost_usd", limitWindow: "weekly", maxValue: 40 }] })}'`,
     } as Record<string, string>
   )[client];
   return (
@@ -75,6 +79,7 @@ function ConnectClient() {
             { label: "Codex", value: "codex" },
             { label: "OpenAI SDK", value: "sdk" },
             { label: "curl", value: "curl" },
+            { label: "Short-lived key", value: "script" },
           ]}
         />
       </div>
@@ -105,8 +110,7 @@ function ConnectClient() {
 
 export function KeysPage() {
   const queryClient = useQueryClient();
-  const { apiKeysQuery, createMutation, updateMutation, regenerateMutation, deleteMutation } =
-    useApiKeys();
+  const { createMutation, updateMutation, regenerateMutation, deleteMutation } = useApiKeys();
   const {
     membersQuery,
     createMutation: addMember,
@@ -131,15 +135,11 @@ export function KeysPage() {
   const [remove, setRemove] = useState<TeamMember | null>(null);
   const [suspend, setSuspend] = useState<TeamMember | null>(null);
   const [onboarding, setOnboarding] = useState<TeamMember | null>(null);
-  const [scriptExpiry] = useState(
-    () => `${new Date(Date.now() + 2 * 86_400_000).toISOString().slice(0, 13)}:00Z`,
-  );
   const members = membersQuery.data ?? [];
-  const revoked = (ownerKeys.data ?? apiKeysQuery.data ?? []).filter((key) => !key.isActive);
+  const loading = ownerKeys.isPending || membersQuery.isPending;
+  const revoked = (ownerKeys.data ?? []).filter((key) => !key.isActive);
   const { personal, byMember, runs } = useMemo(() => {
-    const keys: KeyWithOwner[] = (ownerKeys.data ?? apiKeysQuery.data ?? []).filter(
-      (key) => key.isActive,
-    );
+    const keys: KeyWithOwner[] = (ownerKeys.data ?? []).filter((key) => key.isActive);
     const personal: KeyWithOwner[] = [];
     const byMember = new Map<string, KeyWithOwner[]>();
     const runs: KeyWithOwner[] = [];
@@ -150,7 +150,7 @@ export function KeysPage() {
       else personal.push(key);
     }
     return { personal, byMember, runs };
-  }, [ownerKeys.data, apiKeysQuery.data]);
+  }, [ownerKeys.data]);
   const refresh = () => void queryClient.invalidateQueries({ queryKey: keysQueryKey });
   const createKey = async (payload: ApiKeyCreateRequest) => {
     if (owner === "run") {
@@ -229,7 +229,6 @@ export function KeysPage() {
   };
   const error = [
     ownerKeys.error,
-    apiKeysQuery.error,
     membersQuery.error,
     accountsQuery.error,
     createMutation.error,
@@ -266,13 +265,19 @@ export function KeysPage() {
         }
       >
         Every client that talks to agent-lb uses a key. Spend caps, account limits and usage attach
-        to the key, so any load can be traced to whoever sent it.
+        to the key, so any load can be traced to whoever sent it. A key&apos;s secret is shown once,
+        when it is created.
       </PageHead>
       <ConnectClient />
       {error && <AlertMessage variant="error">{error}</AlertMessage>}
       <Section
         title="All keys"
-        aside="A key's secret is shown once, when it is created"
+        aside={
+          <button type="button" className="btn ghost sm" onClick={() => setMemberDrawer("new")}>
+            <Plus size={15} />
+            Add team member
+          </button>
+        }
         className="keys-section"
       >
         <div className="rows keys">
@@ -284,72 +289,61 @@ export function KeysPage() {
             <span>Expires</span>
             <span />
           </div>
-          <OwnerGroup name="You" detail={keyCount(personal.length)} keys={personal} {...actions} />
-          {members.map((member) => (
-            <OwnerGroup
-              key={member.id}
-              name={member.name}
-              detail={`team member · ${keyCount(byMember.get(member.id)?.length ?? 0)}${member.status === "suspended" ? " · suspended" : ""}`}
-              keys={byMember.get(member.id) ?? []}
-              member={member}
-              {...actions}
-            />
-          ))}
-          {runs.length > 0 && (
-            <OwnerGroup
-              name="Short-lived keys"
-              detail={`expire within 7 days · ${keyCount(runs.length)} live`}
-              keys={runs}
-              onRevokeAll={() => setRevokeRuns(true)}
-              {...actions}
-            />
-          )}
-          {revoked.length > 0 && (
+          {loading ? (
+            Array.from({ length: 4 }, (_, i) => (
+              <div className="row" key={i}>
+                <div className="lb-skeleton" />
+              </div>
+            ))
+          ) : (
             <>
-              <button
-                type="button"
-                className="keys-revoked-toggle"
-                aria-expanded={showRevoked}
-                onClick={() => setShowRevoked((shown) => !shown)}
-              >
-                {showRevoked ? "Hide" : "Show"} {keyCount(revoked.length)} revoked
-              </button>
-              {showRevoked && (
+              <OwnerGroup
+                name="You"
+                detail={keyCount(personal.length)}
+                keys={personal}
+                {...actions}
+              />
+              {members.map((member) => (
                 <OwnerGroup
-                  name="Revoked keys"
-                  detail={keyCount(revoked.length)}
-                  keys={revoked}
+                  key={member.id}
+                  name={member.name}
+                  detail={`team member · ${keyCount(byMember.get(member.id)?.length ?? 0)}${member.status === "suspended" ? " · suspended" : ""}`}
+                  keys={byMember.get(member.id) ?? []}
+                  member={member}
+                  {...actions}
+                />
+              ))}
+              {runs.length > 0 && (
+                <OwnerGroup
+                  name="Short-lived keys"
+                  detail={`expire within 7 days · ${keyCount(runs.length)} live`}
+                  keys={runs}
+                  onRevokeAll={() => setRevokeRuns(true)}
                   {...actions}
                 />
               )}
+              {revoked.length > 0 && (
+                <>
+                  <button
+                    type="button"
+                    className="keys-revoked-toggle"
+                    aria-expanded={showRevoked}
+                    onClick={() => setShowRevoked((shown) => !shown)}
+                  >
+                    {showRevoked ? "Hide" : "Show"} {keyCount(revoked.length)} revoked
+                  </button>
+                  {showRevoked && (
+                    <OwnerGroup
+                      name="Revoked keys"
+                      detail={keyCount(revoked.length)}
+                      keys={revoked}
+                      {...actions}
+                    />
+                  )}
+                </>
+              )}
             </>
           )}
-        </div>
-        <button
-          type="button"
-          className="btn ghost sm keys-add-member"
-          onClick={() => setMemberDrawer("new")}
-        >
-          <Plus size={15} />
-          Add team member
-        </button>
-        <div className="qline">
-          <span>Short-lived keys from a script:</span>
-          <code>
-            POST {typeof window === "undefined" ? "" : window.location.origin}
-            /api/api-keys{" "}
-            {JSON.stringify({
-              name: "nightly-eval",
-              expires_at: scriptExpiry,
-              limits: [
-                {
-                  limit_type: "cost_usd",
-                  limit_window: "weekly",
-                  max_value: 40,
-                },
-              ],
-            })}
-          </code>
         </div>
       </Section>
       <Dialog open={choosingOwner} onOpenChange={setChoosingOwner}>
@@ -370,7 +364,7 @@ export function KeysPage() {
               })),
               {
                 id: "run",
-                label: "Run key",
+                label: "Short-lived key",
                 detail: "A short-lived key for scripts",
               },
             ].map((choice) => (

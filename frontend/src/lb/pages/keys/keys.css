@@ -4,6 +4,7 @@
   border-radius: 10px;
   padding: 16px 18px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
   margin-bottom: 24px;
 }
@@ -13,6 +14,11 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
+}
+.lb .keys-page .keys-connect .seg {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 .lb .keys-page .keys-snippet {
   position: relative;
@@ -100,16 +106,6 @@
 .keys-owner-option span {
   color: var(--ink-2);
   font-size: 12px;
-}
-.lb .keys-page .keys-add-member {
-  margin-top: 12px;
-}
-.lb .keys-page .qline {
-  flex-wrap: wrap;
-}
-.lb .keys-page .qline code {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 @media (max-width: 720px) {
   .lb .keys-page .keys .row {

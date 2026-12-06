@@ -349,9 +349,11 @@ function AccountSelection() {
           <div>
             <dt>Sticky sessions</dt>
             <dd>
-              <span className="muted">
-                {stickyUntil(settings?.stickyReallocationPrimaryBudgetThresholdPct)}
-              </span>
+              {settings && (
+                <span className="muted">
+                  {stickyUntil(settings.stickyReallocationPrimaryBudgetThresholdPct)}
+                </span>
+              )}
               <button
                 className={`toggle ${settings?.stickyThreadsEnabled ? "on" : ""}`}
                 role="switch"
@@ -369,7 +371,7 @@ function AccountSelection() {
           <div>
             <dt>Sessions held now</dt>
             <dd>
-              <span className="num">{sticky.data?.total ?? "—"}</span>
+              {sticky.data && <span className="num">{sticky.data.total}</span>}
               <button className="btn sm" onClick={() => setShowSessions(true)}>
                 Review…
               </button>
@@ -386,9 +388,11 @@ function AccountSelection() {
           <div>
             <dt>Warm-up planner</dt>
             <dd>
-              <span className="muted">
-                {today} today{next && ` · next ${clock(next)}`}
-              </span>
+              {planner.data && (
+                <span className="muted">
+                  {today} today{next && ` · next ${clock(next)}`}
+                </span>
+              )}
               <button
                 className={`toggle ${planner.data?.mode !== "off" && planner.data ? "on" : ""}`}
                 role="switch"

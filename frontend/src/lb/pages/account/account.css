@@ -38,6 +38,8 @@
   color: var(--ink-2);
 }
 .lb .account-stats b {
+  display: inline-block;
+  min-width: 4ch;
   font-size: 13px;
   font-weight: 500;
   color: var(--ink);

@@ -1,24 +1,3 @@
-.lb .qline {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  margin: 10px 0 18px;
-  font-size: 12px;
-  color: var(--ink-2);
-  min-width: 0;
-}
-.lb .qline code {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink);
-  background: var(--fill);
-  padding: 3px 8px;
-  border-radius: 5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
 .lb .cc {
   background: var(--card);
   border: 1px solid var(--line);
@@ -76,125 +55,71 @@
   .lb .toolbar.filters .select {
     flex: 1 1 auto;
   }
-}
-@media (max-width: 720px) {
   .lb .brk .row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "who cost" "bar bar" "meta meta";
     gap: 6px 12px;
   }
-}
-@media (max-width: 720px) {
   .lb .brk .c-who {
     grid-area: who;
   }
-}
-@media (max-width: 720px) {
   .lb .brk .c-cost {
     grid-area: cost;
   }
-}
-@media (max-width: 720px) {
   .lb .brk .c-bar {
     grid-area: bar;
   }
-}
-@media (max-width: 720px) {
   .lb .brk .c-req,
   .lb .brk .c-tok,
   .lb .brk .c-cache,
   .lb .brk .c-err {
     display: none;
   }
-}
-@media (max-width: 720px) {
   .lb .brk .c-meta {
     display: block !important;
     grid-area: meta;
     font-size: 12px;
     color: var(--ink-2);
   }
-}
-@media (max-width: 720px) {
   .lb .rc .row {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-areas: "t acct st" "ses ses cost" "tok cache lat";
     gap: 4px 10px;
   }
-}
-@media (max-width: 720px) {
   .lb .rc .c-t {
     grid-area: t;
   }
-}
-@media (max-width: 720px) {
   .lb .rc .c-ses {
     grid-area: ses;
   }
-}
-@media (max-width: 720px) {
   .lb .rc .c-key {
     display: none;
   }
-}
-@media (max-width: 720px) {
   .lb .rc .c-acct {
     grid-area: acct;
   }
-}
-@media (max-width: 720px) {
   .lb .rc .c-tok {
     grid-area: tok;
     text-align: left;
   }
-}
-@media (max-width: 720px) {
   .lb .rc .c-cache {
     grid-area: cache;
   }
-}
-@media (max-width: 720px) {
   .lb .rc .c-lat {
     grid-area: lat;
   }
-}
-@media (max-width: 720px) {
   .lb .rc .c-st {
     grid-area: st;
   }
-}
-@media (max-width: 720px) {
   .lb .rc .c-cost {
     grid-area: cost;
   }
-}
-@media (max-width: 720px) {
   .lb .cc {
     padding: 14px 12px 10px;
   }
 }
-@media (max-width: 720px) {
-  .lb .qline {
-    flex-wrap: wrap;
-  }
-}
 .lb .c-meta {
   display: none;
-}
-html.dark .lb {
-  --bg: oklch(0.145 0 0);
-  --card: oklch(0.185 0 0);
-  --ink: oklch(0.97 0 0);
-  --ink-2: oklch(0.72 0 0);
-  --line: oklch(0.28 0 0);
-  --line-2: oklch(0.235 0 0);
-  --fill: oklch(0.24 0 0);
-  --hover: oklch(0.21 0 0);
-  --track: oklch(0.3 0 0);
-  --g2: oklch(0.64 0 0);
-  --g3: oklch(0.42 0 0);
-  --scrim: oklch(1 0 0 / 0.05);
-  --shadow: 0 1px 2px oklch(0 0 0 / 0.4), 0 12px 32px -8px oklch(0 0 0 / 0.6);
 }
 .lb .flow {
   display: grid;
@@ -238,10 +163,13 @@ html.dark .lb {
   flex-wrap: wrap;
 }
 .lb .stage .live b {
-  font: 500 12.5px var(--mono);
+  display: inline-block;
+  min-width: 2ch;
+  font: 500 12.5px/1.45 var(--mono);
 }
 .lb .stage .logos {
   display: flex;
+  min-height: 16px;
   gap: 6px;
   margin-top: 4px;
   flex-wrap: wrap;
@@ -303,13 +231,9 @@ html.dark .lb {
   .lb .flow.direct {
     grid-template-columns: 1fr;
   }
-}
-@media (max-width: 900px) {
   .lb .arr {
     height: 26px;
   }
-}
-@media (max-width: 900px) {
   .lb .arr svg {
     transform: rotate(90deg);
   }
@@ -320,45 +244,29 @@ html.dark .lb {
     grid-template-areas: "cls picks" "chain chain";
     gap: 8px 12px;
   }
-}
-@media (max-width: 720px) {
   .lb .menu .c-cls {
     grid-area: cls;
   }
-}
-@media (max-width: 720px) {
   .lb .menu .c-chain {
     grid-area: chain;
   }
-}
-@media (max-width: 720px) {
   .lb .menu .c-p {
     grid-area: picks;
   }
-}
-@media (max-width: 720px) {
   .lb .adm .row {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "who st" "gate gate";
     gap: 6px 12px;
   }
-}
-@media (max-width: 720px) {
   .lb .adm .c-who {
     grid-area: who;
   }
-}
-@media (max-width: 720px) {
   .lb .adm .c-st {
     grid-area: st;
   }
-}
-@media (max-width: 720px) {
   .lb .adm .c-gate {
     grid-area: gate;
   }
-}
-@media (max-width: 720px) {
   .lb .hint {
     text-align: left;
   }

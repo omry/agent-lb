@@ -1,4 +1,4 @@
-import { Suspense, lazy } from "react";
+import { lazy } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import { Toaster } from "@/components/ui/sonner";
@@ -63,30 +63,28 @@ export default function App() {
     <>
       <Toaster richColors />
       <AuthGate>
-        <Suspense fallback={null}>
-          <Routes>
-            <Route element={<AppShell />}>
-              <Route path="/" element={<ProvidersPage />} />
-              <Route path="/providers/add" element={<AddAccountPage />} />
-              <Route path="/providers/:accountId" element={<AccountPage />} />
-              <Route path="/reauth/:accountId" element={<ReauthPage />} />
-              <Route path="/routing" element={<RoutingLayout />}>
-                <Route index element={<PipelineTab />} />
-                <Route path="decisions" element={<DecisionsTab />} />
-                <Route path="policy" element={<PolicyTab />} />
-              </Route>
-              <Route path="/usage" element={<UsagePage />} />
-              <Route path="/usage/threads" element={<ThreadsPage />} />
-              <Route path="/sessions/:sessionId" element={<TracePage />} />
-              <Route path="/keys" element={<KeysPage />} />
-              <Route path="/settings/:section" element={<SettingsPage />} />
+        <Routes>
+          <Route element={<AppShell />}>
+            <Route path="/" element={<ProvidersPage />} />
+            <Route path="/providers/add" element={<AddAccountPage />} />
+            <Route path="/providers/:accountId" element={<AccountPage />} />
+            <Route path="/reauth/:accountId" element={<ReauthPage />} />
+            <Route path="/routing" element={<RoutingLayout />}>
+              <Route index element={<PipelineTab />} />
+              <Route path="decisions" element={<DecisionsTab />} />
+              <Route path="policy" element={<PolicyTab />} />
             </Route>
-            {Object.entries(REDIRECTS).map(([from, to]) => (
-              <Route key={from} path={from} element={<Navigate to={to} replace />} />
-            ))}
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </Suspense>
+            <Route path="/usage" element={<UsagePage />} />
+            <Route path="/usage/threads" element={<ThreadsPage />} />
+            <Route path="/sessions/:sessionId" element={<TracePage />} />
+            <Route path="/keys" element={<KeysPage />} />
+            <Route path="/settings/:section" element={<SettingsPage />} />
+          </Route>
+          {Object.entries(REDIRECTS).map(([from, to]) => (
+            <Route key={from} path={from} element={<Navigate to={to} replace />} />
+          ))}
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
       </AuthGate>
     </>
   );

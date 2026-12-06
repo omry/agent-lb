@@ -3,7 +3,6 @@ import { del, get, patch, post } from "@/lib/api-client";
 import {
   ApiKeyCreateRequestSchema,
   ApiKeyCreateResponseSchema,
-  ApiKeyListSchema,
   ApiKeySchema,
   ApiKeyUpdateRequestSchema,
   ModelsResponseSchema,
@@ -11,10 +10,6 @@ import {
 
 const API_KEYS_BASE_PATH = "/api/api-keys";
 const MODELS_PATH = "/api/models";
-
-export function listApiKeys() {
-  return get(`${API_KEYS_BASE_PATH}/`, ApiKeyListSchema);
-}
 
 export function createApiKey(payload: unknown) {
   const validated = ApiKeyCreateRequestSchema.parse(payload);

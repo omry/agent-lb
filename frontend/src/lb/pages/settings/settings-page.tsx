@@ -102,6 +102,7 @@ export function SettingsPage() {
   }
 
   const settings = settingsQuery.data;
+  const ready = !settingsQuery.isPending;
   const busy =
     updateSettingsMutation.isPending ||
     createEndpointMutation.isPending ||
@@ -135,7 +136,7 @@ export function SettingsPage() {
         </nav>
         <div className="settings-body">
           {error && <AlertMessage variant="error">{error}</AlertMessage>}
-          {section === "general" && (
+          {ready && section === "general" && (
             <>
               <SettingsPanel
                 title="Appearance"
@@ -152,7 +153,7 @@ export function SettingsPage() {
               </Panel>
             </>
           )}
-          {section === "security" && (
+          {ready && section === "security" && (
             <>
               {authMode === "disabled" && (
                 <p className="settings-notice">
@@ -220,7 +221,7 @@ export function SettingsPage() {
               ) : null}
             </SettingsPanel>
           )}
-          {section === "data" && (
+          {ready && section === "data" && (
             <>
               <SettingsPanel
                 title="Import"

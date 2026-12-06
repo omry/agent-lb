@@ -125,51 +125,42 @@ export function TracePage() {
   const query = useSessionTrace(sessionId);
   const [selected, setSelected] = useState<TraceRequest | null>(null);
   const [limit, setLimit] = useState(50);
-  if (query.isPending) {
-    return (
-      <div className="trace-page">
-        <p className="trace-note" role="status">
-          Loading trace…
-        </p>
-      </div>
-    );
-  }
-  if (query.isError) {
-    return (
-      <div className="trace-page">
-        {query.error instanceof ApiError && query.error.status === 404 ? (
+  const trace = query.data;
+  const visible = trace?.requests.slice(-limit) ?? [];
+  return (
+    <div className="trace-page">
+      <PageHead title="Session trace">
+        <span className="mono trace-id">{sessionId}</span>
+        {trace && ` · ${trace.totals.requests} requests · ${trace.totals.measured} measured`}
+      </PageHead>
+      {query.isPending ? (
+        <div className="trace-skeleton" role="status" aria-label="Loading trace" />
+      ) : query.isError ? (
+        query.error instanceof ApiError && query.error.status === 404 ? (
           <EmptyState title="No requests for this session" description={sessionId} />
         ) : (
           <p className="trace-note" role="alert">
             Could not load this trace. Try refreshing the page.
           </p>
-        )}
-      </div>
-    );
-  }
-  const trace = query.data;
-  const visible = trace.requests.slice(-limit);
-  return (
-    <div className="trace-page">
-      <PageHead title="Session trace">
-        <span className="mono trace-id">{trace.sessionId}</span>
-        {" · "}
-        {trace.totals.requests} requests · {trace.totals.measured} measured
-      </PageHead>
-      <Totals trace={trace} />
-      <Section
-        title="Requests"
-        aside="Oldest first · width is latency · colour is share read from cache · tag is cache event · line below is prompt size, dashed if not measured"
-      >
-        {trace.requests.length > visible.length && (
-          <div className="trace-load">
-            <button className="btn" onClick={() => setLimit((n) => n + 50)}>
-              Load 50 more
-            </button>
-          </div>
-        )}
-        <TraceTimeline requests={visible} onSelect={setSelected} />
-      </Section>
+        )
+      ) : (
+        <>
+          <Totals trace={query.data} />
+          <Section
+            title="Requests"
+            aside="Oldest first · width is latency · colour is share read from cache · tag is cache event · line below is prompt size, dashed if not measured"
+          >
+            {query.data.requests.length > visible.length && (
+              <div className="trace-load">
+                <button className="btn" onClick={() => setLimit((n) => n + 50)}>
+                  Load 50 more
+                </button>
+              </div>
+            )}
+            <TraceTimeline requests={visible} onSelect={setSelected} />
+          </Section>
+        </>
+      )}
       <RequestPanel request={selected} onClose={() => setSelected(null)} />
     </div>
   );

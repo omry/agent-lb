@@ -1,25 +1,16 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 
 import {
   createApiKey,
   deleteApiKey,
-  listApiKeys,
   regenerateApiKey,
   updateApiKey,
 } from "@/features/api-keys/api";
-import type {
-  ApiKeyCreateRequest,
-  ApiKeyUpdateRequest,
-} from "@/features/api-keys/schemas";
+import type { ApiKeyCreateRequest, ApiKeyUpdateRequest } from "@/features/api-keys/schemas";
 
 export function useApiKeys() {
   const queryClient = useQueryClient();
-
-  const apiKeysQuery = useQuery({
-    queryKey: ["api-keys", "list"],
-    queryFn: listApiKeys,
-  });
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ["api-keys", "list"] });
@@ -71,7 +62,6 @@ export function useApiKeys() {
   });
 
   return {
-    apiKeysQuery,
     createMutation,
     updateMutation,
     deleteMutation,

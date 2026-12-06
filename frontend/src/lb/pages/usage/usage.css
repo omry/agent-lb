@@ -19,6 +19,39 @@
   background: var(--card);
   min-width: 0;
 }
+.lb .usage-page .usage-quota {
+  display: flex;
+  gap: 8px;
+  height: 54px;
+  margin: 14px 0 16px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.lb .usage-page .usage-quota .q {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 0 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  white-space: nowrap;
+}
+.lb .usage-page .usage-quota .t {
+  display: grid;
+  gap: 1px;
+}
+.lb .usage-page .usage-quota .n {
+  font-weight: 600;
+  font-size: 13px;
+}
+.lb .usage-page .usage-quota .s {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
 .lb .usage-page .usage-chart-panel {
   padding: 16px 18px 10px;
   margin: 16px 0 36px;
@@ -118,21 +151,6 @@
   padding: 20px;
   font-size: 13px;
   color: var(--ink-2);
-}
-.lb .usage-page .usage-loading-stats {
-  margin-top: 24px;
-  padding: 20px;
-  color: var(--ink-2);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 8px;
-}
-.lb .usage-page .usage-loading-chart {
-  min-height: 180px;
-  color: var(--ink-2);
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: 8px;
 }
 .lb .usage-option-loading {
   padding: 8px 10px;

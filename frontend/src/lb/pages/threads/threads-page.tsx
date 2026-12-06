@@ -177,9 +177,17 @@ function ThreadDetail({ thread }: { thread: ThreadBurn }) {
   );
 }
 
+const NO_SHARE = { poolSharePct: 0, accountWeekPct: 0 };
+const NO_TOTALS: PoolTotals = {
+  t3Threads: NO_SHARE,
+  t3Unregistered: NO_SHARE,
+  outsideT3: NO_SHARE,
+  unexplained: NO_SHARE,
+};
+
 function PoolSentence({
   label,
-  totals: t,
+  totals: t = NO_TOTALS,
   hours,
   host,
 }: {
@@ -188,7 +196,6 @@ function PoolSentence({
   hours: number;
   host: string;
 }) {
-  if (!t) return null;
   const window = hours === 24 ? "24 hours" : "7 days";
   const rest = host ? "All hosts: unregistered T3" : "Unregistered T3";
   return (

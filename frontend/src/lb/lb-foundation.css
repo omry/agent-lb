@@ -12,20 +12,19 @@
 }
 .lb {
   color-scheme: light dark;
-  --bg: oklch(0.985 0 0);
-  --card: oklch(1 0 0);
-  --ink: oklch(0.155 0 0);
-  --ink-2: oklch(0.46 0 0);
-  --line: oklch(0.9 0 0);
+  --bg: var(--background);
+  --ink: var(--foreground);
+  --ink-2: var(--muted-foreground);
+  --line: var(--border);
   --line-2: oklch(0.93 0 0);
-  --fill: oklch(0.955 0 0);
+  --fill: var(--muted);
   --hover: oklch(0.972 0 0);
   --track: oklch(0.915 0 0);
   --g2: oklch(0.58 0 0);
   --g3: oklch(0.8 0 0);
   --scrim: oklch(0.155 0 0 / 0.06);
   --shadow: 0 1px 2px oklch(0 0 0 / 0.05), 0 8px 24px -8px oklch(0 0 0 / 0.12);
-  --sans: "Geist", ui-sans-serif, system-ui, sans-serif;
+  --sans: "Geist Sans", ui-sans-serif, system-ui, sans-serif;
   --mono: "JetBrains Mono", ui-monospace, monospace;
 
   --ok: oklch(0.47 0.12 150);
@@ -39,13 +38,7 @@
   --bad-fill: oklch(0.6 0.2 27);
 }
 html.dark .lb {
-  --bg: oklch(0.145 0 0);
-  --card: oklch(0.185 0 0);
-  --ink: oklch(0.97 0 0);
-  --ink-2: oklch(0.72 0 0);
-  --line: oklch(0.28 0 0);
   --line-2: oklch(0.235 0 0);
-  --fill: oklch(0.24 0 0);
   --hover: oklch(0.21 0 0);
   --track: oklch(0.3 0 0);
   --g2: oklch(0.64 0 0);
@@ -161,9 +154,7 @@ html.dark .lb {
   position: sticky;
   top: 0;
   z-index: 20;
-  background: color-mix(in oklch, var(--bg) 88%, transparent);
-  backdrop-filter: saturate(1.2) blur(10px);
-  -webkit-backdrop-filter: blur(10px);
+  background: var(--bg);
   border-bottom: 1px solid var(--line);
 }
 .lb .top-in {

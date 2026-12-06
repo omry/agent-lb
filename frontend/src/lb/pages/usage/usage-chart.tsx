@@ -8,7 +8,8 @@ import { number, providerName } from "./usage-format";
 export function UsageChart({ series, bucket }: { series: ReceiptSummary["series"]; bucket: string }) {
   const [hover, setHover] = useState<number | null>(null);
   const max = Math.max(1, ...series.map((row) => row.requests));
-  const ceiling = Math.ceil(max / (max > 1000 ? 1000 : 10)) * (max > 1000 ? 1000 : 10);
+  const step = 4 * 10 ** Math.floor(Math.log10(Math.max(4, max) / 4));
+  const ceiling = Math.ceil(max / step) * step;
   const colors = ["claude", "codex", "other"] as const;
   const total = (key: (typeof colors)[number]) =>
     series.reduce(
@@ -40,14 +41,7 @@ export function UsageChart({ series, bucket }: { series: ReceiptSummary["series"
           {colors.map((p, i) => (
             <div className="it" key={p}>
               <span className={`sw ${i === 1 ? "s2" : i === 2 ? "s3" : ""}`} />
-              {p === "other" ? (
-                <>
-                  <ProviderMark id="cursor" size={16} />
-                  <ProviderMark id="glm" size={16} />
-                </>
-              ) : (
-                <ProviderMark id={p === "claude" ? "claude" : "openai"} size={16} />
-              )}
+              {p !== "other" && <ProviderMark id={p === "claude" ? "claude" : "openai"} size={16} />}
               {p === "other" ? "Other" : p === "claude" ? "Claude" : "Codex"}
               <span className="mono">{number(total(p))}</span>
             </div>

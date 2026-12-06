@@ -113,7 +113,6 @@ export const ApiKeyUpdateRequestSchema = z.object({
   resetUsage: z.boolean().optional(),
 });
 
-export const ApiKeyListSchema = z.array(ApiKeySchema);
 
 export type LimitRuleCreate = z.infer<typeof LimitRuleCreateSchema>;
 export type ApiKey = z.infer<typeof ApiKeySchema>;

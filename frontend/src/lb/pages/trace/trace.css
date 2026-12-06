@@ -2,6 +2,12 @@
   color: var(--ink-2);
   margin: 24px 0;
 }
+.lb .trace-page .trace-skeleton {
+  height: 208px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
 .lb .trace-page .trace-id {
   color: var(--ink);
   overflow-wrap: anywhere;

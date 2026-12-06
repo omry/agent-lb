@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, Copy, Download } from "lucide-react";
+import { ChevronDown, Copy, Download, ListFilter } from "lucide-react";
 import { DropdownMenu } from "radix-ui";
 import { z } from "zod";
 import { get } from "@/lib/api-client";
@@ -149,6 +149,9 @@ export function UsagePage() {
       Toast.error("Could not export receipts");
     }
   };
+  const seatOnly =
+    ["cursor", "devin", "muse"].includes(params.get("provider") || "") &&
+    summary.data?.totals.requests === 0;
   return (
     <div className="usage-page">
       <PageHead
@@ -268,7 +271,8 @@ export function UsagePage() {
           </DropdownMenu.Portal>
         </DropdownMenu.Root>
         <button className="btn usage-more" onClick={() => setShowMore(!showMore)}>
-          ☷ More filters
+          <ListFilter size={14} />
+          More filters
         </button>
       </div>
       {showMore && (
@@ -295,32 +299,18 @@ export function UsagePage() {
         <p role="alert">Could not load usage. Try refreshing the page.</p>
       ) : null}
       <SubscriptionQuota pools={pools.data?.pools} failed={pools.isError} />
+      {!seatOnly && (
+        <>
+          <SummaryStats totals={summary.data?.totals} hours={range.hours} />
+          <UsageChart series={summary.data?.series ?? []} bucket={range.bucket} />
+        </>
+      )}
       {seatActivity.data?.seatActivity && (
         <SeatActivityStats
           activity={seatActivity.data.seatActivity}
           provider={params.get("provider") || ""}
         />
       )}
-      {summary.data ? (
-        !(
-          ["cursor", "devin", "muse"].includes(params.get("provider") || "") &&
-          summary.data.totals.requests === 0
-        ) && (
-          <>
-            <SummaryStats totals={summary.data.totals} hours={range.hours} />
-            <UsageChart series={summary.data.series} bucket={range.bucket} />
-          </>
-        )
-      ) : summary.isPending ? (
-        <>
-          <div className="usage-loading-stats" role="status">
-            Loading usage totals…
-          </div>
-          <div className="usage-chart-panel usage-loading-chart" role="status">
-            Loading request chart…
-          </div>
-        </>
-      ) : null}
       <Breakdown
         summary={summary.data}
         group={group}

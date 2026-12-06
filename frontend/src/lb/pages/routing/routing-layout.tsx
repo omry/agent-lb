@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { Outlet } from "react-router-dom";
 import { PageHead, Tabs } from "@/lb/kit/primitives";
 import { localMidnight, useRouteDecisions, useRoutingPolicy } from "./data";
@@ -24,7 +25,9 @@ export function RoutingLayout() {
           },
         ]}
       />
-      <Outlet />
+      <Suspense fallback={null}>
+        <Outlet />
+      </Suspense>
     </>
   );
 }
