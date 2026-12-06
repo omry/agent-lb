@@ -243,7 +243,8 @@ export function ProvidersPage() {
                 <span>5-hour</span>
                 <span className="r">Pace</span>
               </div>
-              {pools.isPending ? (
+              {pools.isPending ||
+              (!activePools.length && (accountsQuery.isPending || seat.isPending)) ? (
                 Array.from({ length: 6 }, (_, i) => (
                   <div className="row" key={i}>
                     <div className="lb-skeleton" />
@@ -260,127 +261,132 @@ export function ProvidersPage() {
               )}
             </div>
           </section>
-          <Section
-            title="Accounts"
-            aside={
-              <div className="toolbar acct-tools">
-                <SearchField value={search} onChange={setSearch} />
-                <Seg
-                  options={[
-                    {
-                      label: "All",
-                      value: "all",
-                      count: accounts.length + seatAccounts.length,
-                    },
-                    { label: "Paused", value: "paused", count: paused },
-                  ]}
-                  value={filter}
-                  onChange={setFilter}
-                />
-                <FilterSelect
-                  label="Sort"
-                  value={sort}
-                  onChange={setSort}
-                  options={[
-                    { label: "Soonest reset", value: "reset" },
-                    { label: "Most left", value: "left" },
-                    { label: "Name", value: "name" },
-                  ]}
-                />
-              </div>
-            }
-          >
-            <div className="rows accts">
-              <div className="row hd">
-                <span>Account</span>
-                <span>State</span>
-                <span>Limit</span>
-                <span>5-hour</span>
-                <span className="r">Today</span>
-                <span />
-              </div>
-              {accountsQuery.isPending ? (
-                Array.from({ length: 8 }, (_, i) => (
-                  <div className="row" key={i}>
-                    <div className="lb-skeleton" />
-                  </div>
-                ))
-              ) : accountsQuery.isError ? (
-                <EmptyState
-                  title="Accounts could not load"
-                  description="Try refreshing this page."
-                />
-              ) : (
-                <>
-                  {groups.map((group) =>
-                    group.list.length ? (
-                      <div key={group.title}>
-                        <div className="grp">
-                          {group.mark}
-                          <span className="gn">{group.title}</span>
-                          <span className="gs">
-                            · {group.list.length} {group.list.length === 1 ? "account" : "accounts"}
-                          </span>
-                          <span className="ga">
-                            <Link className="btn ghost sm" to="/providers/add">
-                              <Plus size={14} />
-                              Add
-                            </Link>
-                          </span>
+          {!pools.isPending && (
+            <Section
+              title="Accounts"
+              aside={
+                <div className="toolbar acct-tools">
+                  <SearchField value={search} onChange={setSearch} />
+                  <Seg
+                    options={[
+                      {
+                        label: "All",
+                        value: "all",
+                        count: accounts.length + seatAccounts.length,
+                      },
+                      { label: "Paused", value: "paused", count: paused },
+                    ]}
+                    value={filter}
+                    onChange={setFilter}
+                  />
+                  <FilterSelect
+                    label="Sort"
+                    value={sort}
+                    onChange={setSort}
+                    options={[
+                      { label: "Soonest reset", value: "reset" },
+                      { label: "Most left", value: "left" },
+                      { label: "Name", value: "name" },
+                    ]}
+                  />
+                </div>
+              }
+            >
+              <div className="rows accts">
+                <div className="row hd">
+                  <span>Account</span>
+                  <span>State</span>
+                  <span>Limit</span>
+                  <span>5-hour</span>
+                  <span className="r">Today</span>
+                  <span />
+                </div>
+                {accountsQuery.isPending ? (
+                  Array.from({ length: 8 }, (_, i) => (
+                    <div className="row" key={i}>
+                      <div className="lb-skeleton" />
+                    </div>
+                  ))
+                ) : accountsQuery.isError ? (
+                  <EmptyState
+                    title="Accounts could not load"
+                    description="Try refreshing this page."
+                  />
+                ) : (
+                  <>
+                    {groups.map((group) =>
+                      group.list.length ? (
+                        <div key={group.title}>
+                          <div className="grp">
+                            {group.mark}
+                            <span className="gn">{group.title}</span>
+                            <span className="gs">
+                              · {group.list.length}{" "}
+                              {group.list.length === 1 ? "account" : "accounts"}
+                            </span>
+                            <span className="ga">
+                              <Link className="btn ghost sm" to="/providers/add">
+                                <Plus size={14} />
+                                Add
+                              </Link>
+                            </span>
+                          </div>
+                          {group.list.map((a) => (
+                            <ProxyAccountRow
+                              key={a.accountId}
+                              a={a}
+                              summary={summaryById.get(a.accountId)}
+                              sessions={
+                                sticky.data?.entries.filter((e) => e.key === a.accountId).length
+                              }
+                            />
+                          ))}
                         </div>
-                        {group.list.map((a) => (
-                          <ProxyAccountRow
-                            key={a.accountId}
-                            a={a}
-                            summary={summaryById.get(a.accountId)}
-                            sessions={
-                              sticky.data?.entries.filter((e) => e.key === a.accountId).length
-                            }
-                          />
-                        ))}
+                      ) : null,
+                    )}
+                  </>
+                )}
+                <>
+                  {seatGroups.map((group) => (
+                    <div key={group.vendor}>
+                      <div className="grp">
+                        <ProviderMark id={providerMark(group.vendor)} />
+                        <span className="gn">{vendorName(group.vendor)}</span>
+                        <span className="gs">
+                          · {group.list.length} {group.list.length === 1 ? "account" : "accounts"} ·
+                          CLI seat
+                        </span>
                       </div>
-                    ) : null,
+                      {group.list.map((a) => (
+                        <SeatAccountRow key={a.id} a={a} />
+                      ))}
+                    </div>
+                  ))}
+                  {!accountsQuery.isPending && !filtered.length && !seatFiltered.length && (
+                    <EmptyState
+                      title={
+                        search || filter !== "all" ? "No matching accounts" : "No accounts yet"
+                      }
+                    />
                   )}
                 </>
-              )}
-              <>
-                {seatGroups.map((group) => (
-                  <div key={group.vendor}>
-                    <div className="grp">
-                      <ProviderMark id={providerMark(group.vendor)} />
-                      <span className="gn">{vendorName(group.vendor)}</span>
-                      <span className="gs">
-                        · {group.list.length} {group.list.length === 1 ? "account" : "accounts"} ·
-                        CLI seat
-                      </span>
-                    </div>
-                    {group.list.map((a) => (
-                      <SeatAccountRow key={a.id} a={a} />
+                {missing.length > 0 && (
+                  <div className="add-more">
+                    Not connected yet:{" "}
+                    {missing.map((group) => (
+                      <Link
+                        key={group.provider}
+                        className="btn sm"
+                        to={`/providers/add?provider=${group.provider}`}
+                      >
+                        {group.mark} {group.title}
+                      </Link>
                     ))}
                   </div>
-                ))}
-                {!accountsQuery.isPending && !filtered.length && !seatFiltered.length && (
-                  <EmptyState
-                    title={search || filter !== "all" ? "No matching accounts" : "No accounts yet"}
-                  />
                 )}
-              </>
-              {missing.length > 0 && (
-                <div className="add-more">
-                  Not connected yet:{" "}
-                  {missing.map((group) => (
-                    <Link
-                      key={group.provider}
-                      className="btn sm"
-                      to={`/providers/add?provider=${group.provider}`}
-                    >
-                      {group.mark} {group.title}
-                    </Link>
-                  ))}
-                </div>
-              )}
-            </div>
-          </Section>
+              </div>
+            </Section>
+          )}
         </>
       )}
     </>
