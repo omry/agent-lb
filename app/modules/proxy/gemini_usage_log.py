@@ -211,7 +211,7 @@ async def record_gemini_failure(
             usage=None,
             latency_ms=int((time.monotonic() - started_at) * 1000),
             latency_first_token_ms=None,
-            status="error",
+            status="error" if exc is not None else "canceled",
             session_id=session_id,
             error_code=f"upstream_{exc.kind}" if exc else "client_cancelled",
             error_message=exc.message if exc else None,
@@ -236,7 +236,16 @@ async def record_gemini_finish(
     metadata: GeminiResponseMetadata | None,
 ) -> None:
     first_ms = int((first_token_at - started_at) * 1000) if first_token_at is not None else None
-    status = "error" if error is not None or cancelled else "success"
+    if error is not None:
+        status = "error"
+    elif cancelled:
+        status = "canceled"
+    elif metadata is not None and (
+        metadata.has_function_call or (metadata.stop_reason or "").lower() in ("function_call", "tool_use", "pause_turn")
+    ):
+        status = "interrupted"
+    else:
+        status = "success"
     await record_gemini_request(
         GeminiLogEntry(
             api_key=api_key,

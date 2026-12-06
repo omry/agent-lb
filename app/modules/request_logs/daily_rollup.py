@@ -116,7 +116,9 @@ async def public_usage_rows(session: AsyncSession, since: datetime) -> list:
             func.sum(RequestLogDaily.cost_usd).label("cost_usd"),
             func.sum(RequestLogDaily.latency_ms_sum).label("latency_sum"),
             func.sum(RequestLogDaily.latency_count).label("latency_count"),
-            func.coalesce(func.sum(RequestLogDaily.requests).filter(RequestLogDaily.status == "success"), 0).label(
+            func.coalesce(
+                func.sum(RequestLogDaily.requests).filter(RequestLogDaily.status.in_(("success", "interrupted"))), 0
+            ).label(
                 "success_count"
             ),
         )
@@ -145,7 +147,7 @@ async def report_daily_rows(session: AsyncSession, conditions: list[ColumnElemen
     stmt = report_select(
         RequestLogDaily.day.label("date"),
         func.sum(RequestLogDaily.requests).label("request_count"),
-        func.coalesce(func.sum(RequestLogDaily.requests).filter(RequestLogDaily.status != "success"), 0).label(
+        func.coalesce(func.sum(RequestLogDaily.requests).filter(RequestLogDaily.status == "error"), 0).label(
             "error_count"
         ),
         func.sum(RequestLogDaily.input_tokens).label("input_tokens"),

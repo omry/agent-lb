@@ -32,6 +32,7 @@ class GeminiResponseMetadata:
     response_model: str | None = None
     stop_reason: str | None = None
     stop_details_category: str | None = None
+    has_function_call: bool = False
 
 
 def _non_empty_str(value: Any) -> str | None:
@@ -49,6 +50,7 @@ def metadata_from_chunk(
     base = current if current is not None else GeminiResponseMetadata()
     response_model = _non_empty_str(chunk.get("modelVersion")) or base.response_model
     finish_reason: str | None = None
+    has_function_call = base.has_function_call
     candidates = chunk.get("candidates")
     if isinstance(candidates, list):
         for candidate in candidates:
@@ -56,6 +58,12 @@ def metadata_from_chunk(
                 candidate_finish = _non_empty_str(candidate.get("finishReason"))
                 if candidate_finish is not None:
                     finish_reason = candidate_finish
+                content = candidate.get("content")
+                parts = content.get("parts") if isinstance(content, dict) else None
+                if isinstance(parts, list):
+                    for part in parts:
+                        if isinstance(part, dict) and isinstance(part.get("functionCall"), dict):
+                            has_function_call = True
     prompt_feedback = chunk.get("promptFeedback")
     block_reason = _non_empty_str(prompt_feedback.get("blockReason")) if isinstance(prompt_feedback, dict) else None
     stop_reason = finish_reason or block_reason or base.stop_reason
@@ -68,6 +76,7 @@ def metadata_from_chunk(
         response_model=response_model,
         stop_reason=stop_reason,
         stop_details_category=stop_details_category,
+        has_function_call=has_function_call,
     )
 
 

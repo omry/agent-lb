@@ -15,11 +15,28 @@ from app.modules.request_logs.schemas import RequestLogCostBreakdown, RequestLog
 
 RATE_LIMIT_CODES = {"rate_limit_exceeded", "usage_limit_reached"}
 QUOTA_CODES = {"insufficient_quota", "usage_not_included", "quota_exceeded"}
+CANCELED_STATUSES = frozenset({"canceled", "cancelled", "aborted"})
+CANCELED_ERROR_CODES = frozenset({"client_cancelled", "client_canceled", "client_disconnected", "aborted"})
+INTERRUPTED_STATUSES = frozenset({"interrupted"})
+INTERRUPTED_ERROR_CODES = frozenset(
+    {
+        "tool_pause",
+        "elicitation_pause",
+        "approval_pause",
+        "awaiting_tool",
+        "awaiting_elicitation",
+        "awaiting_approval",
+    }
+)
 
 
 def normalize_log_status(status: str, error_code: str | None) -> str:
     if status == "success":
         return "ok"
+    if status in CANCELED_STATUSES or error_code in CANCELED_ERROR_CODES:
+        return "canceled"
+    if status in INTERRUPTED_STATUSES or error_code in INTERRUPTED_ERROR_CODES:
+        return "interrupted"
     if error_code in RATE_LIMIT_CODES:
         return "rate_limit"
     if error_code in QUOTA_CODES:

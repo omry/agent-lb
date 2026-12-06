@@ -75,7 +75,9 @@ SELECT
     effort,
     count(*) AS requests,
     count(*) FILTER (WHERE status = 'success') AS success_requests,
-    count(*) FILTER (WHERE status != 'success') AS error_requests,
+    count(*) FILTER (WHERE status = 'interrupted') AS interrupted_requests,
+    count(*) FILTER (WHERE status IN ('canceled', 'cancelled', 'aborted')) AS canceled_requests,
+    count(*) FILTER (WHERE status NOT IN ('success', 'interrupted', 'canceled', 'cancelled', 'aborted')) AS error_requests,
     count(*) FILTER (WHERE t3_joined) AS t3_joined_requests,
     count(*) FILTER (
         WHERE (
@@ -187,7 +189,8 @@ run_agg AS (
         count(*) AS runs,
         count(*) FILTER (WHERE status = 'completed') AS completed_runs,
         count(*) FILTER (WHERE status IN ('failed', 'error', 'errored')) AS failed_runs,
-        count(*) FILTER (WHERE status IN ('cancelled', 'canceled', 'interrupted', 'aborted')) AS cancelled_runs,
+        count(*) FILTER (WHERE status IN ('cancelled', 'canceled', 'aborted')) AS cancelled_runs,
+        count(*) FILTER (WHERE status = 'interrupted') AS interrupted_runs,
         count(*) FILTER (WHERE is_quota_fallback) AS quota_fallback_runs,
         coalesce(sum(verification_checks), 0) AS verification_checks,
         coalesce(sum(verification_passed), 0) AS verification_passed,
@@ -228,6 +231,7 @@ SELECT
     r.completed_runs,
     r.failed_runs,
     r.cancelled_runs,
+    r.interrupted_runs,
     r.quota_fallback_runs,
     r.verification_checks,
     r.verification_passed,

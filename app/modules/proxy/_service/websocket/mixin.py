@@ -753,7 +753,7 @@ class _WebSocketMixin(
                 client_send_lock=None if client_disconnected else client_send_lock,
                 response_create_gate=response_create_gate,
                 downstream_activity=downstream_activity,
-                status="cancelled" if client_disconnected else "error",
+                status="canceled" if client_disconnected else "error",
                 penalize_account=not client_disconnected,
             )
 

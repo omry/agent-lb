@@ -309,7 +309,7 @@ class _ApiKeyUsageMixin:
                 async with proxy._repo_factory() as repos:
                     api_keys_service = ApiKeysService(repos.api_keys)
                     if (
-                        settlement.status == "success"
+                        settlement.status in ("success", "interrupted")
                         and settlement.input_tokens is not None
                         and settlement.output_tokens is not None
                     ):

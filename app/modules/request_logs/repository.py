@@ -17,6 +17,7 @@ from app.core.clients.failure_observation import UpstreamObservation, failure_fi
 from app.core.context_parts.capture import measured_parts
 from app.core.eval_guard import eval_guard_state
 from app.core.identity import RequestIdentity, identity_for_log
+from app.core.metrics import prometheus as prom
 from app.core.model_aliases import requested_model_alias
 from app.core.usage.logs import RequestLogLike, calculated_cost_from_log
 from app.core.utils.client_session import (  # noqa: I001  # fmt: skip
@@ -77,7 +78,7 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
 
         base_conditions = [
             RequestLog.request_id == response_id_value,
-            RequestLog.status == "success",
+            RequestLog.status.in_(("success", "interrupted")),
             RequestLog.account_id.is_not(None),
             exclude_forwarded_edge_logs(),
         ]
@@ -263,6 +264,13 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
                 if parts is not None:
                     await insert_context_parts(self._session, log_id, parts)
                 await self._session.commit()
+                if prom.run_outcomes_total is not None:
+                    from app.modules.request_logs.mappers import normalize_log_status
+
+                    prom.run_outcomes_total.labels(
+                        provider=provider or "unknown",
+                        status=normalize_log_status(status, error_code),
+                    ).inc()
                 return log
             except sa_exc.ResourceClosedError:
                 return log

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import cast
+
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.eval_guard import is_eval_request, strip_eval_web_tools
@@ -9,6 +11,7 @@ from app.core.openai.request_input import (
     _normalize_input_text,
     _sanitize_input_items,
 )
+from app.core.providers.tool_call_sanitizer import sanitize_openai_responses_payload
 from app.core.types import JsonObject, JsonValue
 from app.core.utils.json_guards import is_json_list, is_json_mapping
 
@@ -160,7 +163,8 @@ class ResponsesRequest(BaseModel):
 
     def to_payload(self) -> JsonObject:
         payload: MutableJsonObject = self.model_dump(mode="json", exclude_none=True)
-        return strip_eval_web_tools(_strip_unsupported_fields(payload), "openai")[0]
+        cleaned = strip_eval_web_tools(_strip_unsupported_fields(payload), "openai")[0]
+        return cast(JsonObject, sanitize_openai_responses_payload(dict(cleaned))[0])
 
 
 class ResponsesCompactRequest(BaseModel):

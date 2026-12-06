@@ -18,7 +18,7 @@ async def http_status_counts_since(
             func.count(),
             func.coalesce(func.sum(case((status_code.between(400, 499), 1), else_=0)), 0),
             func.coalesce(func.sum(case((status_code >= 500, 1), else_=0)), 0),
-            func.coalesce(func.sum(case(((RequestLog.status != "success") & status_code.is_(None), 1), else_=0)), 0),
+            func.coalesce(func.sum(case(((RequestLog.status == "error") & status_code.is_(None), 1), else_=0)), 0),
         )
         .where(
             RequestLog.requested_at >= since,

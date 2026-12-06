@@ -329,6 +329,11 @@ class _WebSocketFinalizeMixin:
             current=request_state.response_meta,
         )
         request_state.response_meta = obs
+        if status == "success" and (
+            request_state.pending_function_call_ids
+            or obs.stop_reason in ("tool_calls", "pause_turn", "elicitation", "approval_required")
+        ):
+            status = "interrupted"
         if not request_state.skip_request_log:
             request_log_response_id = (
                 _websocket_downstream_response_id(request_state) if settlement.record_success else response_id

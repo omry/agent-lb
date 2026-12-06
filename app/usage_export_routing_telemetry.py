@@ -147,12 +147,15 @@ def _empty_cell(key: tuple[str, str, str, str]) -> dict[str, Any]:
         "effort": effort,
         "requests": 0,
         "success_requests": 0,
+        "interrupted_requests": 0,
+        "canceled_requests": 0,
         "error_requests": 0,
         "t3_joined_requests": 0,
         "runs": 0,
         "completed_runs": 0,
         "failed_runs": 0,
         "cancelled_runs": 0,
+        "interrupted_runs": 0,
         "quota_fallback_runs": 0,
         "run_completion_rate": None,
         "p50_http_latency_ms": None,
@@ -213,6 +216,8 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
         cell = cells.setdefault(key, _empty_cell(key))
         cell["requests"] = int(row["requests"])
         cell["success_requests"] = int(row["success_requests"])
+        cell["interrupted_requests"] = int(row["interrupted_requests"])
+        cell["canceled_requests"] = int(row["canceled_requests"])
         cell["error_requests"] = int(row["error_requests"])
         cell["t3_joined_requests"] = int(row["t3_joined_requests"])
         cell["real_429s"] = int(row["real_429s"])
@@ -235,6 +240,7 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
         cell["completed_runs"] = completed
         cell["failed_runs"] = int(row["failed_runs"])
         cell["cancelled_runs"] = int(row["cancelled_runs"])
+        cell["interrupted_runs"] = int(row["interrupted_runs"])
         cell["quota_fallback_runs"] = int(row["quota_fallback_runs"])
         cell["run_completion_rate"] = _rate(completed, runs)
         cell["p50_run_duration_ms"] = _r(row["p50_run_duration_ms"], 1)

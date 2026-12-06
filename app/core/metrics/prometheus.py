@@ -272,6 +272,18 @@ if PROMETHEUS_AVAILABLE:
         ["reason", "requested_model", "routed_model"],
         registry=REGISTRY,
     )
+    tool_call_sanitizer_patched_total = Counter(
+        "agent_lb_tool_call_sanitizer_patched_total",
+        "Total dangling tool calls patched before upstream model turns",
+        ["protocol"],
+        registry=REGISTRY,
+    )
+    run_outcomes_total = Counter(
+        "agent_lb_run_outcomes_total",
+        "Total recorded request outcomes by provider and canonical status",
+        ["provider", "status"],
+        registry=REGISTRY,
+    )
 
     def make_scrape_registry() -> CollectorRegistryLike:
         if MULTIPROCESS_MODE:
@@ -329,6 +341,8 @@ else:
     anthropic_refusals_total: CounterLike | None = None
     anthropic_model_mismatches_total: CounterLike | None = None
     anthropic_model_rewrites_total: CounterLike | None = None
+    tool_call_sanitizer_patched_total: CounterLike | None = None
+    run_outcomes_total: CounterLike | None = None
 
     def make_scrape_registry() -> None:
         return None
@@ -375,11 +389,13 @@ __all__ = [
     "rate_limit_hits_total",
     "request_duration_seconds",
     "requests_total",
+    "run_outcomes_total",
     "startup_duration_seconds",
     "startup_complete_seconds",
     "startup_phase_duration_seconds",
     "startup_readiness_duration_seconds",
     "startup_ready_seconds",
+    "tool_call_sanitizer_patched_total",
     "upstream_request_duration_seconds",
     "upstream_requests_total",
 ]

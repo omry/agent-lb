@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from app.modules.request_logs.mappers import (
+    CANCELED_ERROR_CODES,
+    INTERRUPTED_ERROR_CODES,
     QUOTA_CODES,
     RATE_LIMIT_CODES,
     normalize_log_status,
@@ -29,6 +31,8 @@ class RequestLogApiKeyOption:
 @dataclass(frozen=True, slots=True)
 class RequestLogStatusFilter:
     include_success: bool
+    include_interrupted: bool
+    include_canceled: bool
     include_error_other: bool
     error_codes_in: list[str] | None
     error_codes_excluding: list[str] | None
@@ -118,6 +122,8 @@ class RequestLogsService:
             models=models,
             reasoning_efforts=reasoning_efforts,
             include_success=status_filter.include_success,
+            include_interrupted=status_filter.include_interrupted,
+            include_canceled=status_filter.include_canceled,
             include_error_other=status_filter.include_error_other,
             error_codes_in=status_filter.error_codes_in,
             error_codes_excluding=status_filter.error_codes_excluding,
@@ -192,6 +198,8 @@ def _map_status_filter(status: list[str] | None) -> RequestLogStatusFilter:
     if not status:
         return RequestLogStatusFilter(
             include_success=True,
+            include_interrupted=True,
+            include_canceled=True,
             include_error_other=True,
             error_codes_in=None,
             error_codes_excluding=None,
@@ -200,12 +208,16 @@ def _map_status_filter(status: list[str] | None) -> RequestLogStatusFilter:
     if not normalized or "all" in normalized:
         return RequestLogStatusFilter(
             include_success=True,
+            include_interrupted=True,
+            include_canceled=True,
             include_error_other=True,
             error_codes_in=None,
             error_codes_excluding=None,
         )
 
     include_success = "ok" in normalized
+    include_interrupted = "interrupted" in normalized
+    include_canceled = "canceled" in normalized or "cancelled" in normalized
     include_rate_limit = "rate_limit" in normalized
     include_quota = "quota" in normalized
     include_error_other = "error" in normalized
@@ -216,15 +228,21 @@ def _map_status_filter(status: list[str] | None) -> RequestLogStatusFilter:
     if include_quota:
         error_codes_in |= QUOTA_CODES
 
+    error_codes_excluding: set[str] = set()
+    if include_error_other:
+        error_codes_excluding = set(RATE_LIMIT_CODES | QUOTA_CODES | CANCELED_ERROR_CODES | INTERRUPTED_ERROR_CODES)
+
     return RequestLogStatusFilter(
         include_success=include_success,
+        include_interrupted=include_interrupted,
+        include_canceled=include_canceled,
         include_error_other=include_error_other,
         error_codes_in=sorted(error_codes_in) if error_codes_in else None,
-        error_codes_excluding=sorted(RATE_LIMIT_CODES | QUOTA_CODES) if include_error_other else None,
+        error_codes_excluding=sorted(error_codes_excluding) if error_codes_excluding else None,
     )
 
 
 def _normalize_status_values(values: list[tuple[str, str | None]]) -> list[str]:
     normalized = {normalize_log_status(status, error_code) for status, error_code in values}
-    ordered = ["ok", "rate_limit", "quota", "error"]
+    ordered = ["ok", "interrupted", "canceled", "rate_limit", "quota", "error"]
     return [status for status in ordered if status in normalized]

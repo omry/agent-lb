@@ -100,7 +100,7 @@ class _WebSocketRelayMixin:
                                 error_message="Downstream websocket disconnected before response.completed",
                                 api_key=api_key,
                                 response_create_gate=response_create_gate,
-                                status="cancelled",
+                                status="canceled",
                                 penalize_account=False,
                             )
                             try:
@@ -188,7 +188,7 @@ class _WebSocketRelayMixin:
                                     error_message="Downstream websocket disconnected before response.completed",
                                     api_key=api_key,
                                     response_create_gate=response_create_gate,
-                                    status="cancelled",
+                                    status="canceled",
                                     penalize_account=False,
                                 )
                                 try:
@@ -223,7 +223,7 @@ class _WebSocketRelayMixin:
                                 error_message="Downstream websocket disconnected before response.completed",
                                 api_key=api_key,
                                 response_create_gate=response_create_gate,
-                                status="cancelled",
+                                status="canceled",
                                 penalize_account=False,
                             )
                             try:
@@ -272,7 +272,7 @@ class _WebSocketRelayMixin:
                             error_message="Downstream websocket disconnected before response.completed",
                             api_key=api_key,
                             response_create_gate=response_create_gate,
-                            status="cancelled",
+                            status="canceled",
                             penalize_account=False,
                         )
                         try:

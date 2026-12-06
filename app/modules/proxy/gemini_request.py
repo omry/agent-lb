@@ -10,6 +10,7 @@ from app.core.providers.gemini_models import (
     GEMINI_NEON_MODEL,
     GeminiModel,
 )
+from app.core.providers.tool_call_sanitizer import sanitize_gemini_body
 
 REQUEST_FIELDS = (
     ("contents", "contents"),
@@ -60,6 +61,7 @@ def normalized_request(body: dict[str, Any]) -> dict[str, Any]:
         session_id = gemini_session_id(body)
     if isinstance(session_id, str) and session_id.strip():
         request["sessionId"] = session_id.strip()[:128]
+    request, _ = sanitize_gemini_body(request)
     return request
 
 

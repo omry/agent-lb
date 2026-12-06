@@ -16,6 +16,7 @@ from app.core.openai.requests import (
     normalize_tool_type,
     validate_tool_types,
 )
+from app.core.providers.tool_call_sanitizer import sanitize_openai_responses_input
 from app.core.types import JsonValue
 from app.core.utils.json_guards import is_json_list, is_json_mapping
 
@@ -173,7 +174,8 @@ class ChatCompletionsRequest(BaseModel):
             preserve_instruction_roles=preserve_instruction_roles,
         )
         data["instructions"] = instructions
-        data["input"] = input_items
+        sanitized_input_items, _ = sanitize_openai_responses_input(cast(list[object], input_items))
+        data["input"] = cast(list[JsonValue], sanitized_input_items)
         data["tools"] = tools
         if tool_choice is not None:
             data["tool_choice"] = tool_choice

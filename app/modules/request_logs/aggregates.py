@@ -42,7 +42,7 @@ class RequestLogAggregates:
                 func.coalesce(func.sum(case((complete, RequestLog.cache_read_tokens), else_=0)), 0),
             ).where(
                 RequestLog.provider == "anthropic",
-                RequestLog.status == "success",
+                RequestLog.status.in_(("success", "interrupted")),
                 RequestLog.requested_at >= since,
                 RequestLog.requested_at <= until,
                 self._exclude_warmup_clause(),
@@ -89,7 +89,7 @@ class RequestLogAggregates:
             RequestLog.model,
             RequestLog.service_tier,
             func.count().label("request_count"),
-            func.sum(cast(RequestLog.status != literal_column("'success'"), Integer)).label("error_count"),
+            func.sum(cast(RequestLog.status == literal_column("'error'"), Integer)).label("error_count"),
             func.coalesce(func.sum(_reported_input()), 0).label("input_tokens"),
             func.coalesce(func.sum(RequestLog.output_tokens), 0).label("output_tokens"),
             func.coalesce(func.sum(_reported_cached()), 0).label("cached_input_tokens"),
@@ -140,7 +140,7 @@ class RequestLogAggregates:
         stmt = select(
             func.count().label("request_count"),
             func.coalesce(
-                func.sum(cast(RequestLog.status != literal_column("'success'"), Integer)),
+                func.sum(cast(RequestLog.status == literal_column("'error'"), Integer)),
                 0,
             ).label("error_count"),
             func.coalesce(func.sum(_reported_input()), 0).label("input_tokens"),
@@ -175,7 +175,7 @@ class RequestLogAggregates:
         conditions = [
             RequestLog.requested_at >= since,
             self._exclude_warmup_clause(),
-            RequestLog.status != "success",
+            RequestLog.status == "error",
             RequestLog.error_code.is_not(None),
         ]
         if exclude_canceled_subscription_accounts:
@@ -223,7 +223,7 @@ class RequestLogAggregates:
 
         overall_stmt = select(
             func.count().label("request_count"),
-            func.coalesce(func.sum(cast(RequestLog.status != literal_column("'success'"), Integer)), 0).label(
+            func.coalesce(func.sum(cast(RequestLog.status == literal_column("'error'"), Integer)), 0).label(
                 "error_count"
             ),
             func.coalesce(func.sum(tokens_expr), 0).label("tokens_sum"),
@@ -242,7 +242,7 @@ class RequestLogAggregates:
 
         top_error_stmt = (
             select(RequestLog.error_code, func.count().label("error_count"))
-            .where(and_(*conditions, RequestLog.status != "success", RequestLog.error_code.is_not(None)))
+            .where(and_(*conditions, RequestLog.status == "error", RequestLog.error_code.is_not(None)))
             .group_by(RequestLog.error_code)
             .order_by(func.count().desc(), RequestLog.error_code.asc())
             .limit(1)

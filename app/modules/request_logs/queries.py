@@ -10,6 +10,12 @@ from app.core.utils.time import to_utc_naive
 from app.db.models import Account
 from app.db.request_models import ApiKey, RequestLog
 from app.modules.request_logs.edge_source import exclude_forwarded_edge_logs
+from app.modules.request_logs.mappers import (
+    CANCELED_ERROR_CODES,
+    CANCELED_STATUSES,
+    INTERRUPTED_ERROR_CODES,
+    INTERRUPTED_STATUSES,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +62,8 @@ class RequestLogQueries:
         models: list[str] | None = None,
         reasoning_efforts: list[str] | None = None,
         include_success: bool = True,
+        include_interrupted: bool = True,
+        include_canceled: bool = True,
         include_error_other: bool = True,
         error_codes_in: list[str] | None = None,
         error_codes_excluding: list[str] | None = None,
@@ -72,6 +80,8 @@ class RequestLogQueries:
             models=models,
             reasoning_efforts=reasoning_efforts,
             include_success=include_success,
+            include_interrupted=include_interrupted,
+            include_canceled=include_canceled,
             include_error_other=include_error_other,
             error_codes_in=error_codes_in,
             error_codes_excluding=error_codes_excluding,
@@ -207,6 +217,8 @@ class RequestLogQueries:
         models: list[str] | None = None,
         reasoning_efforts: list[str] | None = None,
         include_success: bool = True,
+        include_interrupted: bool = True,
+        include_canceled: bool = True,
         include_error_other: bool = True,
         error_codes_in: list[str] | None = None,
         error_codes_excluding: list[str] | None = None,
@@ -245,6 +257,20 @@ class RequestLogQueries:
         status_conditions = []
         if include_success:
             status_conditions.append(RequestLog.status == "success")
+        if include_interrupted:
+            status_conditions.append(
+                or_(
+                    RequestLog.status.in_(sorted(INTERRUPTED_STATUSES)),
+                    and_(RequestLog.status == "error", RequestLog.error_code.in_(sorted(INTERRUPTED_ERROR_CODES))),
+                )
+            )
+        if include_canceled:
+            status_conditions.append(
+                or_(
+                    RequestLog.status.in_(sorted(CANCELED_STATUSES)),
+                    and_(RequestLog.status == "error", RequestLog.error_code.in_(sorted(CANCELED_ERROR_CODES))),
+                )
+            )
         if error_codes_in:
             status_conditions.append(and_(RequestLog.status == "error", RequestLog.error_code.in_(error_codes_in)))
         if include_error_other:

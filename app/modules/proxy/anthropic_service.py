@@ -696,46 +696,68 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
 
                                     unsent = bytearray()
                                     scanned = 0
-                                    async for chunk in stall_bounded_chunks(
-                                        resp.content.iter_chunked(_STREAM_CHUNK_SIZE),
-                                        first_byte_deadline=first_byte_deadline,
-                                        first_byte_seconds=first_byte_seconds,
-                                        idle_seconds=idle_seconds,
-                                    ):
-                                        if not chunk:
-                                            continue
-                                        chunk_bytes = bytes(chunk)
-                                        if raw_body is not None:
-                                            raw_body.extend(chunk_bytes)
-                                        else:
-                                            if openai_body is not None:
-                                                text_buffer, usage, chunk_error, saw_output = collect_chat_usage(
-                                                    text_buffer, chunk_bytes, usage
-                                                )
-                                            else:
-                                                (
-                                                    text_buffer,
-                                                    usage,
-                                                    chunk_error,
-                                                    saw_output,
-                                                    response_metadata,
-                                                ) = _collect_response_from_chunk(
-                                                    text_buffer, chunk_bytes, usage, response_metadata
-                                                )
-                                            if latency_first_token_ms is None and saw_output:
-                                                latency_first_token_ms = int((time.monotonic() - started_at) * 1000)
-                                            if chunk_error is not None:
-                                                stream_error = chunk_error
-                                            unsent.extend(chunk_bytes)
-                                            cut = sse_event_boundary(unsent, scanned)
-                                            if cut:
-                                                chunk_bytes = bytes(unsent[:cut])
-                                                del unsent[:cut]
-                                            scanned = len(unsent)
-                                            if not cut:
+                                    stream_log_ctx: dict[str, Any] = dict(
+                                        account=account, reservation=api_key_reservation, provider_name=provider_name,
+                                        request_id=request_id, model=payload.model, reasoning_effort=reasoning_effort,
+                                        started_at=started_at, api_key=api_key, session_id=session_id,
+                                        useragent=useragent, useragent_group=useragent_group,
+                                        cache_creation_tier=cache_creation_tier, unified_headers=unified_headers,
+                                        quota_observed_at=quota_observed_at,
+                                        unified_5h_utilization=unified_5h_utilization,
+                                        unified_7d_utilization=unified_7d_utilization,
+                                    )
+                                    try:
+                                        async for chunk in stall_bounded_chunks(
+                                            resp.content.iter_chunked(_STREAM_CHUNK_SIZE),
+                                            first_byte_deadline=first_byte_deadline,
+                                            first_byte_seconds=first_byte_seconds,
+                                            idle_seconds=idle_seconds,
+                                        ):
+                                            if not chunk:
                                                 continue
-                                        streamed_bytes = True
-                                        yield chunk_bytes
+                                            chunk_bytes = bytes(chunk)
+                                            if raw_body is not None:
+                                                raw_body.extend(chunk_bytes)
+                                            else:
+                                                if openai_body is not None:
+                                                    text_buffer, usage, chunk_error, saw_output = collect_chat_usage(
+                                                        text_buffer, chunk_bytes, usage
+                                                    )
+                                                else:
+                                                    (
+                                                        text_buffer,
+                                                        usage,
+                                                        chunk_error,
+                                                        saw_output,
+                                                        response_metadata,
+                                                    ) = _collect_response_from_chunk(
+                                                        text_buffer, chunk_bytes, usage, response_metadata
+                                                    )
+                                                if latency_first_token_ms is None and saw_output:
+                                                    latency_first_token_ms = int((time.monotonic() - started_at) * 1000)
+                                                if chunk_error is not None:
+                                                    stream_error = chunk_error
+                                                unsent.extend(chunk_bytes)
+                                                cut = sse_event_boundary(unsent, scanned)
+                                                if cut:
+                                                    chunk_bytes = bytes(unsent[:cut])
+                                                    del unsent[:cut]
+                                                scanned = len(unsent)
+                                                if not cut:
+                                                    continue
+                                            streamed_bytes = True
+                                            yield chunk_bytes
+                                    except (asyncio.CancelledError, GeneratorExit):
+                                        await self._record_stream_outcome(
+                                            **stream_log_ctx,
+                                            status="canceled",
+                                            error_code="client_cancelled",
+                                            usage=usage,
+                                            latency_first_token_ms=latency_first_token_ms,
+                                            response_metadata=response_metadata,
+                                            shielded=True,
+                                        )
+                                        raise
                                     if unsent.strip(b"\r\n"):
                                         raise UpstreamTruncatedEvent()
                                     if unsent:
@@ -781,34 +803,14 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                             await circuit_guard.record_success()
                                         else:
                                             await self._load_balancer.record_error(account)
-                                        await self._persist_request_log(
-                                            account=account,
-                                            provider_name=provider_name,
-                                            request_id=request_id,
-                                            model=payload.model,
-                                            reasoning_effort=reasoning_effort,
-                                            started_at=started_at,
+                                        await self._record_stream_outcome(
+                                            **stream_log_ctx,
                                             status="error",
                                             error_code=f"stream_error_{stream_error_type}",
                                             error_message=stream_error.error.message,
-                                            api_key=api_key,
-                                            session_id=session_id,
-                                            useragent=useragent,
-                                            useragent_group=useragent_group,
-                                            unified_5h_utilization=unified_5h_utilization,
-                                            unified_7d_utilization=unified_7d_utilization,
-                                            unified_headers=unified_headers,
-                                            quota_observed_at=quota_observed_at,
                                             usage=usage,
-                                            cache_creation_tier=cache_creation_tier,
                                             latency_first_token_ms=latency_first_token_ms,
                                             response_metadata=response_metadata,
-                                        )
-                                        await self._finalize_api_key_reservation(
-                                            api_key_reservation,
-                                            model=payload.model,
-                                            usage=usage,
-                                            cache_creation_tier=cache_creation_tier,
                                         )
                                         return
 
@@ -818,32 +820,17 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         await quota_cooldown_store.clear(
                                             self._repo_factory, account.id, quota_key=quota_key
                                         )
-                                    await self._persist_request_log(
-                                        account=account,
-                                        provider_name=provider_name,
-                                        request_id=request_id,
-                                        model=payload.model,
-                                        reasoning_effort=reasoning_effort,
-                                        started_at=started_at,
-                                        status="success",
-                                        api_key=api_key,
-                                        session_id=session_id,
-                                        useragent=useragent,
-                                        useragent_group=useragent_group,
-                                        unified_5h_utilization=unified_5h_utilization,
-                                        unified_7d_utilization=unified_7d_utilization,
-                                        unified_headers=unified_headers,
-                                        quota_observed_at=quota_observed_at,
+                                    completion_status = (
+                                        "interrupted"
+                                        if response_metadata.stop_reason in ("tool_use", "pause_turn")
+                                        else "success"
+                                    )
+                                    await self._record_stream_outcome(
+                                        **stream_log_ctx,
+                                        status=completion_status,
                                         usage=usage,
-                                        cache_creation_tier=cache_creation_tier,
                                         latency_first_token_ms=latency_first_token_ms,
                                         response_metadata=response_metadata,
-                                    )
-                                    await self._finalize_api_key_reservation(
-                                        api_key_reservation,
-                                        model=payload.model,
-                                        usage=usage,
-                                        cache_creation_tier=cache_creation_tier,
                                     )
                                     return
                             stall = stall_catcher.stall

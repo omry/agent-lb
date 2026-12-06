@@ -241,6 +241,69 @@ class AnthropicBookkeepingMixin:
             response_metadata=response_metadata,
         )
 
+    async def _record_stream_outcome(
+        self,
+        *,
+        account: Account,
+        reservation: ApiKeyUsageReservationData | None,
+        provider_name: str,
+        request_id: str,
+        model: str,
+        reasoning_effort: str | None = None,
+        started_at: float,
+        status: str,
+        error_code: str | None = None,
+        error_message: str | None = None,
+        api_key: ApiKeyData | None,
+        session_id: str | None,
+        useragent: str | None,
+        useragent_group: str | None,
+        usage: AnthropicUsage | None,
+        latency_first_token_ms: int | None,
+        cache_creation_tier: str | None = None,
+        unified_headers: dict[str, str] | None = None,
+        quota_observed_at: datetime | None = None,
+        unified_5h_utilization: float | None = None,
+        unified_7d_utilization: float | None = None,
+        response_metadata: AnthropicResponseMetadata | None = None,
+        shielded: bool = False,
+    ) -> None:
+        log_coro = self._persist_request_log(
+            account=account,
+            provider_name=provider_name,
+            request_id=request_id,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            started_at=started_at,
+            status=status,
+            error_code=error_code,
+            error_message=error_message,
+            api_key=api_key,
+            session_id=session_id,
+            useragent=useragent,
+            useragent_group=useragent_group,
+            unified_5h_utilization=unified_5h_utilization,
+            unified_7d_utilization=unified_7d_utilization,
+            unified_headers=unified_headers,
+            quota_observed_at=quota_observed_at,
+            usage=usage,
+            cache_creation_tier=cache_creation_tier,
+            latency_first_token_ms=latency_first_token_ms,
+            response_metadata=response_metadata,
+        )
+        fin_coro = self._finalize_api_key_reservation(
+            reservation,
+            model=model,
+            usage=usage,
+            cache_creation_tier=cache_creation_tier,
+        )
+        if shielded:
+            await self._shielded(log_coro)
+            await self._shielded(fin_coro)
+            return
+        await log_coro
+        await fin_coro
+
     async def _release_on_early_disconnect(
         self,
         body: AsyncIterator[bytes],
