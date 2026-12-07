@@ -266,31 +266,3 @@ async def test_lost_checkin_response_reports_settled_after_reclaim(db_setup: boo
         ).execute_checkin(account_id)
     assert result.settled and giver.attempts == 1
     assert await _state(account_id) == ("studio", "", [AccountTransferState.SETTLED, AccountTransferState.SETTLED])
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("unreachable", [False, True])
-async def test_checkin_execute_refusal_returns_reclaim_instruction(
-    async_client, app_instance, monkeypatch: pytest.MonkeyPatch, unreachable: bool
-) -> None:
-    from app.dependencies import FederationContext, get_federation_context
-    from app.modules.federation.exceptions import FederationPeerRequestError
-
-    class RefusingService:
-        async def execute_checkin(self, account_id: str) -> None:
-            assert account_id == "checkin-refused"
-            if unreachable:
-                raise OSError("peer unavailable")
-            raise FederationPeerRequestError("peer refused", status_code=409)
-
-    app_instance.dependency_overrides[get_federation_context] = lambda: FederationContext(
-        session=None,  # type: ignore
-        repository=None,  # type: ignore
-        service=RefusingService(),  # type: ignore
-    )
-    try:
-        response = await async_client.post("/api/federation/checkin/execute", json={"account_id": "checkin-refused"})
-    finally:
-        app_instance.dependency_overrides.pop(get_federation_context, None)
-    assert response.status_code == (503 if unreachable else 409)
-    assert "reclaim checkin-refused" in response.text

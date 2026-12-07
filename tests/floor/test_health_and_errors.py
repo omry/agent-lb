@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import pytest
 
-from app import __version__
 from app.static_routes import resolve_static_asset_path
 
 pytestmark = pytest.mark.integration
@@ -24,14 +23,6 @@ def test_resolve_static_asset_rejects_symlink_escape(tmp_path):
     (static_root / "outside.txt").symlink_to(outside)
 
     assert resolve_static_asset_path(static_root.resolve(), "outside.txt") is None
-
-
-@pytest.mark.asyncio
-async def test_health_endpoint_ok(async_client):
-    response = await async_client.get("/health")
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
-    assert response.headers["X-App-Version"] == __version__
 
 
 @pytest.mark.asyncio

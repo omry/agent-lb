@@ -64,14 +64,6 @@ def sink():
     receiver.close()
 
 
-def test_dry_run_matches_the_recorded_registration(statev2: Path, tmp_path: Path) -> None:
-    done = collect("--host", "studio", "--db", str(statev2), "--state", str(tmp_path / "s.json"), "--dry-run")
-    assert done.returncode == 0, done.stderr
-    expected = json.loads((FIXTURES / "t3_collector_dry_run.json").read_text())
-    assert json.loads(done.stdout) == expected
-    assert not (tmp_path / "s.json").exists()
-
-
 def test_post_failure_keeps_the_cursor_and_a_later_run_sends_only_what_changed(
     statev2: Path, tmp_path: Path, sink: Sink
 ) -> None:

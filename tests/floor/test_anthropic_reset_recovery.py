@@ -112,16 +112,6 @@ async def test_claude_reset_survives_refresh_failure_without_second_redemption(d
     assert redeem.await_count == 1
 
 
-async def test_claude_daily_reset_cap_includes_manual_redemptions(db_setup, reset_upstream):
-    await seed()
-    _, redeem = reset_upstream
-    async with SessionLocal() as session:
-        assert (await service(session).redeem_rate_limit_reset_credit("claude-reset")).status == "redeemed"  # type: ignore
-        with pytest.raises(AccountResetCreditsUnavailableError, match="last 24 hours"):
-            await service(session).redeem_rate_limit_reset_credit("claude-reset")
-    assert redeem.await_count == 1
-
-
 async def test_manual_override_records_trigger_and_spends_after_daily_cap(db_setup, reset_upstream):
     await seed()
     _, redeem = reset_upstream

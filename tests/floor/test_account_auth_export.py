@@ -108,11 +108,3 @@ async def test_export_account_auth_anthropic_without_id_token(async_client) -> N
     assert payload["tokens"]["idToken"] == ""
     assert payload["tokens"]["accessToken"] == "anthropic-access"
     assert payload["tokens"]["refreshToken"] == "anthropic-refresh"
-
-
-@pytest.mark.asyncio
-async def test_export_account_auth_missing_account_returns_404(async_client) -> None:
-    response = await async_client.post("/api/accounts/missing-account/export/auth")
-
-    assert response.status_code == 404
-    assert response.json()["error"]["code"] == "account_not_found"

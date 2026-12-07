@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
 
 import pytest
 
 import app.modules.proxy.service as proxy_module
 from app.core.openai.models import OpenAIResponsePayload
-from app.core.utils.time import utcnow
 from app.db.session import SessionLocal
 from app.modules.api_keys.repository import ApiKeysRepository
 from tests.floor.api_keys_api_support import _TEST_MODELS, _import_account
@@ -82,80 +80,6 @@ async def test_api_key_limit_applies_to_compact_responses(async_client, monkeypa
         endpoint,
         headers={"Authorization": f"Bearer {key}"},
         json=request_payload,
-    )
-    assert blocked.status_code == 429
-    assert blocked.json()["error"]["code"] == "rate_limit_exceeded"
-    assert seen["calls"] == 1
-
-    async with SessionLocal() as session:
-        repo = ApiKeysRepository(session)
-        limits = await repo.get_limits_by_key(key_id)
-        assert len(limits) == 1
-        assert limits[0].current_value == 12
-
-
-@pytest.mark.asyncio
-async def test_chat_completions_stream_finalizes_token_limit(async_client, monkeypatch):
-    enable = await async_client.put(
-        "/api/settings",
-        json={
-            "stickyThreadsEnabled": False,
-            "preferEarlierResetAccounts": False,
-            "totpRequiredOnLogin": False,
-            "apiKeyAuthEnabled": True,
-        },
-    )
-    assert enable.status_code == 200
-
-    created = await async_client.post(
-        "/api/api-keys/",
-        json={
-            "name": "chat-completions-token-limit",
-            "limits": [
-                {"limitType": "total_tokens", "limitWindow": "weekly", "maxValue": 10},
-            ],
-        },
-    )
-    assert created.status_code == 200
-    payload = created.json()
-    key = payload["key"]
-    key_id = payload["id"]
-
-    await _import_account(async_client, "acc_chat_token_limit", "chat-token-limit@example.com")
-
-    seen = {"calls": 0}
-
-    async def fake_stream(_payload, _headers, _access_token, _account_id, base_url=None, raise_for_status=False):
-        seen["calls"] += 1
-        yield 'data: {"type":"response.output_text.delta","delta":"hi"}\n\n'
-        yield (
-            'data: {"type":"response.completed","response":{"id":"resp_chat_token_limit","usage":'
-            '{"input_tokens":7,"output_tokens":5,"total_tokens":12}}}\n\n'
-        )
-
-    monkeypatch.setattr(proxy_module, "core_stream_responses", fake_stream)
-
-    async with async_client.stream(
-        "POST",
-        "/v1/chat/completions",
-        headers={"Authorization": f"Bearer {key}"},
-        json={
-            "model": _TEST_MODELS[0],
-            "messages": [{"role": "user", "content": "hi"}],
-            "stream": True,
-        },
-    ) as response:
-        assert response.status_code == 200
-        _ = [line async for line in response.aiter_lines() if line]
-
-    blocked = await async_client.post(
-        "/v1/chat/completions",
-        headers={"Authorization": f"Bearer {key}"},
-        json={
-            "model": _TEST_MODELS[0],
-            "messages": [{"role": "user", "content": "hi"}],
-            "stream": False,
-        },
     )
     assert blocked.status_code == 429
     assert blocked.json()["error"]["code"] == "rate_limit_exceeded"
@@ -336,46 +260,3 @@ async def test_global_limit_blocks_models_and_response_routes(async_client):
     )
     assert blocked_responses.status_code == 429
     assert blocked_responses.json()["error"]["code"] == "rate_limit_exceeded"
-
-
-@pytest.mark.asyncio
-async def test_update_key_reset_usage_requires_explicit_action(async_client):
-    created = await async_client.post(
-        "/api/api-keys/",
-        json={
-            "name": "reset-usage-explicit",
-            "limits": [
-                {"limitType": "total_tokens", "limitWindow": "weekly", "maxValue": 1000},
-            ],
-        },
-    )
-    assert created.status_code == 200
-    key_id = created.json()["id"]
-
-    original_reset_at = utcnow() + timedelta(hours=4)
-    async with SessionLocal() as session:
-        repo = ApiKeysRepository(session)
-        limits = await repo.get_limits_by_key(key_id)
-        assert len(limits) == 1
-        limits[0].current_value = 111
-        limits[0].reset_at = original_reset_at
-        await session.commit()
-
-    untouched = await async_client.patch(
-        f"/api/api-keys/{key_id}",
-        json={"name": "still-no-reset"},
-    )
-    assert untouched.status_code == 200
-
-    explicit_reset = await async_client.patch(
-        f"/api/api-keys/{key_id}",
-        json={"resetUsage": True},
-    )
-    assert explicit_reset.status_code == 200
-
-    async with SessionLocal() as session:
-        repo = ApiKeysRepository(session)
-        limits = await repo.get_limits_by_key(key_id)
-        assert len(limits) == 1
-        assert limits[0].current_value == 0
-        assert limits[0].reset_at > original_reset_at

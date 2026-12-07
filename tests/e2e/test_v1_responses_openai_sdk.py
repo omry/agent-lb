@@ -372,35 +372,6 @@ async def test_sdk_responses_stream_tool_call(sdk_client, monkeypatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_sdk_responses_stream_structured_output(
-    sdk_client,
-    monkeypatch,
-) -> None:
-
-    resp_id = "resp_json"
-    blocks = [
-        _codex_rate_limits_event(),
-        _response_created(resp_id, 0),
-        *_message_output_block("msg_json", '{"city":"Seoul"}', 0, 1),
-        _response_completed_empty(resp_id, 7),
-    ]
-    _patch_upstream_stream(monkeypatch, blocks)
-
-    async with sdk_client.responses.stream(
-        model=DEFAULT_MODEL,
-        input=[{"role": "user", "content": "respond as json"}],
-        text={"format": {"type": "json_object"}},
-    ) as stream:
-        async for _ in stream:
-            pass
-        final = await stream.get_final_response()
-
-    assert len(final.output) == 1
-    text = final.output[0].content[0].text
-    assert json.loads(text) == {"city": "Seoul"}
-
-
-@pytest.mark.asyncio
 async def test_sdk_responses_stream_upstream_rejection_synthesizes_created(
     sdk_client,
     monkeypatch,

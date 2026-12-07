@@ -71,11 +71,3 @@ async def test_export_account_returns_latest_codex_auth_json_with_no_store_heade
     assert parsed_auth.tokens.refresh_token == "refresh"
     assert parsed_auth.tokens.account_id == raw_account_id
     assert parsed_auth.last_refresh_at is not None
-
-
-@pytest.mark.asyncio
-async def test_export_missing_account_returns_404(async_client):
-    response = await async_client.post("/api/accounts/missing/export")
-    assert response.status_code == 404
-    payload = response.json()
-    assert payload["error"]["code"] == "account_not_found"

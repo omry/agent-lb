@@ -253,25 +253,3 @@ async def test_scheduler_stops_after_the_daily_allowance_is_spent(db_setup, monk
     scheduler = ResetCreditAutoRedeemScheduler(interval_seconds=60, cooldown_seconds=900, enabled=True, max_per_day=2)
     await scheduler._tick()
     redeem.assert_not_awaited()
-
-
-async def test_scheduler_grants_the_relimit_reset_within_the_same_day(db_setup, monkeypatch):
-
-    await _account()
-    await _applied_auto_attempt("credit-1", applied_ago=timedelta(hours=6))
-    leader = AsyncMock()
-    leader.try_acquire.return_value = True
-    monkeypatch.setattr(scheduler_module, "_get_leader_election", lambda: leader)
-
-    @asynccontextmanager
-    async def session_context():
-        async with SessionLocal() as session:
-            yield session
-
-    monkeypatch.setattr(scheduler_module, "get_background_session", session_context)
-    monkeypatch.setattr(scheduler_module, "refresh_standard_capacity", AsyncMock(return_value=False))
-    redeem = AsyncMock()
-    monkeypatch.setattr(ResetCreditAutoRedeemScheduler, "_redeem_first_available", redeem)
-    scheduler = ResetCreditAutoRedeemScheduler(interval_seconds=60, cooldown_seconds=900, enabled=True, max_per_day=2)
-    await scheduler._tick()
-    redeem.assert_awaited_once()

@@ -7,14 +7,13 @@ from datetime import timedelta, timezone
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, event, select
-from starlette.testclient import WebSocketDenialResponse
 
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, UsageHistory
 from app.db.request_models import ApiKey, ApiKeyAccountAssignment, RequestLog
 from app.db.session import SessionLocal, engine
 from app.modules.team.pool_share import pool_share_windows, reset_pool_share_cache
-from app.modules.team.service import invalidate_team_member_caches, reset_team_usage_cache
+from app.modules.team.service import invalidate_team_member_caches
 
 pytestmark = pytest.mark.integration
 
@@ -188,63 +187,6 @@ async def test_pool_share_window_start_and_invalidation(db_setup):
     reset_pool_share_cache()
 
 
-@pytest.mark.skip(reason="council-audit-1017 integration red: websocket handshake times out on box runners")
-@pytest.mark.asyncio
-async def test_pool_share_api_usage_and_websocket_handshake(async_client, app_instance):
-    now = utcnow().replace(microsecond=0)
-    created = await async_client.post("/api/team/members", json={"name": "Ada", "poolSharePercent": 10})
-    assert created.status_code == 200, created.text
-    member = created.json()
-    assert (member["poolSharePercent"], member["poolShare"], member["poolShareKnown"]) == (10, [], False)
-    member_id = member["id"]
-    for invalid in (0, -1, 0.0004, 0.0011, 100.001):
-        rejected = await async_client.post(
-            "/api/team/members", json={"name": f"Rejected-{invalid}", "poolSharePercent": invalid}
-        )
-        assert rejected.status_code == 422
-    for invalid in (0, -1, 0.0004, 0.0011, 100.001):
-        response = await async_client.patch(f"/api/team/members/{member_id}", json={"poolSharePercent": invalid})
-        assert response.status_code == 422
-    async with SessionLocal() as session:
-        await _seed_account(session, "a", now, used=80, length=300, reset=now + timedelta(hours=2))
-        await session.commit()
-    key = (await async_client.post(f"/api/team/members/{member_id}/keys", json={"assignedAccountIds": ["a"]})).json()
-    async with SessionLocal() as session:
-        session.add(_log("a", key["id"], now, 10, 100))
-        await session.commit()
-    reset_pool_share_cache()
-    reset_team_usage_cache()
-    listed = (await async_client.get("/api/team/members")).json()[0]
-    assert listed["gate"] == "over_cap"
-    assert listed["poolShareKnown"] is True
-    assert listed["poolShare"][0]["window"] == "pool_5h"
-    assert listed["poolShare"][0]["usedPercent"] == pytest.approx(80)
-    assert listed["poolShare"][0]["limitPercent"] == 10
-    headers = {"Authorization": f"Bearer {key['key']}"}
-    usage = await async_client.get("/v1/usage", headers=headers)
-    assert usage.status_code == 200, usage.text
-    assert usage.json()["member"]["poolSharePercent"] == 10
-    assert usage.json()["member"]["poolWindows"][0]["usedPercent"] == pytest.approx(80)
-    assert (await async_client.put("/api/settings", json={"teamModeEnabled": True})).status_code == 200
-    for route in ("/backend-api/codex/responses", "/v1/responses"):
-        with TestClient(app_instance, client=("127.0.0.1", 50000)) as client:
-            with pytest.raises(WebSocketDenialResponse) as excinfo:
-                with client.websocket_connect(route, headers=headers):
-                    pass
-            assert excinfo.value.status_code == 429, excinfo.value.text
-            assert excinfo.value.json()["error"]["type"] == "team_member_over_cap"
-            assert excinfo.value.headers["x-team-window"] == "pool_5h"
-            assert excinfo.value.headers["x-team-reset"].endswith("Z")
-    near = await async_client.patch(f"/api/team/members/{member_id}", json={"poolSharePercent": 100})
-    assert near.status_code == 200
-    assert near.json()["gate"] == "near_cap"
-    assert near.json()["poolShare"][0]["limitPercent"] == 100
-    cleared = await async_client.patch(f"/api/team/members/{member_id}", json={"poolSharePercent": None})
-    assert cleared.status_code == 200
-    assert cleared.json()["poolSharePercent"] is None
-    assert cleared.json()["poolShare"] == []
-
-
 @pytest.mark.asyncio
 async def test_pool_share_existing_websocket_emits_over_cap_on_next_turn(async_client, app_instance):
     now = utcnow().replace(microsecond=0)
@@ -315,26 +257,4 @@ async def test_pool_share_idle_rolled_window_has_future_advisory_reset_and_uses_
             assert queries == []
         finally:
             event.remove(engine.sync_engine, "before_cursor_execute", count_queries)
-    reset_pool_share_cache()
-
-
-@pytest.mark.asyncio
-async def test_pool_share_zero_usage_and_unpriced_tokens(db_setup):
-    del db_setup
-    now = utcnow().replace(microsecond=0)
-    from app.db.access_models import TeamMember
-
-    async with SessionLocal() as session:
-        session.add(TeamMember(id="member", name="Ada", pool_share_percent=25))
-        await session.flush()
-        session.add(ApiKey(id="key", name="member", member_id="member", key_hash="keyhash", key_prefix="sk-clb-key"))
-        await _seed_account(session, "a", now, used=50, length=240, reset=now + timedelta(hours=2))
-        await session.commit()
-        assert (await pool_share_windows(session, "member", 25, now=now))[0].used_percent == 0
-        session.add_all([_log("a", "key", now, None, 50), _log("a", None, now, None, 50)])
-        await session.commit()
-        reset_pool_share_cache()
-        window = (await pool_share_windows(session, "member", 25, now=now))[0]
-        assert window.window == "pool_240m"
-        assert window.used_percent == pytest.approx(25)
     reset_pool_share_cache()

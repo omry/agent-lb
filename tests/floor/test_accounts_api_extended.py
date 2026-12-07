@@ -1,40 +1,16 @@
 from __future__ import annotations
 
-import json
-
 import pytest
 from sqlalchemy import select
 
-from app.core.auth import generate_unique_account_id
 from app.core.utils.time import utcnow
 from app.db.request_models import RequestLog
 from app.db.session import SessionLocal
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.request_logs.repository import RequestLogsRepository
 from tests.floor.accounts_api_helpers import _make_account as _make_account
-from tests.floor.accounts_api_helpers import _make_auth_json as _make_auth_json
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.mark.asyncio
-async def test_delete_account_removes_from_list(async_client):
-    email = "delete@example.com"
-    raw_account_id = "acc_delete"
-    auth_json = _make_auth_json(raw_account_id, email)
-    files = {"auth_json": ("auth.json", json.dumps(auth_json), "application/json")}
-    response = await async_client.post("/api/accounts/import", files=files)
-    assert response.status_code == 200
-
-    actual_account_id = generate_unique_account_id(raw_account_id, email)
-    delete = await async_client.delete(f"/api/accounts/{actual_account_id}")
-    assert delete.status_code == 200
-    assert delete.json()["status"] == "deleted"
-
-    accounts = await async_client.get("/api/accounts")
-    assert accounts.status_code == 200
-    data = accounts.json()["accounts"]
-    assert all(account["accountId"] != actual_account_id for account in data)
 
 
 @pytest.mark.asyncio

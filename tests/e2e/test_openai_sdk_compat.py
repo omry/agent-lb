@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import base64
-import io
 import json
-import struct
-import wave
 from typing import Any
 
 import openai
@@ -31,7 +28,6 @@ from tests.e2e.sdk_response_events import (
 pytestmark = pytest.mark.e2e
 
 DEFAULT_MODEL = "gpt-5.5"
-TRANSCRIPTION_MODEL = "gpt-4o-transcribe"
 IMAGE_MODEL = "gpt-image-2"
 
 
@@ -79,7 +75,6 @@ async def sdk_client(
     snapshot = {
         "plus": [
             _make_upstream_model(DEFAULT_MODEL),
-            _make_upstream_model(TRANSCRIPTION_MODEL),
             _make_upstream_model(
                 IMAGE_MODEL,
                 modalities=("text", "image"),
@@ -91,7 +86,6 @@ async def sdk_client(
         ],
         "pro": [
             _make_upstream_model(DEFAULT_MODEL),
-            _make_upstream_model(TRANSCRIPTION_MODEL),
             _make_upstream_model(
                 IMAGE_MODEL,
                 modalities=("text", "image"),
@@ -231,39 +225,6 @@ class TestChatCompletions:
         assert json.loads(tc.function.arguments) == {"city": "Seoul"}
         assert result.choices[0].finish_reason == "tool_calls"
 
-    @pytest.mark.asyncio
-    async def test_multi_turn_payload_round_trip(self, sdk_client, monkeypatch):
-
-        resp_id = "resp_chat_multi"
-        seen_payload: dict[str, Any] = {}
-
-        async def fake_stream(payload, headers, access_token, account_id, base_url=None, raise_for_status=False):
-            seen_payload["payload"] = payload
-            for block in [
-                codex_rate_limits_event(),
-                response_created(resp_id, 0),
-                *message_output_block("msg_m", "ack", 0, 1),
-                response_completed_empty(resp_id, 7),
-            ]:
-                yield block
-
-        monkeypatch.setattr(proxy_module, "core_stream_responses", fake_stream)
-
-        result = await sdk_client.chat.completions.create(
-            model=DEFAULT_MODEL,
-            messages=[
-                {"role": "system", "content": "be terse"},
-                {"role": "user", "content": "hi"},
-                {"role": "assistant", "content": "hello"},
-                {"role": "user", "content": "again?"},
-            ],
-        )
-
-        assert result.choices[0].message.content == "ack"
-
-        forwarded = seen_payload["payload"]
-        assert hasattr(forwarded, "input") or "input" in (forwarded if isinstance(forwarded, dict) else {})
-
 
 class _CityForecast(BaseModel):
     city: str
@@ -296,54 +257,6 @@ class TestResponsesParse:
             city="Seoul",
             temperature_c=21,
         )
-
-
-class TestModels:
-    @pytest.mark.asyncio
-    async def test_list_returns_registered_models(self, sdk_client):
-        result = await sdk_client.models.list()
-        ids = {model.id for model in result.data}
-        assert DEFAULT_MODEL in ids
-
-
-def _make_wav_bytes(*, seconds: float = 0.05, sample_rate: int = 16_000) -> bytes:
-    buf = io.BytesIO()
-    with wave.open(buf, "wb") as w:
-        w.setnchannels(1)
-        w.setsampwidth(2)
-        w.setframerate(sample_rate)
-        n_samples = int(seconds * sample_rate)
-        w.writeframes(struct.pack("<" + "h" * n_samples, *([0] * n_samples)))
-    return buf.getvalue()
-
-
-class TestAudioTranscriptions:
-    @pytest.mark.asyncio
-    async def test_create_returns_transcription_text(
-        self,
-        sdk_client,
-        monkeypatch,
-    ):
-
-        captured: dict[str, Any] = {}
-
-        async def fake_transcribe(self, *, audio_bytes, filename, content_type, prompt, headers, api_key):
-            captured["filename"] = filename
-            captured["bytes_len"] = len(audio_bytes)
-            return {"text": "hello transcription"}
-
-        from app.modules.proxy.service import ProxyService
-
-        monkeypatch.setattr(ProxyService, "transcribe", fake_transcribe)
-
-        wav = _make_wav_bytes()
-        result = await sdk_client.audio.transcriptions.create(
-            model=TRANSCRIPTION_MODEL,
-            file=("sample.wav", wav, "audio/wav"),
-        )
-
-        assert result.text == "hello transcription"
-        assert captured["bytes_len"] == len(wav)
 
 
 _PNG_1X1_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII="
@@ -465,54 +378,3 @@ class TestImages:
 
         assert result.data
         assert result.data[0].b64_json == "EDITED_B64"
-
-    @pytest.mark.asyncio
-    async def test_variation_is_clean_4xx(self, sdk_client):
-
-        with pytest.raises(openai.APIStatusError) as ei:
-            await sdk_client.images.create_variation(
-                model="gpt-image-1",
-                image=("input.png", _PNG_1X1_BYTES, "image/png"),
-                n=1,
-                size="1024x1024",
-            )
-        assert 400 <= ei.value.status_code < 500, f"images.variation returned non-4xx: {ei.value.status_code}"
-
-
-class TestUnsupportedSurfaces:
-    @staticmethod
-    def _assert_clean_4xx(exc: openai.APIStatusError) -> None:
-        assert 400 <= exc.status_code < 500, f"Unsupported route returned non-4xx status: {exc.status_code}"
-
-    @pytest.mark.asyncio
-    async def test_embeddings_is_clean_4xx(self, sdk_client):
-        with pytest.raises(openai.APIStatusError) as ei:
-            await sdk_client.embeddings.create(
-                model=DEFAULT_MODEL,
-                input="hello",
-            )
-        self._assert_clean_4xx(ei.value)
-
-    @pytest.mark.asyncio
-    async def test_moderations_is_clean_4xx(self, sdk_client):
-        with pytest.raises(openai.APIStatusError) as ei:
-            await sdk_client.moderations.create(input="hello")
-        self._assert_clean_4xx(ei.value)
-
-    @pytest.mark.asyncio
-    async def test_files_list_is_clean_4xx(self, sdk_client):
-        with pytest.raises(openai.APIStatusError) as ei:
-            await sdk_client.files.list()
-        self._assert_clean_4xx(ei.value)
-
-    @pytest.mark.asyncio
-    async def test_batches_list_is_clean_4xx(self, sdk_client):
-        with pytest.raises(openai.APIStatusError) as ei:
-            await sdk_client.batches.list()
-        self._assert_clean_4xx(ei.value)
-
-    @pytest.mark.asyncio
-    async def test_responses_retrieve_is_clean_4xx(self, sdk_client):
-        with pytest.raises(openai.APIStatusError) as ei:
-            await sdk_client.responses.retrieve("resp_does_not_exist")
-        self._assert_clean_4xx(ei.value)

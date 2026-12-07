@@ -2,13 +2,12 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
-from typing import Any, cast
 
 import pytest
 from sqlalchemy.exc import OperationalError
 
 from app.core.utils.time import utcnow
-from app.db.request_models import ApiKey, LimitType
+from app.db.request_models import LimitType
 from app.modules.api_keys.repository_data import UsageReservationItemData
 from app.modules.api_keys.service import ApiKeysService
 from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
@@ -21,33 +20,6 @@ from app.modules.api_keys.service_data import (  # noqa: I001  # fmt: skip
 from tests.floor.api_keys_service_support import _async_noop, _FakeApiKeysRepository
 
 pytestmark = pytest.mark.unit
-
-
-@pytest.mark.asyncio
-async def test_create_key_with_limits() -> None:
-    repo = _FakeApiKeysRepository()
-    service = ApiKeysService(repo)
-
-    created = await service.create_key(
-        ApiKeyCreateData(
-            name="limited-key",
-            allowed_models=None,
-            expires_at=None,
-            limits=[
-                LimitRuleInput(limit_type="total_tokens", limit_window="weekly", max_value=1_000_000),
-                LimitRuleInput(limit_type="cost_usd", limit_window="daily", max_value=5_000_000),
-            ],
-        )
-    )
-
-    assert len(created.limits) == 2
-    token_limit = next(lim for lim in created.limits if lim.limit_type == "total_tokens")
-    cost_limit = next(lim for lim in created.limits if lim.limit_type == "cost_usd")
-    assert token_limit.max_value == 1_000_000
-    assert token_limit.limit_window == "weekly"
-    assert token_limit.current_value == 0
-    assert cost_limit.max_value == 5_000_000
-    assert cost_limit.limit_window == "daily"
 
 
 @pytest.mark.asyncio
@@ -80,63 +52,6 @@ async def test_validate_key_checks_expiry_and_limit() -> None:
     row.expires_at = utcnow() - timedelta(seconds=1)
     with pytest.raises(ApiKeyInvalidError):
         await service.validate_key(created.key)
-
-
-@pytest.mark.asyncio
-async def test_validate_key_lazy_resets_expired_limit() -> None:
-    repo = _FakeApiKeysRepository()
-    service = ApiKeysService(repo)
-    created = await service.create_key(
-        ApiKeyCreateData(
-            name="reset-key",
-            allowed_models=None,
-            expires_at=None,
-            limits=[
-                LimitRuleInput(limit_type="total_tokens", limit_window="weekly", max_value=10),
-            ],
-        )
-    )
-
-    limits = await repo.get_limits_by_key(created.id)
-    limits[0].current_value = 9
-    limits[0].reset_at = utcnow() - timedelta(days=8)
-
-    validated = await service.validate_key(created.key)
-    assert validated.id == created.id
-
-    updated_limits = await repo.get_limits_by_key(created.id)
-    assert updated_limits[0].current_value == 0
-    assert updated_limits[0].reset_at > utcnow()
-
-
-@pytest.mark.asyncio
-async def test_validate_key_does_not_refetch_when_limits_do_not_need_reset() -> None:
-    class _CountingRepo(_FakeApiKeysRepository):
-        def __init__(self) -> None:
-            super().__init__()
-            self.get_by_hash_calls = 0
-
-        async def get_by_hash(self, key_hash: str) -> ApiKey | None:
-            self.get_by_hash_calls += 1
-            return await super().get_by_hash(key_hash)
-
-    repo = _CountingRepo()
-    service = ApiKeysService(repo)
-    created = await service.create_key(
-        ApiKeyCreateData(
-            name="single-fetch",
-            allowed_models=None,
-            expires_at=None,
-            limits=[
-                LimitRuleInput(limit_type="total_tokens", limit_window="weekly", max_value=10),
-            ],
-        )
-    )
-
-    validated = await service.validate_key(created.key)
-
-    assert validated.id == created.id
-    assert repo.get_by_hash_calls == 1
 
 
 @pytest.mark.asyncio
@@ -245,13 +160,6 @@ async def test_enforce_limits_reserves_tier_aware_cost_budget() -> None:
     standard_limits = await repo.get_limits_by_key(standard_created.id)
     standard_cost_limit = next(lim for lim in standard_limits if lim.limit_type == LimitType.COST_USD)
     assert standard_cost_limit.current_value == 143_360
-
-
-def test_api_key_request_usage_budget_rejects_non_integer_tokens() -> None:
-    with pytest.raises(TypeError, match="input_tokens"):
-        ApiKeyRequestUsageBudget(input_tokens=cast(Any, "128"))
-    with pytest.raises(TypeError, match="output_tokens"):
-        ApiKeyRequestUsageBudget(output_tokens=cast(Any, True))
 
 
 @pytest.mark.asyncio

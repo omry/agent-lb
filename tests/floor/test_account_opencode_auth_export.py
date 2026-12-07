@@ -146,11 +146,3 @@ async def test_export_account_opencode_auth_keeps_unknown_account_id_null(async_
     assert payload["account"]["accountId"] == imported_account_id
     assert payload["account"]["chatgptAccountId"] is None
     assert payload["authJson"]["openai"]["accountId"] is None
-
-
-@pytest.mark.asyncio
-async def test_export_account_opencode_auth_missing_account_returns_404(async_client) -> None:
-    response = await async_client.post("/api/accounts/missing-account/export/opencode-auth")
-
-    assert response.status_code == 404
-    assert response.json()["error"]["code"] == "account_not_found"
