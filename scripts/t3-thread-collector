@@ -471,8 +471,9 @@ def main(argv=None):
             state = load_state(args.state)
             full = args.full or time.time() - state.get("lastFull", 0) >= FULL_EVERY_SECONDS
             since = since_of(state, full)
+            runs_since = None if args.full else since_of(state, False)
             threads, sessions, newest = collect(connection, since)
-            runs, newest_run, has_runs = collect_runs(connection, since)
+            runs, newest_run, has_runs = collect_runs(connection, runs_since)
             newest = max(newest, newest_run)
         finally:
             connection.close()
