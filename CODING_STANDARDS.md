@@ -2,7 +2,7 @@
 
 This file holds the judgment calls agents have gotten wrong in agent-lb, one
 rule per entry, each with the evidence that earned it. A breach of an entry
-marked `floor: yes` (the money path, AGENTS.md rule 8) is always a must-fix; a
+marked `floor: yes` (the money path) is always a must-fix; a
 breach of any other entry is a must-fix unless the reviewer says why the case
 differs. Entries are added only by the closeout retro or by hand, and every
 entry cites evidence that anyone can open.

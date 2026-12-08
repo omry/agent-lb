@@ -14,6 +14,8 @@ _STRICT_NAMES = r"fable-5-[12]|mythos-5-[12]|opus-5-5|sonnet-5-5"
 _STRICT_MODEL = re.compile(rf"^claude-(?:{_STRICT_NAMES}){_SUFFIX}")
 _SAMPLING_MODEL = re.compile(rf"^claude-(?:{_STRICT_NAMES}|haiku-5-5){_SUFFIX}")
 _DISABLED_THINKING_MODEL = re.compile(rf"^claude-(?:fable-5-[12]|mythos-5-[12]|opus-5-5){_SUFFIX}")
+_BETWEEN_TOOLS_MODEL = re.compile(rf"^claude-sonnet-5-5{_SUFFIX}")
+_ADAPTIVE_ONLY_EFFORTS = frozenset({"xhigh", "max"})
 _SAMPLING_FIELDS = ("temperature", "top_p", "top_k")
 _FORCED_TOOL_CHOICES = frozenset({"any", "tool"})
 _ADAPTIVE_KEPT_FIELDS = ("display",)
@@ -35,6 +37,13 @@ def shape_strict_params(model: str, body: dict[str, Any]) -> dict[str, Any]:
         if thinking.get("type") == "disabled" and _DISABLED_THINKING_MODEL.match(name):
             shaped.pop("thinking")
             changes.append("dropped thinking.disabled")
+        elif thinking.get("type") == "disabled" and _BETWEEN_TOOLS_MODEL.match(name):
+            if _effort(shaped) in _ADAPTIVE_ONLY_EFFORTS:
+                shaped.pop("thinking")
+                changes.append("dropped thinking.disabled")
+            else:
+                shaped["thinking"] = {"type": "between_tools"}
+                changes.append("thinking.disabled to between_tools")
         elif thinking.get("type") == "enabled" and strict:
             adaptive: dict[str, Any] = {"type": "adaptive"}
             adaptive.update({key: thinking[key] for key in _ADAPTIVE_KEPT_FIELDS if key in thinking})
@@ -57,6 +66,12 @@ def shape_strict_params(model: str, body: dict[str, Any]) -> dict[str, Any]:
         ",".join(changes),
     )
     return shaped
+
+
+def _effort(body: dict[str, Any]) -> str | None:
+    output_config = body.get("output_config")
+    effort = output_config.get("effort") if isinstance(output_config, dict) else None
+    return effort if isinstance(effort, str) else None
 
 
 def _log_assistant_tail(model: str, body: dict[str, Any]) -> None:

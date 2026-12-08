@@ -18,6 +18,7 @@ from app.core.clients import upstream_body
 from app.core.clients.http import lease_http_session
 from app.core.config.settings import get_settings
 from app.core.providers import ANTHROPIC_PROVIDER_NAME, get_anthropic_compat_profile
+from app.core.providers.anthropic_strict_params import shape_strict_params
 from app.core.utils.request_id import ensure_request_id
 from app.db.models import Account, AccountStatus
 from app.modules.api_keys.service_data import ApiKeyData
@@ -290,6 +291,8 @@ class AnthropicCountTokensMixin(
             model = effective_model
             provider_name = provider_name_for_model(model)
             body = {**body, "model": model}
+        if provider_name == ANTHROPIC_PROVIDER_NAME:
+            body = shape_strict_params(model, dict(body))
         return AnthropicResolvedCountTokensRequest(
             body=body,
             model=model,
