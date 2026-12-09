@@ -9,6 +9,7 @@ from typing import Any
 from app.core.clients.code_assist import CodeAssistError, post_code_assist
 from app.core.clients.usage import UsageFetchError
 from app.core.config.settings import get_settings
+from app.core.providers.gemini_models import GeminiModel, parse_antigravity_gemini_models
 from app.core.usage.models import RateLimitPayload, UsagePayload, UsageWindow
 from app.modules.pools import gemini_vendor
 from app.modules.proxy.gemini_code_assist_errors import upstream_error
@@ -60,6 +61,14 @@ def _extract_windows(headline: list[dict[str, Any]]) -> tuple[UsageWindow | None
         elif kind == "weekly" and secondary is None:
             secondary = _to_usage_window(item, default_minutes=gemini_vendor.WEEKLY_MINUTES)
     return primary, secondary
+
+
+async def fetch_gemini_models(*, access_token: str, project_id: str | None = None) -> list[GeminiModel]:
+    timeout = get_settings().usage_fetch_timeout_seconds
+    cleaned_project = project_id.strip() if isinstance(project_id, str) else ""
+    body: dict[str, object] = {"project": cleaned_project} if cleaned_project else {}
+    answer = await post_code_assist(MODELS_PATH, access_token, body, timeout_seconds=timeout)
+    return parse_antigravity_gemini_models(answer)
 
 
 async def fetch_gemini_usage(*, access_token: str, project_id: str | None = None) -> UsagePayload:

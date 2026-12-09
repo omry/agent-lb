@@ -6,7 +6,6 @@ from datetime import datetime
 
 from app.core.account_warmup import warmup_active
 from app.core.openai.model_registry import get_model_registry
-from app.core.plan_types import account_plan_matches_allowed
 from app.core.providers import ANTHROPIC_PROVIDER_NAME
 from app.core.usage.pricing import get_pricing_for_model
 from app.core.utils.time import to_utc_naive, utcnow
@@ -111,14 +110,13 @@ class WarmupDispatch:
             return normalized
 
         candidates: list[tuple[float, str]] = []
-        for model in get_model_registry().get_models_with_fallback().values():
+        registry = get_model_registry()
+        for model in registry.get_models_with_fallback().values():
             if not model.supported_in_api:
                 continue
             if model.input_modalities and "text" not in {modality.lower() for modality in model.input_modalities}:
                 continue
-            if model.available_in_plans and not account_plan_matches_allowed(
-                account.plan_type, model.available_in_plans
-            ):
+            if not registry.is_account_eligible_for_model(account.id, account.plan_type, model.slug):
                 continue
             resolved_price = get_pricing_for_model(model.slug)
             if resolved_price is None:

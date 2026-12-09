@@ -163,6 +163,9 @@ def _mapped_model_has_registry_entry(model: str | None) -> bool:
     if model is None:
         return False
     registry = get_model_registry()
+    has_model = getattr(registry, "has_model", None)
+    if callable(has_model):
+        return bool(has_model(model))
     plan_types_for_model = getattr(registry, "plan_types_for_model", None)
     if not callable(plan_types_for_model):
         return False

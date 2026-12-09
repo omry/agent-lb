@@ -1,22 +1,15 @@
 from __future__ import annotations
 
-import asyncio
 import time
-import weakref
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 from typing import TypeVar, cast
 
-from app.core.config.settings import get_settings
+from app.core.anthropic.model_discovery import ensure_anthropic_models_loaded
 from app.core.crypto import TokenEncryptor
-from app.core.providers import (
-    ANTHROPIC_PROVIDER_NAME,
-    normalize_provider_name,
-)
 from app.core.utils.time import naive_utc_to_epoch, utcnow
-from app.db.models import AccountStatus, AdditionalUsageHistory
+from app.db.models import AdditionalUsageHistory
 from app.db.session import get_background_session
-from app.modules.accounts import probes
 from app.modules.accounts.auth_manager import AuthManager
 from app.modules.accounts.credits import CREDITS_USAGE_WINDOW
 from app.modules.accounts.mappers import build_account_summaries
@@ -46,27 +39,6 @@ _SPARKLINE_DAYS = 7
 
 
 _DETAIL_BUCKET_SECONDS = 3600
-
-
-ANTHROPIC_MODELS_TTL_SECONDS = 3600.0
-
-
-ANTHROPIC_MODELS_MAX_ACCOUNTS = 3
-
-
-_LIMITED_LISTABLE_STATUSES = (AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED)
-
-
-_anthropic_models: tuple[float, datetime, list[str]] | None = None
-
-
-_anthropic_models_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
-    weakref.WeakKeyDictionary()
-)
-
-
-def _anthropic_models_refresh_lock() -> asyncio.Lock:
-    return _anthropic_models_locks.setdefault(asyncio.get_running_loop(), asyncio.Lock())
 
 
 _T = TypeVar("_T")
@@ -299,48 +271,10 @@ class AccountsQueries:
         )
 
     async def list_anthropic_models(self) -> AnthropicModelsResponse:
-
-        cached = _anthropic_models
-        if cached is not None and time.monotonic() - cached[0] < ANTHROPIC_MODELS_TTL_SECONDS:
-            return AnthropicModelsResponse(models=cached[2], fetched_at=cached[1])
-
-        async with _anthropic_models_refresh_lock():
-            return await self._refresh_anthropic_models()
-
-    async def _refresh_anthropic_models(self) -> AnthropicModelsResponse:
-        global _anthropic_models
-        cached = _anthropic_models
-        if cached is not None and time.monotonic() - cached[0] < ANTHROPIC_MODELS_TTL_SECONDS:
-            return AnthropicModelsResponse(models=cached[2], fetched_at=cached[1])
-        error = "no Anthropic account can list models"
-        accounts = [
-            account
-            for account in await self._repo.list_accounts()
-            if normalize_provider_name(account.provider) == ANTHROPIC_PROVIDER_NAME
-            and (account.status == AccountStatus.ACTIVE or account.status in _LIMITED_LISTABLE_STATUSES)
-        ]
-        accounts.sort(key=lambda account: account.status != AccountStatus.ACTIVE)
-        await self._repo.release()
-        for account in accounts[:ANTHROPIC_MODELS_MAX_ACCOUNTS]:
-            try:
-                fresh = account
-                if account.status == AccountStatus.ACTIVE and self._auth_manager:
-                    fresh = await self._auth_manager.ensure_fresh(account, force=False)
-                    await self._repo.release()
-                    if fresh.status != AccountStatus.ACTIVE:
-                        continue
-                access_token = self._encryptor.decrypt(fresh.access_token_encrypted)
-            except Exception as exc:
-                error = f"account token unavailable ({type(exc).__name__})"
-                continue
-            status, ids = await probes.list_anthropic_models(
-                access_token=access_token,
-                base_url=get_settings().anthropic_upstream_base_url,
-            )
-            if ids:
-                _anthropic_models = (time.monotonic(), utcnow(), ids)
-                return AnthropicModelsResponse(models=ids, fetched_at=_anthropic_models[1])
-            error = f"upstream model list returned HTTP {status}"
-        if cached is not None:
-            return AnthropicModelsResponse(models=cached[2], fetched_at=cached[1], stale=True, error=error)
-        return AnthropicModelsResponse(error=error)
+        result = await ensure_anthropic_models_loaded(repo=self._repo)
+        return AnthropicModelsResponse(
+            models=list(result.models.keys()),
+            fetched_at=result.fetched_at,
+            stale=result.stale,
+            error=result.error,
+        )

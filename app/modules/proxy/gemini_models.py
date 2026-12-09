@@ -27,26 +27,45 @@ _DISPLAY_NAMES = {
 }
 
 
+def humanize_gemini_model_name(model_id: str) -> str:
+    return " ".join(part.capitalize() if part.isalpha() else part for part in model_id.split("-") if part)
+
+
+def gemini_display_name(model: GeminiModel) -> str:
+    base_name = (
+        model.display_name or _DISPLAY_NAMES.get(model.canonical_model) or humanize_gemini_model_name(model.canonical_model)
+    )
+    if model.effort is not None and not model.auxiliary:
+        return f"{base_name} ({model.effort})"
+    return base_name
+
+
 def model_visible(model: GeminiModel) -> bool:
     return model_is_visible(model.model_id) and model_is_visible(model.canonical_model)
 
 
 def model_resource(model: GeminiModel, *, antigravity: bool = False) -> dict[str, Any]:
-    level = model.effort
-    base_name = _DISPLAY_NAMES.get(model.canonical_model, "Gemini 4 Neon")
-    display_name = f"{base_name} ({level})" if level is not None and not model.auxiliary else base_name
+    base_name = (
+        model.display_name or _DISPLAY_NAMES.get(model.canonical_model) or humanize_gemini_model_name(model.canonical_model)
+    )
+    display_name = gemini_display_name(model)
+    description = model.description or f"{base_name} served through agent-lb"
+    input_limit = (
+        ANTIGRAVITY_NEON_CONTEXT_TOKENS
+        if antigravity and not model.auxiliary
+        else (model.input_token_limit or GEMINI_INPUT_TOKEN_LIMIT)
+    )
+    output_limit = model.output_token_limit or GEMINI_OUTPUT_TOKEN_LIMIT
     return {
         "name": f"models/{model.model_id}",
         "baseModelId": model.canonical_model,
         "version": "001",
         "displayName": display_name,
-        "description": f"{base_name} served through agent-lb",
-        "inputTokenLimit": (
-            ANTIGRAVITY_NEON_CONTEXT_TOKENS if antigravity and not model.auxiliary else GEMINI_INPUT_TOKEN_LIMIT
-        ),
-        "outputTokenLimit": GEMINI_OUTPUT_TOKEN_LIMIT,
+        "description": description,
+        "inputTokenLimit": input_limit,
+        "outputTokenLimit": output_limit,
         "supportedGenerationMethods": list(GEMINI_METHODS),
-        "thinking": True,
+        "thinking": model.supports_thinking,
     }
 
 

@@ -7,21 +7,26 @@ import logging
 from dataclasses import dataclass, field
 from typing import Protocol, cast
 
+from app.core.anthropic.model_discovery import ensure_anthropic_models_loaded
 from app.core.auth.refresh import RefreshError
 from app.core.clients.http import refresh_http_client
 from app.core.clients.model_fetcher import ModelFetchError, fetch_models_for_plan
 from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.openai.model_registry import UpstreamModel, get_model_registry
-from app.core.providers import OPENAI_PROVIDER_NAME
+from app.core.providers import OPENAI_PROVIDER_NAME, normalize_provider_name
+from app.core.providers.gemini_discovery import ensure_gemini_models_loaded
 from app.core.upstream_proxy import ResolvedUpstreamRoute, resolve_upstream_route
 from app.db.models import Account, AccountStatus
 from app.db.session import get_background_session
-from app.modules.accounts.auth_manager import AuthManager
+from app.modules.accounts.auth_manager import AccountNotOwnedError, AuthManager
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.proxy.account_cache import get_account_selection_cache
+from app.modules.proxy.orm_clone import clone_account
 
 logger = logging.getLogger(__name__)
+
+_DISCOVERY_CONCURRENCY = 4
 
 
 class _LeaderElectionLike(Protocol):
@@ -74,56 +79,82 @@ class ModelRefreshScheduler:
         is_leader = await _get_leader_election().try_acquire()
         if not is_leader:
             return
+        await self._refresh_openai_models()
+        await self._refresh_anthropic_models()
+        await self._refresh_gemini_models()
+
+    async def _refresh_openai_models(self) -> None:
         try:
             async with get_background_session() as session:
-                accounts_repo = AccountsRepository(session)
-                accounts = await accounts_repo.list_accounts()
-                grouped = _group_by_plan(accounts)
-                if not grouped:
-                    logger.debug("No active accounts for model registry refresh")
-                    return
+                accounts = [clone_account(account) for account in await AccountsRepository(session).list_accounts()]
 
-                encryptor = TokenEncryptor()
-                per_plan_results: dict[str, list[UpstreamModel]] = {}
+            candidates = _active_openai_accounts(accounts)
+            if not candidates:
+                logger.debug("No active OpenAI accounts for model registry refresh")
+                return
 
-                for plan_type, candidates in grouped.items():
-                    models = await _fetch_with_failover(
-                        candidates,
-                        encryptor,
-                        accounts_repo,
-                    )
-                    if models is not None:
-                        per_plan_results[plan_type] = models
+            encryptor = TokenEncryptor()
+            semaphore = asyncio.Semaphore(_DISCOVERY_CONCURRENCY)
+            fetched = await asyncio.gather(
+                *(
+                    _fetch_for_account(account, encryptor, semaphore=semaphore)
+                    for account in candidates
+                )
+            )
 
-                if per_plan_results:
-                    registry = get_model_registry()
-                    await registry.update(per_plan_results)
-                    snapshot = registry.get_snapshot()
-                    total_models = len(snapshot.models) if snapshot else 0
-                    logger.info(
-                        "Model registry refreshed plans=%d total_models=%d",
-                        len(per_plan_results),
-                        total_models,
-                    )
-                    get_account_selection_cache().invalidate()
-                else:
-                    logger.warning("Model registry refresh failed for all plans")
+            per_account_results: dict[str, list[UpstreamModel]] = {}
+            account_plan_types: dict[str, str] = {}
+            active_account_ids: set[str] = set()
+            for account, models in zip(candidates, fetched, strict=True):
+                active_account_ids.add(account.id)
+                if account.plan_type:
+                    account_plan_types[account.id] = account.plan_type
+                if models is not None:
+                    per_account_results[account.id] = models
+
+            if per_account_results:
+                registry = get_model_registry()
+                await registry.update_accounts(
+                    per_account_results,
+                    account_plan_types=account_plan_types,
+                    active_account_ids=active_account_ids,
+                )
+                snapshot = registry.get_snapshot()
+                total_models = len(snapshot.models) if snapshot else 0
+                total_plans = len(snapshot.plan_models) if snapshot else 0
+                logger.info(
+                    "Model registry refreshed accounts=%d/%d plans=%d total_models=%d",
+                    len(per_account_results),
+                    len(candidates),
+                    total_plans,
+                    total_models,
+                )
+                get_account_selection_cache().invalidate()
+            else:
+                logger.warning("Model registry refresh failed for all OpenAI accounts")
         except Exception:
-            logger.exception("Model registry refresh loop failed")
+            logger.exception("OpenAI model registry refresh failed")
+
+    async def _refresh_anthropic_models(self) -> None:
+        try:
+            await ensure_anthropic_models_loaded(force=True)
+        except Exception:
+            logger.exception("Anthropic model registry refresh failed")
+
+    async def _refresh_gemini_models(self) -> None:
+        try:
+            await ensure_gemini_models_loaded(force=True)
+        except Exception:
+            logger.exception("Gemini model registry refresh failed")
 
 
-def _group_by_plan(accounts: list[Account]) -> dict[str, list[Account]]:
-    grouped: dict[str, list[Account]] = {}
-    for account in accounts:
-        if (account.provider or OPENAI_PROVIDER_NAME) != OPENAI_PROVIDER_NAME:
-            continue
-        if account.status != AccountStatus.ACTIVE:
-            continue
-        plan_type = account.plan_type
-        if not plan_type:
-            continue
-        grouped.setdefault(plan_type, []).append(account)
-    return grouped
+def _active_openai_accounts(accounts: list[Account]) -> list[Account]:
+    return [
+        account
+        for account in accounts
+        if normalize_provider_name(account.provider) == OPENAI_PROVIDER_NAME
+        and account.status == AccountStatus.ACTIVE
+    ]
 
 
 def _error_summary(exc: BaseException) -> str:
@@ -148,43 +179,49 @@ def _compact_error_message(message: str) -> str:
     return " ".join(message.split())
 
 
-async def _fetch_with_failover(
-    candidates: list[Account],
+async def _fetch_for_account(
+    account: Account,
     encryptor: TokenEncryptor,
-    accounts_repo: AccountsRepository,
+    *,
+    semaphore: asyncio.Semaphore,
 ) -> list[UpstreamModel] | None:
     transport_recovery = _TransportRecoveryState()
 
-    for account in candidates:
-        auth_manager = AuthManager(accounts_repo)
+    async with semaphore:
         try:
-            account = await _ensure_fresh_with_transport_recovery(
-                auth_manager,
-                account,
-                transport_recovery=transport_recovery,
-            )
-            models = await _fetch_models_with_transport_recovery(
-                account,
+            async with get_background_session() as session:
+                auth_manager = AuthManager(AccountsRepository(session))
+                fresh = clone_account(
+                    await _ensure_fresh_with_transport_recovery(
+                        auth_manager,
+                        account,
+                        transport_recovery=transport_recovery,
+                    )
+                )
+            return await _fetch_models_with_transport_recovery(
+                fresh,
                 encryptor,
                 transport_recovery=transport_recovery,
             )
-            return models
         except ModelFetchError as exc:
             if exc.status_code == 401:
                 try:
-                    account = await _ensure_fresh_with_transport_recovery(
-                        auth_manager,
-                        account,
-                        force=True,
-                        transport_recovery=transport_recovery,
-                    )
-                    models = await _fetch_models_with_transport_recovery(
-                        account,
+                    async with get_background_session() as session:
+                        auth_manager = AuthManager(AccountsRepository(session))
+                        fresh = clone_account(
+                            await _ensure_fresh_with_transport_recovery(
+                                auth_manager,
+                                account,
+                                force=True,
+                                transport_recovery=transport_recovery,
+                            )
+                        )
+                    return await _fetch_models_with_transport_recovery(
+                        fresh,
                         encryptor,
                         transport_recovery=transport_recovery,
                     )
-                    return models
-                except (ModelFetchError, RefreshError) as retry_exc:
+                except (ModelFetchError, RefreshError, AccountNotOwnedError) as retry_exc:
                     logger.warning(
                         "Model fetch auth retry failed account=%s plan=%s initial_error=%s retry_error=%s",
                         account.id,
@@ -192,22 +229,22 @@ async def _fetch_with_failover(
                         _error_summary(exc),
                         _error_summary(retry_exc),
                     )
-                    continue
+                    return None
             logger.warning(
                 "Model fetch failed account=%s plan=%s error=%s",
                 account.id,
                 account.plan_type,
                 _error_summary(exc),
             )
-            continue
-        except RefreshError as exc:
+            return None
+        except (RefreshError, AccountNotOwnedError) as exc:
             logger.warning(
                 "Token refresh failed for model fetch account=%s plan=%s error=%s",
                 account.id,
                 account.plan_type,
                 _error_summary(exc),
             )
-            continue
+            return None
         except Exception as exc:
             logger.warning(
                 "Unexpected error during model fetch account=%s plan=%s error=%s",
@@ -216,8 +253,7 @@ async def _fetch_with_failover(
                 _error_summary(exc),
                 exc_info=True,
             )
-            continue
-    return None
+            return None
 
 
 async def _ensure_fresh_with_transport_recovery(

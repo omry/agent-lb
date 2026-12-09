@@ -188,12 +188,18 @@ def temp_key_file(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _reset_model_registry():
+    from app.core.anthropic.model_discovery import reset_anthropic_model_discovery_state
     from app.core.openai.model_registry import get_model_registry
+    from app.core.providers.gemini_discovery import reset_gemini_model_discovery_state
 
     registry = get_model_registry()
     registry._snapshot = None
+    reset_anthropic_model_discovery_state()
+    reset_gemini_model_discovery_state()
     yield
     registry._snapshot = None
+    reset_anthropic_model_discovery_state()
+    reset_gemini_model_discovery_state()
 
 
 @pytest.fixture(autouse=True)

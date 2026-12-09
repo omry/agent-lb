@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import logging
 import time
-from dataclasses import dataclass, field
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass, field, replace
 from fnmatch import fnmatchcase
 
 import anyio
 
+from app.core.plan_types import account_plan_matches_allowed
 from app.core.types import JsonValue
 
 logger = logging.getLogger(__name__)
@@ -46,6 +48,8 @@ class ModelRegistrySnapshot:
     model_plans: dict[str, frozenset[str]]
     plan_models: dict[str, frozenset[str]]
     fetched_at: float
+    model_accounts: dict[str, frozenset[str]] = field(default_factory=dict)
+    account_models: dict[str, frozenset[str]] = field(default_factory=dict)
 
 
 _BOOTSTRAP_WEBSOCKET_PREFERRED_MODEL_PATTERNS = (
@@ -232,6 +236,43 @@ class ModelRegistry:
             return model.available_in_plans if model is not None else None
         return self._snapshot.model_plans.get(slug) or self._snapshot.model_plans.get(normalized_slug, frozenset())
 
+    def account_ids_for_model(self, slug: str) -> frozenset[str] | None:
+        snapshot = self._snapshot
+        if snapshot is None or not snapshot.account_models:
+            return None
+        normalized_slug = slug.strip().lower()
+        return snapshot.model_accounts.get(slug) or snapshot.model_accounts.get(normalized_slug, frozenset())
+
+    def has_model(self, slug: str) -> bool:
+        account_ids = self.account_ids_for_model(slug)
+        if account_ids is not None:
+            return bool(account_ids)
+        return bool(self.plan_types_for_model(slug))
+
+    def is_account_eligible_for_model(
+        self,
+        account_id: str,
+        plan_type: str | None,
+        slug: str,
+    ) -> bool:
+        normalized_slug = slug.strip().lower()
+        snapshot = self._snapshot
+        if snapshot is not None and snapshot.account_models:
+            discovered = snapshot.account_models.get(account_id)
+            if discovered is not None:
+                return slug in discovered or normalized_slug in discovered
+            if slug not in snapshot.models and normalized_slug not in snapshot.models:
+                return False
+            allowed_plans = self.plan_types_for_model(slug)
+            if not allowed_plans:
+                return False
+            return account_plan_matches_allowed(plan_type, allowed_plans)
+
+        allowed_plans = self.plan_types_for_model(slug)
+        if allowed_plans is None:
+            return True
+        return account_plan_matches_allowed(plan_type, allowed_plans)
+
     def prefers_websockets(self, slug: str | None) -> bool:
         if not isinstance(slug, str):
             return False
@@ -301,6 +342,80 @@ class ModelRegistry:
             except Exception:
                 self._snapshot = previous
                 logger.warning("Model registry refresh failed; keeping cached snapshot", exc_info=True)
+                raise
+
+    async def update_accounts(
+        self,
+        per_account_results: dict[str, list[UpstreamModel]],
+        *,
+        account_plan_types: dict[str, str],
+        active_account_ids: AbstractSet[str] | None = None,
+    ) -> None:
+        if not per_account_results:
+            logger.warning("Model registry refresh produced no account results; keeping cached snapshot")
+            return
+
+        async with self._lock:
+            previous = self._snapshot
+            try:
+                models: dict[str, UpstreamModel] = {}
+                model_accounts: dict[str, set[str]] = {}
+                account_models: dict[str, set[str]] = {}
+                model_plans: dict[str, set[str]] = {}
+
+                if previous is not None and previous.account_models:
+                    refreshed_accounts = set(per_account_results.keys())
+                    for account_id, stale_slugs in previous.account_models.items():
+                        if account_id in refreshed_accounts:
+                            continue
+                        if active_account_ids is not None and account_id not in active_account_ids:
+                            continue
+                        plan_type = account_plan_types.get(account_id)
+                        for slug in stale_slugs:
+                            if slug not in models and slug in previous.models:
+                                models[slug] = previous.models[slug]
+                            model_accounts.setdefault(slug, set()).add(account_id)
+                            account_models.setdefault(account_id, set()).add(slug)
+                            if plan_type:
+                                model_plans.setdefault(slug, set()).add(plan_type)
+
+                for account_id, account_model_list in per_account_results.items():
+                    plan_type = account_plan_types.get(account_id)
+                    account_models.setdefault(account_id, set())
+                    for model in account_model_list:
+                        existing = models.get(model.slug)
+                        merged_plans = set(model.available_in_plans)
+                        if existing is not None:
+                            merged_plans.update(existing.available_in_plans)
+                        if plan_type:
+                            merged_plans.add(plan_type)
+                        models[model.slug] = replace(model, available_in_plans=frozenset(merged_plans))
+                        model_accounts.setdefault(model.slug, set()).add(account_id)
+                        account_models[account_id].add(model.slug)
+                        if plan_type:
+                            model_plans.setdefault(model.slug, set()).add(plan_type)
+
+                frozen_model_accounts = {slug: frozenset(ids) for slug, ids in model_accounts.items()}
+                frozen_account_models = {account_id: frozenset(slugs) for account_id, slugs in account_models.items()}
+                frozen_model_plans = {slug: frozenset(plans) for slug, plans in model_plans.items()}
+
+                plan_models_index: dict[str, set[str]] = {}
+                for slug, plans in frozen_model_plans.items():
+                    for plan_type in plans:
+                        plan_models_index.setdefault(plan_type, set()).add(slug)
+                frozen_plan_models = {plan_type: frozenset(slugs) for plan_type, slugs in plan_models_index.items()}
+
+                self._snapshot = ModelRegistrySnapshot(
+                    models=models,
+                    model_plans=frozen_model_plans,
+                    plan_models=frozen_plan_models,
+                    fetched_at=time.monotonic(),
+                    model_accounts=frozen_model_accounts,
+                    account_models=frozen_account_models,
+                )
+            except Exception:
+                self._snapshot = previous
+                logger.warning("Model registry account refresh failed; keeping cached snapshot", exc_info=True)
                 raise
 
 

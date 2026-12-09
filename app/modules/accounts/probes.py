@@ -10,7 +10,7 @@ from urllib.parse import urljoin
 import aiohttp
 
 from app.core.anthropic.identity import CLAUDE_CODE_IDENTITY
-from app.core.anthropic.model_registry import parse_model_list_payload
+from app.core.anthropic.model_registry import AnthropicModel, parse_model_list_payload
 from app.core.anthropic.oauth import ANTHROPIC_OAUTH_BETA
 from app.core.clients.http import lease_http_session
 from app.core.config.settings import get_settings
@@ -190,7 +190,7 @@ async def send_messages_probe(
         return PROBE_NETWORK_FAILURE_STATUS, str(exc)
 
 
-async def list_anthropic_models(*, access_token: str, base_url: str) -> tuple[int, list[str]]:
+async def fetch_anthropic_models(*, access_token: str, base_url: str) -> tuple[int, list[AnthropicModel]]:
 
     settings = get_settings()
     url = urljoin(base_url.rstrip("/") + "/", "v1/models?limit=1000")
@@ -212,10 +212,15 @@ async def list_anthropic_models(*, access_token: str, base_url: str) -> tuple[in
         logger.warning("Anthropic model list failed error=%s", type(exc).__name__)
         return PROBE_NETWORK_FAILURE_STATUS, []
     try:
-        return status, [model.id for model in parse_model_list_payload(payload).data]
+        return status, parse_model_list_payload(payload).data
     except ValueError:
         logger.warning("Anthropic model list payload did not parse")
         return PROBE_NETWORK_FAILURE_STATUS, []
+
+
+async def list_anthropic_models(*, access_token: str, base_url: str) -> tuple[int, list[str]]:
+    status, models = await fetch_anthropic_models(access_token=access_token, base_url=base_url)
+    return status, [model.id for model in models]
 
 
 async def read_probe_error_code(resp: aiohttp.ClientResponse) -> str | None:

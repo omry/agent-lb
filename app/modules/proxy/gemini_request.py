@@ -133,6 +133,8 @@ def apply_thinking_level(
     subagent: bool = False,
     subagent_default_effort: str | None = None,
 ) -> str:
+    if not model.supports_thinking and model.effort is None:
+        return ""
     config = body.get("generationConfig")
     if not isinstance(config, dict):
         config = {}

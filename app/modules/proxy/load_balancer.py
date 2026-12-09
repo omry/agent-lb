@@ -24,7 +24,7 @@ from app.core.balancer import (
 from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.openai.model_registry import get_model_registry
-from app.core.plan_types import account_plan_matches_allowed, normalize_account_plan_type
+from app.core.plan_types import normalize_account_plan_type
 from app.core.providers import normalize_provider_name
 from app.core.resilience.degradation import format_degraded_error_message, set_degraded, set_normal
 from app.db.models import Account, AccountStatus, AdditionalUsageHistory, StickySessionKind, UsageHistory
@@ -788,7 +788,8 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
                 repos.usage.latest_by_account(window="monthly"),
             )
             if effective_limit_name:
-                model_allowed_plans = get_model_registry().plan_types_for_model(model) if model else None
+                registry = get_model_registry()
+                model_known = bool(model) and registry.has_model(model)
                 latest_primary = additional_filter.latest_primary
                 latest_secondary = additional_filter.latest_secondary
                 quota_scoped_account_ids = frozenset(
@@ -796,12 +797,10 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
                     for account in accounts
                     if additional_limit_name is not None
                     or (
-                        model_allowed_plans is not None
+                        model is not None
+                        and model_known
                         and normalize_account_plan_type(account.plan_type) not in _ADDITIONAL_QUOTA_EXEMPT_PLAN_TYPES
-                        and account_plan_matches_allowed(
-                            account.plan_type,
-                            model_allowed_plans,
-                        )
+                        and registry.is_account_eligible_for_model(account.id, account.plan_type, model)
                     )
                 )
                 latest_primary: dict[str, UsageHistory | AdditionalUsageHistory] = dict(standard_latest_primary)

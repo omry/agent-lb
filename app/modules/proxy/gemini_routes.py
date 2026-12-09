@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.auth.dependencies import select_proxy_authorization, validate_proxy_api_key_authorization
 from app.core.exceptions import AppError
+from app.core.providers.gemini_discovery import ensure_gemini_models_loaded
 from app.core.providers.gemini_models import GEMINI_MODEL_REGISTRY, GeminiModel
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.gemini_checkpoint import CheckpointPrefix
@@ -71,6 +72,16 @@ def _visible_model(name: str) -> GeminiModel:
     return model
 
 
+async def _resolve_visible_model(name: str) -> GeminiModel:
+    model = GEMINI_MODEL_REGISTRY.get(name)
+    if model is None:
+        await ensure_gemini_models_loaded()
+        model = GEMINI_MODEL_REGISTRY.get(name)
+    if model is None or not model_visible(model):
+        raise _not_found(name.removeprefix("models/"))
+    return model
+
+
 def _page_number(raw: str | None, name: str) -> int | None:
     if raw is None or raw == "":
         return None
@@ -86,6 +97,7 @@ async def list_models(request: Request) -> Response:
         page_size = _page_number(request.query_params.get("pageSize"), "pageSize")
         start = _page_number(request.query_params.get("pageToken"), "pageToken") or 0
         await _gateway(request).require_pool(api_key)
+        await ensure_gemini_models_loaded()
     except AppError as exc:
         return gemini_error_response(request, from_app_error(exc))
     except GeminiGatewayError as exc:
@@ -100,7 +112,7 @@ async def list_models(request: Request) -> Response:
 async def get_model(request: Request, name: str) -> Response:
     try:
         api_key = await _authenticate(request)
-        model = _visible_model(name)
+        model = await _resolve_visible_model(name)
         if not _key_allows(api_key, model):
             raise _not_found(model.model_id)
         await _gateway(request).require_pool(api_key)
@@ -120,7 +132,7 @@ async def generate(request: Request, target: str) -> Response:
             raise GeminiGatewayError(
                 404, f"Method {method or target} is not served on v1beta.", code="method_not_found"
             )
-        model = _visible_model(name)
+        model = await _resolve_visible_model(name)
         raw = await request.body()
         try:
             body = json.loads(raw or b"{}")
