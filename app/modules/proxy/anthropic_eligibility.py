@@ -4,6 +4,7 @@ from collections.abc import Collection
 
 from app.core.anthropic.extra_usage import EXTRA_USAGE_QUOTA_KEY as _ANTHROPIC_EXTRA_USAGE_QUOTA_KEY
 from app.core.anthropic.extra_usage import extra_usage_blocked
+from app.core.anthropic.model_registry import get_anthropic_model_registry
 from app.core.anthropic.quota_keys import model_quota_key
 from app.core.balancer.exclusions import active_model_exclusions
 from app.core.config.settings import get_settings
@@ -62,7 +63,16 @@ class AnthropicEligibilityMixin:
             provider_accounts = [
                 account for account in await repos.accounts.list_accounts() if account.provider.lower() == provider_name
             ]
-            account_ids = [account.id for account in selectable_accounts(provider_accounts)]
+            selectable = selectable_accounts(provider_accounts)
+            if provider_name == ANTHROPIC_PROVIDER_NAME and model:
+                resolved_model = resolve_model_alias(model) or model
+                anthropic_registry = get_anthropic_model_registry()
+                selectable = [
+                    account
+                    for account in selectable
+                    if anthropic_registry.is_account_eligible_for_model(account.id, resolved_model)
+                ]
+            account_ids = [account.id for account in selectable]
             request_quota_cooldowns = await quota_cooldown_store.latest(
                 repos.additional_usage, quota_key, account_ids, seat_wide=extra_usage_gate
             )

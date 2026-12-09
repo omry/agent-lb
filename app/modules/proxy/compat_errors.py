@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+from typing import Any
+
+from app.core.anthropic.model_registry import get_anthropic_model_registry
 from app.core.anthropic.oauth import ANTHROPIC_PROVIDER_NAME
 from app.core.providers.anthropic_compat import get_anthropic_compat_profile
 from app.core.providers.kimi import KIMI_PROVIDER_NAME
 from app.core.resilience.overload import is_local_overload_error_code
+from app.modules.proxy.account_cache import get_account_selection_cache
 from app.modules.proxy.anthropic_proxy_error import AnthropicProxyError
 
 _KIMI_PLAN_REFUSAL_MARKERS = ("does not have access to", "plan supports only")
@@ -46,3 +50,21 @@ def is_account_neutral_error_code(code: str | None) -> bool:
 def pool_exhausted(exc: AnthropicProxyError, provider_name: str) -> bool:
     no_accounts_code = get_anthropic_compat_profile(provider_name).no_available_accounts_code
     return exc.code in _POOL_EXHAUSTED_CODES or exc.code == no_accounts_code
+
+
+def model_ineligible_error(
+    provider_name: str,
+    status: int,
+    account_id: str,
+    model: str,
+    message: str,
+    code: str,
+    details: dict[str, Any] | None = None,
+) -> AnthropicProxyError | None:
+    if provider_name != ANTHROPIC_PROVIDER_NAME or status not in {403, 404}:
+        return None
+    if status == 404 and isinstance(details, dict) and details.get("error_code") == "thread_not_found":
+        return None
+    get_anthropic_model_registry().evict_account_model(account_id, model)
+    get_account_selection_cache().invalidate()
+    return AnthropicProxyError(status, message, code=code, details=details)

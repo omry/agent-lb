@@ -121,7 +121,14 @@ from app.modules.proxy.anthropic_upstream_error_body import (
     read_error_message,
 )
 from app.modules.proxy.claude_model_identity import with_route_model_identity
-from app.modules.proxy.compat_errors import STOP_STATUS, pool_exhausted, refresh_due, refuses_plan, rejects_key
+from app.modules.proxy.compat_errors import (
+    STOP_STATUS,
+    model_ineligible_error,
+    pool_exhausted,
+    refresh_due,
+    refuses_plan,
+    rejects_key,
+)
 from app.modules.proxy.error_rule_actions import (
     apply_error_rule,
     rule_client_message,
@@ -250,6 +257,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
             usage: AnthropicUsage | None = None
             last_account: Account | None = None
             mirror_error: AnthropicProxyError | None = None
+            model_error: AnthropicProxyError | None = None
             last_error_status: int | None = None
             last_error_message: str | None = None
             streamed_bytes = False
@@ -271,6 +279,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                     last_error_message = None
                     last_stall = None
                     mirror_error = None
+                    model_error = None
                 try:
                     wake_eligibility = await self._provider_quota_eligibility(
                         provider_name, quota_key, model=payload.model
@@ -411,6 +420,23 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                             resp.headers.get("anthropic-ratelimit-unified-7d-utilization")
                                         )
                                         await observe_anthropic_quota(account.id, resp.headers)
+                                    err_log_ctx: dict[str, Any] = dict(
+                                        account=account,
+                                        provider_name=provider_name,
+                                        request_id=request_id,
+                                        model=payload.model,
+                                        reasoning_effort=reasoning_effort,
+                                        started_at=started_at,
+                                        status="error",
+                                        api_key=api_key,
+                                        session_id=session_id,
+                                        useragent=useragent,
+                                        useragent_group=useragent_group,
+                                        unified_5h_utilization=unified_5h_utilization,
+                                        unified_7d_utilization=unified_7d_utilization,
+                                        unified_headers=unified_headers,
+                                        quota_observed_at=quota_observed_at,
+                                    )
                                     if resp.status >= 400:
                                         raw_error = await resp.read()
                                         try:
@@ -429,23 +455,9 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                                 rule, account, self._repo_factory, self._load_balancer
                                             )
                                             await self._persist_request_log(
-                                                account=account,
-                                                provider_name=provider_name,
-                                                request_id=request_id,
-                                                model=payload.model,
-                                                reasoning_effort=reasoning_effort,
-                                                started_at=started_at,
-                                                status="error",
+                                                **err_log_ctx,
                                                 error_code=rule_error_code(rule),
                                                 error_message=rule_error_message(rule),
-                                                api_key=api_key,
-                                                session_id=session_id,
-                                                useragent=useragent,
-                                                useragent_group=useragent_group,
-                                                unified_5h_utilization=unified_5h_utilization,
-                                                unified_7d_utilization=unified_7d_utilization,
-                                                unified_headers=unified_headers,
-                                                quota_observed_at=quota_observed_at,
                                             )
                                             if rule.action == "fail_request":
                                                 raise AnthropicProxyError(
@@ -498,26 +510,21 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         elif error_code == "mirror_token_unavailable":
                                             mirror_error = AnthropicProxyError(503, error_message, code=error_code)
                                             continue
+                                        elif (
+                                            me := model_ineligible_error(
+                                                provider_name,
+                                                resp.status,
+                                                account.id,
+                                                payload.model,
+                                                error_message,
+                                                error_type_for_status(resp.status),
+                                            )
+                                        ) is not None:
+                                            model_error = me
                                         else:
                                             await self._load_balancer.record_error(account)
                                         await self._persist_request_log(
-                                            account=account,
-                                            provider_name=provider_name,
-                                            request_id=request_id,
-                                            model=payload.model,
-                                            reasoning_effort=reasoning_effort,
-                                            started_at=started_at,
-                                            status="error",
-                                            error_code=error_code,
-                                            error_message=error_message,
-                                            api_key=api_key,
-                                            session_id=session_id,
-                                            useragent=useragent,
-                                            useragent_group=useragent_group,
-                                            unified_5h_utilization=unified_5h_utilization,
-                                            unified_7d_utilization=unified_7d_utilization,
-                                            unified_headers=unified_headers,
-                                            quota_observed_at=quota_observed_at,
+                                            **err_log_ctx, error_code=error_code, error_message=error_message
                                         )
                                         if error_code in STOP_STATUS:
                                             raise AnthropicProxyError(
@@ -545,23 +552,7 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         except Exception:
                                             logger.warning("Could not persist rate limit account_id=%s", account.id)
                                         await self._persist_request_log(
-                                            account=account,
-                                            provider_name=provider_name,
-                                            request_id=request_id,
-                                            model=payload.model,
-                                            reasoning_effort=reasoning_effort,
-                                            started_at=started_at,
-                                            status="error",
-                                            error_code="rate_limit_exceeded",
-                                            error_message=error_message,
-                                            api_key=api_key,
-                                            session_id=session_id,
-                                            useragent=useragent,
-                                            useragent_group=useragent_group,
-                                            unified_5h_utilization=unified_5h_utilization,
-                                            unified_7d_utilization=unified_7d_utilization,
-                                            unified_headers=unified_headers,
-                                            quota_observed_at=quota_observed_at,
+                                            **err_log_ctx, error_code="rate_limit_exceeded", error_message=error_message
                                         )
                                         last_error_status = resp.status
                                         last_error_message = error_message
@@ -571,23 +562,9 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                         await self._load_balancer.record_error(account)
                                         await circuit_guard.record_http_status(resp.status)
                                         await self._persist_request_log(
-                                            account=account,
-                                            provider_name=provider_name,
-                                            request_id=request_id,
-                                            model=payload.model,
-                                            reasoning_effort=reasoning_effort,
-                                            started_at=started_at,
-                                            status="error",
+                                            **err_log_ctx,
                                             error_code=f"upstream_{resp.status}",
                                             error_message=error_message,
-                                            api_key=api_key,
-                                            session_id=session_id,
-                                            useragent=useragent,
-                                            useragent_group=useragent_group,
-                                            unified_5h_utilization=unified_5h_utilization,
-                                            unified_7d_utilization=unified_7d_utilization,
-                                            unified_headers=unified_headers,
-                                            quota_observed_at=quota_observed_at,
                                         )
                                         last_error_status = resp.status
                                         last_error_message = error_message
@@ -602,29 +579,30 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                                             await self._load_balancer.record_error(account)
                                         await circuit_guard.record_http_status(resp.status)
                                         await self._persist_request_log(
-                                            account=account,
-                                            provider_name=provider_name,
-                                            request_id=request_id,
-                                            model=payload.model,
-                                            reasoning_effort=reasoning_effort,
-                                            started_at=started_at,
-                                            status="error",
+                                            **err_log_ctx,
                                             error_code=f"upstream_{resp.status}",
                                             error_message=error_details.message,
-                                            api_key=api_key,
-                                            session_id=session_id,
-                                            useragent=useragent,
-                                            useragent_group=useragent_group,
-                                            unified_5h_utilization=unified_5h_utilization,
-                                            unified_7d_utilization=unified_7d_utilization,
-                                            unified_headers=unified_headers,
-                                            quota_observed_at=quota_observed_at,
                                         )
+                                        code = error_details.error_type or error_type_for_status(resp.status)
+                                        if (
+                                            me := model_ineligible_error(
+                                                provider_name,
+                                                resp.status,
+                                                account.id,
+                                                payload.model,
+                                                error_details.message,
+                                                code,
+                                                error_details.details,
+                                            )
+                                        ) is not None:
+                                            model_error, last_error_status, last_error_message = (
+                                                me,
+                                                resp.status,
+                                                error_details.message,
+                                            )
+                                            continue
                                         raise AnthropicProxyError(
-                                            resp.status,
-                                            error_details.message,
-                                            code=error_details.error_type or error_type_for_status(resp.status),
-                                            details=error_details.details,
+                                            resp.status, error_details.message, code=code, details=error_details.details
                                         )
 
                                     tripwire_error: UpstreamError | None = None
@@ -918,9 +896,10 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                     )
                     raise AnthropicProxyError(503, message, code=code) from exc
                 except AnthropicProxyError as exc:
-                    if mirror_error is not None and last_error_message is None and pool_exhausted(exc, provider_name):
+                    fallback = model_error or (mirror_error if last_error_message is None else None)
+                    if fallback is not None and pool_exhausted(exc, provider_name):
                         await self._release_api_key_reservation(api_key_reservation)
-                        raise mirror_error from exc
+                        raise fallback from exc
                     if exc.code == "upstream_request_timeout":
                         raise
                     if last_stall is not None:
@@ -939,9 +918,10 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                         continue
                     raise
 
-                if mirror_error is not None and last_error_message is None:
+                fallback = model_error or (mirror_error if last_error_message is None else None)
+                if fallback is not None:
                     await self._release_api_key_reservation(api_key_reservation)
-                    raise mirror_error
+                    raise fallback
                 if last_stall is not None:
                     await self._release_api_key_reservation(api_key_reservation)
                     raise AnthropicProxyError(529, str(last_stall), code="overloaded_error")

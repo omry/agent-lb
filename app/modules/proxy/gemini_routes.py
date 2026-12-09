@@ -22,6 +22,7 @@ from app.modules.proxy.request_policy import validate_model_access
 router = APIRouter(prefix="/v1beta", tags=["gemini"])
 
 _METHODS = frozenset({"generateContent", "streamGenerateContent"})
+_GEMINI_DISCOVERY_TIMEOUT_SECONDS = 1.5
 
 
 def _gateway(request: Request) -> GeminiGateway:
@@ -75,7 +76,7 @@ def _visible_model(name: str) -> GeminiModel:
 async def _resolve_visible_model(name: str) -> GeminiModel:
     model = GEMINI_MODEL_REGISTRY.get(name)
     if model is None:
-        await ensure_gemini_models_loaded()
+        await ensure_gemini_models_loaded(timeout_seconds=_GEMINI_DISCOVERY_TIMEOUT_SECONDS)
         model = GEMINI_MODEL_REGISTRY.get(name)
     if model is None or not model_visible(model):
         raise _not_found(name.removeprefix("models/"))
@@ -97,7 +98,7 @@ async def list_models(request: Request) -> Response:
         page_size = _page_number(request.query_params.get("pageSize"), "pageSize")
         start = _page_number(request.query_params.get("pageToken"), "pageToken") or 0
         await _gateway(request).require_pool(api_key)
-        await ensure_gemini_models_loaded()
+        await ensure_gemini_models_loaded(timeout_seconds=_GEMINI_DISCOVERY_TIMEOUT_SECONDS)
     except AppError as exc:
         return gemini_error_response(request, from_app_error(exc))
     except GeminiGatewayError as exc:
@@ -128,6 +129,7 @@ async def generate(request: Request, target: str) -> Response:
     name, _, method = target.rpartition(":")
     gateway = _gateway(request)
     try:
+        api_key = await _authenticate(request)
         if method not in _METHODS:
             raise GeminiGatewayError(
                 404, f"Method {method or target} is not served on v1beta.", code="method_not_found"
@@ -140,7 +142,6 @@ async def generate(request: Request, target: str) -> Response:
             raise GeminiGatewayError(400, "Request body is not valid JSON.", code="invalid_json") from exc
         if not isinstance(body, dict):
             raise GeminiGatewayError(400, "Request body must be a JSON object.", code="invalid_body")
-        api_key = await _authenticate(request)
         scope = f"{api_key.id if api_key else '-'}:{model.canonical_model}"
         trimmed = cap_command_output(body) + stabilize_system_instruction(body)
         restored = _checkpoints(request).apply(scope, body)

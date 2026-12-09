@@ -16,6 +16,7 @@ from app.db.session import get_background_session
 from app.modules.accounts import probes
 from app.modules.accounts.auth_manager import AuthManager
 from app.modules.accounts.repository import AccountsRepository
+from app.modules.proxy.account_cache import get_account_selection_cache
 from app.modules.proxy.orm_clone import clone_account
 
 logger = logging.getLogger(__name__)
@@ -25,6 +26,10 @@ _FAILURE_COOLDOWN_SECONDS = 30.0
 _LIMITED_LISTABLE_STATUSES = (AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED)
 
 _refresh_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = weakref.WeakKeyDictionary()
+_inflight_tasks: weakref.WeakKeyDictionary[
+    asyncio.AbstractEventLoop, asyncio.Task[AnthropicModelDiscoveryResult]
+] = weakref.WeakKeyDictionary()
+_background_tasks: set[asyncio.Task[AnthropicModelDiscoveryResult]] = set()
 _last_failure: tuple[float, str] | None = None
 
 
@@ -43,6 +48,11 @@ def _refresh_lock() -> asyncio.Lock:
 def reset_anthropic_model_discovery_state() -> None:
     global _last_failure
     _last_failure = None
+    for task in list(_background_tasks):
+        if not task.done():
+            task.cancel()
+    _background_tasks.clear()
+    _inflight_tasks.clear()
     get_anthropic_model_registry().clear()
 
 
@@ -50,10 +60,46 @@ def _ttl_seconds() -> float:
     return float(get_settings().model_registry_refresh_interval_seconds)
 
 
+def _finish_background_task(
+    loop: asyncio.AbstractEventLoop,
+    task: asyncio.Task[AnthropicModelDiscoveryResult],
+) -> None:
+    _background_tasks.discard(task)
+    if _inflight_tasks.get(loop) is task:
+        _inflight_tasks.pop(loop, None)
+    if task.cancelled():
+        return
+    exc = task.exception()
+    if exc is not None:
+        logger.warning("Background Anthropic model discovery failed error=%s", type(exc).__name__)
+
+
+async def _locked_refresh_anthropic_models(
+    *,
+    force: bool,
+    repo: AccountsRepository | None,
+) -> AnthropicModelDiscoveryResult:
+    async with _refresh_lock():
+        return await _refresh_anthropic_models(force=force, repo=repo)
+
+
+def _start_or_get_refresh_task(*, force: bool) -> asyncio.Task[AnthropicModelDiscoveryResult]:
+    loop = asyncio.get_running_loop()
+    existing = _inflight_tasks.get(loop)
+    if existing is not None and not existing.done():
+        return existing
+    task = asyncio.create_task(_locked_refresh_anthropic_models(force=force, repo=None))
+    _inflight_tasks[loop] = task
+    _background_tasks.add(task)
+    task.add_done_callback(lambda finished: _finish_background_task(loop, finished))
+    return task
+
+
 async def ensure_anthropic_models_loaded(
     *,
     force: bool = False,
     repo: AccountsRepository | None = None,
+    timeout_seconds: float | None = None,
 ) -> AnthropicModelDiscoveryResult:
     registry = get_anthropic_model_registry()
     ttl = _ttl_seconds()
@@ -75,8 +121,21 @@ async def ensure_anthropic_models_loaded(
             )
         return AnthropicModelDiscoveryResult(models={}, error=_last_failure[1])
 
-    async with _refresh_lock():
-        return await _refresh_anthropic_models(force=force, repo=repo)
+    if timeout_seconds is None or repo is not None:
+        return await _locked_refresh_anthropic_models(force=force, repo=repo)
+
+    task = _start_or_get_refresh_task(force=force)
+    try:
+        return await asyncio.wait_for(asyncio.shield(task), timeout=timeout_seconds)
+    except TimeoutError:
+        snapshot = registry.get_snapshot()
+        if snapshot is not None:
+            return AnthropicModelDiscoveryResult(
+                models=snapshot.models,
+                fetched_at=snapshot.fetched_at_utc,
+                stale=True,
+            )
+        return AnthropicModelDiscoveryResult(models={}, stale=True)
 
 
 async def _load_anthropic_accounts(repo: AccountsRepository | None) -> tuple[list[Account], list[Account]]:
@@ -146,9 +205,9 @@ async def _probe_group(
     encryptor: TokenEncryptor,
     base_url: str,
     allow_refresh: bool,
-) -> tuple[dict[str, AnthropicModel], str | None]:
+) -> tuple[dict[str, AnthropicModel], dict[str, frozenset[str]], str | None]:
     if not accounts:
-        return {}, None
+        return {}, {}, None
     semaphore = asyncio.Semaphore(_DISCOVERY_CONCURRENCY)
     results = await asyncio.gather(
         *(
@@ -163,14 +222,17 @@ async def _probe_group(
         )
     )
     merged: dict[str, AnthropicModel] = {}
+    account_models: dict[str, frozenset[str]] = {}
     last_error: str | None = None
-    for models, error in results:
-        for model in models:
-            if model.id not in merged:
-                merged[model.id] = model
+    for account, (models, error) in zip(accounts, results, strict=True):
+        if models:
+            account_models[account.id] = frozenset(model.id.strip().lower() for model in models if model.id.strip())
+            for model in models:
+                if model.id not in merged:
+                    merged[model.id] = model
         if error is not None:
             last_error = error
-    return merged, last_error
+    return merged, account_models, last_error
 
 
 async def _refresh_anthropic_models(
@@ -215,14 +277,14 @@ async def _refresh_anthropic_models(
 
     encryptor = TokenEncryptor()
     base_url = get_settings().anthropic_upstream_base_url
-    merged, last_error = await _probe_group(
+    merged, account_models, last_error = await _probe_group(
         active_accounts,
         encryptor=encryptor,
         base_url=base_url,
         allow_refresh=True,
     )
     if not merged and limited_accounts:
-        merged, limited_error = await _probe_group(
+        merged, account_models, limited_error = await _probe_group(
             limited_accounts,
             encryptor=encryptor,
             base_url=base_url,
@@ -232,7 +294,13 @@ async def _refresh_anthropic_models(
 
     if merged:
         _last_failure = None
-        snapshot = registry.update(merged)
+        active_account_ids = {account.id for account in active_accounts} | {account.id for account in limited_accounts}
+        snapshot = registry.update(
+            merged,
+            account_models=account_models,
+            active_account_ids=active_account_ids,
+        )
+        get_account_selection_cache().invalidate()
         logger.info("Anthropic model registry refreshed total_models=%d", len(snapshot.models))
         return AnthropicModelDiscoveryResult(models=snapshot.models, fetched_at=snapshot.fetched_at_utc)
 

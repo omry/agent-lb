@@ -162,6 +162,13 @@ def _gated_limit_name_for_model(model: str | None, *, provider_name: str | None 
 def _mapped_model_has_registry_entry(model: str | None) -> bool:
     if model is None:
         return False
+    from app.core.anthropic.model_registry import get_anthropic_model_registry
+    from app.core.providers.gemini_models import get_gemini_model_registry
+
+    if get_anthropic_model_registry().has_account_eligibility(model):
+        return True
+    if get_gemini_model_registry().has_account_eligibility(model):
+        return True
     registry = get_model_registry()
     has_model = getattr(registry, "has_model", None)
     if callable(has_model):

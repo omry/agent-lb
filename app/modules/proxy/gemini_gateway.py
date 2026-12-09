@@ -16,7 +16,7 @@ from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.exceptions import ProxyModelNotAllowed
 from app.core.providers.gemini import GEMINI_PROVIDER_NAME
-from app.core.providers.gemini_models import GEMINI_NEON_MODEL, GeminiModel
+from app.core.providers.gemini_models import GEMINI_NEON_MODEL, GeminiModel, get_gemini_model_registry
 from app.core.resilience.circuit_breaker import (
     CircuitBreaker,
     CircuitBreakerOpenError,
@@ -26,6 +26,7 @@ from app.db.models import Account, AccountStatus, StickySessionKind
 from app.modules.accounts.auth_manager import AccountNotOwnedError, AuthManager
 from app.modules.accounts.gemini_project import GEMINI_TERMS_DISABLED_CODE
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
+from app.modules.proxy.account_cache import get_account_selection_cache
 from app.modules.proxy.gemini_affinity import gemini_sticky_key
 from app.modules.proxy.gemini_auxiliary_pool import GeminiAuxiliaryPool
 from app.modules.proxy.gemini_code_assist import CodeAssistGeminiUpstream
@@ -356,6 +357,10 @@ class GeminiGateway:
                 account.id,
                 exc.validation_url,
             )
+            return True
+        if exc.kind == "model_ineligible":
+            get_gemini_model_registry().evict_account_model(account.id, choice.canonical_model)
+            get_account_selection_cache().invalidate()
             return True
         if exc.kind == "invalid_request":
             if exc.status_code == 403:

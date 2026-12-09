@@ -107,7 +107,7 @@ def _kind(status: int, error: dict[str, Any], message: str, reset_at: float | No
         if _VALIDATION_REASON in reasons:
             return "validation_required"
         terms = reasons & _TERMS_REASONS or "terms of service" in message.lower()
-        return "terms_disabled" if terms else "invalid_request"
+        return "terms_disabled" if terms else "model_ineligible"
     if status == 429:
         if reasons & _CAPACITY_REASONS or _CAPACITY.search(message):
             return "transient"

@@ -12,6 +12,7 @@ from app.modules.proxy.gemini_errors import GeminiGatewayError
 from app.modules.proxy.gemini_upstream import GeminiUpstreamError
 from app.modules.proxy.gemini_usage_log import gemini_repo_factory, scoped_account_ids
 from app.modules.proxy.load_balancer import selectable_accounts
+from app.modules.proxy.model_account_filter import filter_accounts_for_model
 
 _STICKY_TTL_SECONDS = 3600.0
 _MAX_STICKY_ENTRIES = 4096
@@ -52,6 +53,7 @@ class GeminiAuxiliaryPool:
                     and is_locally_owned(account, settings)
                 ]
             )
+            accounts = filter_accounts_for_model(accounts, model)
             accounts = drop_excluded(accounts, accounts, model)
             for account in accounts:
                 repos.accounts.session.expunge(account)
