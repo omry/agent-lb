@@ -99,13 +99,14 @@ export function useOauth() {
     forceMethod?: "browser" | "device",
     provider: AccountProvider = "openai",
     expectedAccountId?: string,
+    callbackUrl?: string,
   ) => {
     clearPollTimer();
     clearCountdownTimer();
     setState({ ...INITIAL_OAUTH_STATE, provider, status: "starting" });
 
     try {
-      const response = await startOauth({ forceMethod, provider, expectedAccountId });
+      const response = await startOauth({ forceMethod, provider, expectedAccountId, callbackUrl });
       if (expectedAccountId && (!response.flowId || response.expectedAccountId !== expectedAccountId)) {
         throw new Error("The server did not bind this sign-in to the requested account.");
       }

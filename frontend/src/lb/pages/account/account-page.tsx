@@ -472,9 +472,9 @@ export function AccountPage() {
               setParams(next, { replace: true });
             }
           }}
-          onStart={async (method, provider) => {
+          onStart={async (method, provider, callbackUrl) => {
             if (provider !== account.provider) throw new Error("Choose the provider for this account.");
-            await oauth.start(method, provider, accountId);
+            await oauth.start(method, provider, accountId, callbackUrl);
           }}
           onComplete={async () => {
             await oauth.complete();
