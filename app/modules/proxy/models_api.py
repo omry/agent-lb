@@ -11,6 +11,7 @@ from app.core.errors import openai_error
 from app.core.model_aliases import model_is_visible
 from app.core.openai.model_registry import get_model_registry, is_public_model
 from app.core.providers.anthropic_compat import ANTHROPIC_COMPAT_PROFILES
+from app.db.session import get_background_session
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.schemas import ModelListItem, ModelListResponse
 
@@ -46,6 +47,7 @@ async def build_models_response(api_key: ApiKeyData | None) -> Response:
 
 
 async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
+    from app.dependencies import get_accounts_context
     from app.modules.proxy.model_metadata import (
         allowed_models_for_api_key,
         codex_model_entries,
@@ -65,6 +67,13 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
         request_model=None,
         request_service_tier=None,
     )
+    try:
+        async with get_background_session() as session:
+            anthropic_catalog = await get_accounts_context(session).service.get_anthropic_model_catalog(
+                timeout_seconds=3.0
+            )
+    finally:
+        await release_reservation(reservation)
 
     allowed_models = allowed_models_for_api_key(api_key)
     visibility_allowed_models = codex_model_visibility_allowed_models(api_key)
@@ -78,6 +87,18 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
         for model in ("deepseek-flash", "deepseek-flash-floor")
         if allowed_models is None or model in allowed_models
     ]
+    items.extend(
+        ModelListItem.model_validate(
+            {
+                **model.model_dump(mode="json", exclude_none=True),
+                "created": created,
+                "owned_by": "anthropic",
+                "api_types": ["messages"],
+            }
+        )
+        for model in anthropic_catalog.models
+        if allowed_models is None or model.id in allowed_models
+    )
     items.extend(
         ModelListItem(id=model, created=created, owned_by=profile.provider_name)
         for profile in ANTHROPIC_COMPAT_PROFILES
@@ -118,7 +139,6 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
             items = [item for item in items if item.id != alias]
         entry = by_id.get(target, ModelListItem(id=target, created=created, owned_by="agent-lb"))
         items.append(entry.model_copy(update={"id": alias, "target_model": target}))
-    await release_reservation(reservation)
     return ModelListResponse(
         data=items,
         models=[

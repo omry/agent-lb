@@ -4,9 +4,11 @@ import asyncio
 import time
 import weakref
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from dataclasses import replace
+from datetime import timedelta
 from typing import TypeVar, cast
 
+from app.core.anthropic.model_registry import AnthropicModelCatalog
 from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.providers import (
@@ -49,6 +51,7 @@ _DETAIL_BUCKET_SECONDS = 3600
 
 
 ANTHROPIC_MODELS_TTL_SECONDS = 3600.0
+ANTHROPIC_MODELS_FAILURE_TTL_SECONDS = 30.0
 
 
 ANTHROPIC_MODELS_MAX_ACCOUNTS = 3
@@ -57,7 +60,7 @@ ANTHROPIC_MODELS_MAX_ACCOUNTS = 3
 _LIMITED_LISTABLE_STATUSES = (AccountStatus.RATE_LIMITED, AccountStatus.QUOTA_EXCEEDED)
 
 
-_anthropic_models: tuple[float, datetime, list[str]] | None = None
+_anthropic_models: tuple[float, AnthropicModelCatalog] | None = None
 
 
 _anthropic_models_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, asyncio.Lock] = (
@@ -67,6 +70,24 @@ _anthropic_models_locks: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, as
 
 def _anthropic_models_refresh_lock() -> asyncio.Lock:
     return _anthropic_models_locks.setdefault(asyncio.get_running_loop(), asyncio.Lock())
+
+
+def _anthropic_catalog_is_fresh(cached: tuple[float, AnthropicModelCatalog] | None) -> bool:
+    if cached is None:
+        return False
+    ttl = ANTHROPIC_MODELS_FAILURE_TTL_SECONDS if cached[1].error else ANTHROPIC_MODELS_TTL_SECONDS
+    return time.monotonic() - cached[0] < ttl
+
+
+def _cache_anthropic_catalog_failure(error: str) -> AnthropicModelCatalog:
+    global _anthropic_models
+    cached = _anthropic_models
+    if _anthropic_catalog_is_fresh(cached):
+        assert cached is not None
+        return cached[1]
+    catalog = replace(cached[1], stale=True, error=error) if cached else AnthropicModelCatalog(error=error)
+    _anthropic_models = (time.monotonic(), catalog)
+    return catalog
 
 
 _T = TypeVar("_T")
@@ -299,19 +320,34 @@ class AccountsQueries:
         )
 
     async def list_anthropic_models(self) -> AnthropicModelsResponse:
+        catalog = await self.get_anthropic_model_catalog()
+        return AnthropicModelsResponse(
+            models=[model.id for model in catalog.models],
+            fetched_at=catalog.fetched_at,
+            stale=catalog.stale,
+            error=catalog.error,
+        )
+
+    async def get_anthropic_model_catalog(self, *, timeout_seconds: float | None = None) -> AnthropicModelCatalog:
 
         cached = _anthropic_models
-        if cached is not None and time.monotonic() - cached[0] < ANTHROPIC_MODELS_TTL_SECONDS:
-            return AnthropicModelsResponse(models=cached[2], fetched_at=cached[1])
+        if _anthropic_catalog_is_fresh(cached):
+            assert cached is not None
+            return cached[1]
 
-        async with _anthropic_models_refresh_lock():
-            return await self._refresh_anthropic_models()
+        try:
+            async with asyncio.timeout(timeout_seconds):
+                async with _anthropic_models_refresh_lock():
+                    return await self._refresh_anthropic_models()
+        except TimeoutError:
+            return _cache_anthropic_catalog_failure("Anthropic model discovery timed out")
 
-    async def _refresh_anthropic_models(self) -> AnthropicModelsResponse:
+    async def _refresh_anthropic_models(self) -> AnthropicModelCatalog:
         global _anthropic_models
         cached = _anthropic_models
-        if cached is not None and time.monotonic() - cached[0] < ANTHROPIC_MODELS_TTL_SECONDS:
-            return AnthropicModelsResponse(models=cached[2], fetched_at=cached[1])
+        if _anthropic_catalog_is_fresh(cached):
+            assert cached is not None
+            return cached[1]
         error = "no Anthropic account can list models"
         accounts = [
             account
@@ -333,14 +369,13 @@ class AccountsQueries:
             except Exception as exc:
                 error = f"account token unavailable ({type(exc).__name__})"
                 continue
-            status, ids = await probes.list_anthropic_models(
+            status, models = await probes.list_anthropic_models(
                 access_token=access_token,
                 base_url=get_settings().anthropic_upstream_base_url,
             )
-            if ids:
-                _anthropic_models = (time.monotonic(), utcnow(), ids)
-                return AnthropicModelsResponse(models=ids, fetched_at=_anthropic_models[1])
+            if models:
+                catalog = AnthropicModelCatalog(models=tuple(models), fetched_at=utcnow())
+                _anthropic_models = (time.monotonic(), catalog)
+                return catalog
             error = f"upstream model list returned HTTP {status}"
-        if cached is not None:
-            return AnthropicModelsResponse(models=cached[2], fetched_at=cached[1], stale=True, error=error)
-        return AnthropicModelsResponse(error=error)
+        return _cache_anthropic_catalog_failure(error)

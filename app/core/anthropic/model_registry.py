@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Protocol
 
 from pydantic import BaseModel, ConfigDict, StrictBool, StrictStr, TypeAdapter, ValidationError
@@ -24,6 +25,14 @@ class AnthropicModelList(BaseModel):
     first_id: StrictStr | None = None
     last_id: StrictStr | None = None
     has_more: StrictBool | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AnthropicModelCatalog:
+    models: tuple[AnthropicModel, ...] = ()
+    fetched_at: datetime | None = None
+    stale: bool = False
+    error: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

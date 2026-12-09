@@ -133,7 +133,29 @@ Connect Claude (Anthropic) accounts first — `scripts/anthropic-auth.sh` or ste
 ANTHROPIC_BASE_URL=http://127.0.0.1:2455 claude
 ```
 
-or install the vendored `ccl` launcher and canonical routing policy. Preview the exact
+Agent LB includes discovered Anthropic models in `GET /v1/models` and
+`GET /v1/models/{id}`, with upstream display names and creation dates. Public
+listing and lookup apply API-key model restrictions and operator exclusions.
+They share the discovery cache with the dashboard's `/api/models/anthropic`.
+Public catalog requests wait at most three seconds for Anthropic discovery;
+on failure they retain the last successful Claude catalog when available and
+continue listing other providers. Failed refreshes are cached for 30 seconds.
+
+Discovery currently uses the first successful nonempty account catalog, trying
+up to three accounts. The list is reliable when eligible accounts expose
+identical model catalogs, or when the account with the intended catalog is
+queried first. Account-specific model access is not checked during routing, so
+a listed model can still be sent to an account that cannot serve it. Possible
+follow-ups are capability-aware discovery and routing, or a configurable primary
+account that always supplies the model list. A primary discovery account alone
+would not resolve inference eligibility across accounts.
+
+For Claude Code model discovery through a custom endpoint, set
+`CLAUDE_CODE_ENABLE_GATEWAY_MODEL_DISCOVERY=1` in the client's environment.
+Discovery completes asynchronously during startup. Refresh the T3 provider after
+discovery completes to include the cached models in its picker.
+
+To install the vendored `ccl` launcher and canonical routing policy, preview the exact
 changes first; installation preserves existing regular client/hook files, checkpoints
 changed global configuration, and removes retired CCDEX artifacts when present:
 
