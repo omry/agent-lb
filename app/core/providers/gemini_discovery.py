@@ -87,6 +87,7 @@ async def ensure_gemini_models_loaded(
     *,
     force: bool = False,
     timeout_seconds: float | None = None,
+    allow_stale: bool = True,
 ) -> tuple[GeminiModel, ...]:
     registry = get_gemini_model_registry()
     ttl = _ttl_seconds()
@@ -100,6 +101,10 @@ async def ensure_gemini_models_loaded(
 
     if timeout_seconds is None:
         return await _locked_refresh_gemini_models(force=force)
+
+    if not force and allow_stale and registry.has_snapshot():
+        _start_or_get_refresh_task(force=False)
+        return registry.models
 
     task = _start_or_get_refresh_task(force=force)
     try:

@@ -18,6 +18,26 @@ _CAPACITY = re.compile(r"exhausted your capacity|capacity exceeded|MODEL_CAPACIT
 _CAPACITY_REASONS = frozenset({"MODEL_CAPACITY_EXHAUSTED", "MODEL_CAPACITY_EXCEEDED"})
 _TERMS_REASONS = frozenset({"TOS_VIOLATION", "ACCOUNT_DISABLED"})
 _VALIDATION_REASON = "VALIDATION_REQUIRED"
+_MODEL_INELIGIBLE_REASONS = frozenset(
+    {
+        "MODEL_ACCESS_DENIED",
+        "MODEL_NOT_AVAILABLE",
+        "MODEL_NOT_ENABLED",
+        "MODEL_NOT_FOUND",
+        "MODEL_PERMISSION_DENIED",
+        "MODEL_UNAVAILABLE",
+        "UNSUPPORTED_MODEL",
+    }
+)
+_MODEL_INELIGIBLE_MARKER = re.compile(
+    r"(?:"
+    r"not\s+(?:enabled|available|supported|allowed|authorized|permitted|found|entitled|accessible)"
+    r"|no\s+access|does\s+not\s+have\s+access|access\s+(?:denied|restricted|to)"
+    r"|permission\s+denied|unsupported|ineligible|does\s+not\s+exist|cannot\s+(?:access|use)"
+    r"|unknown\s+model|invalid\s+model"
+    r")",
+    re.IGNORECASE,
+)
 _UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 
 
@@ -99,7 +119,26 @@ def _daily_quota(error: dict[str, Any]) -> bool:
     return False
 
 
-def _kind(status: int, error: dict[str, Any], message: str, reset_at: float | None, now: float) -> GeminiFailureKind:
+def _is_model_ineligible(status: int, reasons: set[object], message: str, model: str | None) -> bool:
+    if status not in {403, 404}:
+        return False
+    if reasons & _MODEL_INELIGIBLE_REASONS:
+        return True
+    lowered = message.lower()
+    normalized_model = model.strip().lower() if isinstance(model, str) and model.strip() else ""
+    if "model" not in lowered and (not normalized_model or normalized_model not in lowered):
+        return False
+    return bool(_MODEL_INELIGIBLE_MARKER.search(message))
+
+
+def _kind(
+    status: int,
+    error: dict[str, Any],
+    message: str,
+    reset_at: float | None,
+    now: float,
+    model: str | None = None,
+) -> GeminiFailureKind:
     reasons = {info.get("reason") for info in _details(error, _ERROR_INFO)}
     if status == 401:
         return "auth"
@@ -107,7 +146,11 @@ def _kind(status: int, error: dict[str, Any], message: str, reset_at: float | No
         if _VALIDATION_REASON in reasons:
             return "validation_required"
         terms = reasons & _TERMS_REASONS or "terms of service" in message.lower()
-        return "terms_disabled" if terms else "model_ineligible"
+        if terms:
+            return "terms_disabled"
+        return "model_ineligible" if _is_model_ineligible(status, reasons, message, model) else "invalid_request"
+    if status == 404 and _is_model_ineligible(status, reasons, message, model):
+        return "model_ineligible"
     if status == 429:
         if reasons & _CAPACITY_REASONS or _CAPACITY.search(message):
             return "transient"
@@ -120,13 +163,13 @@ def _kind(status: int, error: dict[str, Any], message: str, reset_at: float | No
     return "transient"
 
 
-def upstream_error(status: int, raw: bytes) -> GeminiUpstreamError:
+def upstream_error(status: int, raw: bytes, *, model: str | None = None) -> GeminiUpstreamError:
     now = time.time()
     error = _error_object(raw)
     message = error.get("message")
     text = message.strip()[:MESSAGE_LIMIT] if isinstance(message, str) and message.strip() else ""
     text = text or f"Gemini Code Assist answered {status}."
     reset_at = _reset_at(error, now) if status == 429 else None
-    kind = _kind(status, error, text, reset_at, now)
+    kind = _kind(status, error, text, reset_at, now, model=model)
     validation_url = _validation_url(error) if kind == "validation_required" else None
     return GeminiUpstreamError(status, text, kind=kind, reset_at=reset_at, validation_url=validation_url)

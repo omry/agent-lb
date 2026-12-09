@@ -21,6 +21,7 @@ class AnthropicQuotaEligibility:
     cooldown_blocked_count: int = 0
     cooldown_reset_at: int | None = None
     model_hold_count: int = 0
+    model_ineligible_count: int = 0
     weekly_exhausted_count: int = 0
     paid_fallback_account_ids: frozenset[str] = frozenset()
     burn_first_account_ids: frozenset[str] = frozenset()

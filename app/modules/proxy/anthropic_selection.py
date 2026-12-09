@@ -50,6 +50,12 @@ class AnthropicSelectionMixin(AnthropicEligibilityMixin, AnthropicSelectionDetai
             provider_name, quota_key, model=model, attempted_account_ids=exclude_account_ids
         )
         if provider_name == ANTHROPIC_PROVIDER_NAME and not eligibility.account_ids and eligibility.blocked_count == 0:
+            if eligibility.model_ineligible_count > 0:
+                raise selection_refusal.SelectionRefusal(
+                    404,
+                    f"No Anthropic account supports model '{model}'",
+                    code="no_eligible_accounts",
+                )
             async with self._repo_factory() as repos:
                 has_accounts = any(
                     account.provider == provider_name for account in await repos.accounts.list_accounts()

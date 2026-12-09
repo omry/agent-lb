@@ -910,6 +910,13 @@ class AnthropicProxyService(AnthropicCountTokensMixin):
                             last_error_message or "Upstream unavailable",
                             code=exhausted_error_code(last_error_status, no_available_accounts_code(provider_name)),
                         ) from exc
+                    if last_error_status == 403 and pool_exhausted(exc, provider_name):
+                        await self._release_api_key_reservation(api_key_reservation)
+                        raise AnthropicProxyError(
+                            403,
+                            last_error_message or "Permission denied",
+                            code=error_type_for_status(403),
+                        ) from exc
                     if not streamed_bytes and pool_wait_should_hold(
                         exc, wait_enabled=wait_enabled, deadline=wait_deadline
                     ):

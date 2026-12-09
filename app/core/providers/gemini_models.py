@@ -113,6 +113,9 @@ class GeminiModelRegistry:
     def model_ids(self) -> tuple[str, ...]:
         return tuple(model.model_id for model in self.models)
 
+    def has_snapshot(self) -> bool:
+        return self._fetched_at is not None
+
     def is_fresh(self, *, ttl_seconds: float, now: float | None = None) -> bool:
         if self._fetched_at is None:
             return False

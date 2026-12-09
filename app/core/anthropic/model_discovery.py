@@ -124,6 +124,16 @@ async def ensure_anthropic_models_loaded(
     if timeout_seconds is None or repo is not None:
         return await _locked_refresh_anthropic_models(force=force, repo=repo)
 
+    if not force:
+        snapshot = registry.get_snapshot()
+        if snapshot is not None:
+            _start_or_get_refresh_task(force=False)
+            return AnthropicModelDiscoveryResult(
+                models=snapshot.models,
+                fetched_at=snapshot.fetched_at_utc,
+                stale=True,
+            )
+
     task = _start_or_get_refresh_task(force=force)
     try:
         return await asyncio.wait_for(asyncio.shield(task), timeout=timeout_seconds)
