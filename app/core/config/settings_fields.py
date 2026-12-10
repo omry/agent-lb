@@ -169,6 +169,12 @@ class SettingsFields(BaseSettings):
     account_pulse_jitter_seconds: float = Field(default=300.0, ge=0)
     account_pulse_failure_backoff_base_seconds: float = Field(default=600.0, ge=0)
     account_pulse_failure_backoff_max_seconds: float = Field(default=21600.0, ge=0)
+    stale_auth_alert_enabled: bool = True
+    stale_auth_alert_interval_seconds: int = Field(default=900, gt=0)
+    stale_auth_alert_threshold_hours: int = Field(default=24, gt=0)
+    stale_auth_alert_cooldown_seconds: int = Field(default=86400, gt=0)
+    stale_auth_alert_target: str = "bot"
+    stale_auth_alert_state_path: Path = DEFAULT_HOME_DIR / "stale-auth-alert-state.json"
     transcription_request_budget_seconds: float = Field(default=120.0, gt=0)
     token_refresh_interval_days: int = 8
     usage_fetch_timeout_seconds: float = 10.0

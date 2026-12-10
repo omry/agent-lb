@@ -33,6 +33,7 @@ from app.modules.accounts.availability_api import availability_router
 from app.modules.accounts.cache_warmer import build_accounts_cache_warmer
 from app.modules.accounts.pulse import build_account_pulse_scheduler
 from app.modules.accounts.reset_credit_scheduler import build_reset_credit_auto_redeem_scheduler
+from app.modules.accounts.stale_auth_alert import build_stale_auth_alert_scheduler
 from app.modules.api_keys import api as api_keys_api
 from app.modules.api_keys.gemini_pool_scope import attach_gemini_pool_to_scoped_keys
 from app.modules.api_keys.reset_scheduler import build_api_key_limit_reset_scheduler
@@ -141,6 +142,7 @@ async def lifespan(app: FastAPI):
         quota_planner_scheduler = build_quota_planner_scheduler()
         auth_guardian_scheduler = build_auth_guardian_scheduler()
         account_pulse_scheduler = build_account_pulse_scheduler()
+        stale_auth_alert_scheduler = build_stale_auth_alert_scheduler()
         account_resume_scheduler = build_account_resume_scheduler()
         reset_credit_auto_redeem_scheduler = build_reset_credit_auto_redeem_scheduler()
         if settings.federation_token and not settings.federation_transfer_inbound_sha256:
@@ -160,6 +162,7 @@ async def lifespan(app: FastAPI):
         await quota_planner_scheduler.start()
         await auth_guardian_scheduler.start()
         await account_pulse_scheduler.start()
+        await stale_auth_alert_scheduler.start()
         await account_resume_scheduler.start()
         await reset_credit_auto_redeem_scheduler.start()
         await federation_mirror_scheduler.start()
@@ -300,6 +303,7 @@ async def lifespan(app: FastAPI):
         await event_loop_lag_monitor.stop()
         await federation_push_scheduler.stop()
         await federation_mirror_scheduler.stop()
+        await stale_auth_alert_scheduler.stop()
         await account_pulse_scheduler.stop()
         await account_resume_scheduler.stop()
         await reset_credit_auto_redeem_scheduler.stop()

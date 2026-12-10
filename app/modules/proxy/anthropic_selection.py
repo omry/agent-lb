@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from datetime import datetime, timezone
 from functools import partial
 
 from app.core.anthropic.models import AnthropicMessageRequest
@@ -10,6 +9,7 @@ from app.core.anthropic.quota_keys import model_quota_key
 from app.core.balancer import TRAFFIC_CLASS_FOREGROUND, TrafficClass
 from app.core.config.settings import get_settings
 from app.core.providers import ANTHROPIC_PROVIDER_NAME
+from app.core.utils.time import format_reset_time
 from app.db.models import Account, AccountStatus, StickySessionKind
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy import selection_refusal
@@ -80,7 +80,7 @@ class AnthropicSelectionMixin(AnthropicEligibilityMixin, AnthropicSelectionDetai
                 )
         if not eligibility.account_ids and eligibility.blocked_count > 0:
             reset_suffix = (
-                f" Reset at {datetime.fromtimestamp(eligibility.next_reset_at, tz=timezone.utc).isoformat()}."
+                f" Reset at {format_reset_time(eligibility.next_reset_at)}."
                 if eligibility.next_reset_at is not None
                 else ""
             )

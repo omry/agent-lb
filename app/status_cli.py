@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
+from app.core.utils.time import format_reset_time
 from app.lb_caller_key import caller_key_headers
 from app.status_projection import _model_observation, _optional_text, _project_account, _provider_summaries, _text
 
@@ -358,5 +359,5 @@ def _format_window(window: dict[str, Any] | None) -> str:
         return "unknown"
     remaining = window["remaining_percent"]
     display = int(remaining) if remaining.is_integer() else remaining
-    reset = f" reset {window['reset_at']}" if window["reset_at"] else ""
+    reset = f" reset {format_reset_time(window['reset_at'])}" if window["reset_at"] else ""
     return f"{display}%{reset}"
