@@ -257,18 +257,18 @@ class StaleAuthAlertScheduler:
     async def check_once(self) -> list[str]:
         if not await _get_leader_election().try_acquire():
             return []
-        async with get_background_session() as session:
-            accounts = await AccountsRepository(session).list_accounts()
         now_utc = _utc(self.now())
         state = load_alert_state(self.state_path)
-        alerts, tracking_state, committed_state = evaluate_stale_auth_alerts(
-            accounts,
-            now=now_utc,
-            local_instance_id=get_settings().local_instance_id,
-            state=state,
-            stale_threshold_seconds=self.stale_threshold_seconds,
-            cooldown_seconds=self.cooldown_seconds,
-        )
+        async with get_background_session() as session:
+            accounts = await AccountsRepository(session).list_accounts()
+            alerts, tracking_state, committed_state = evaluate_stale_auth_alerts(
+                accounts,
+                now=now_utc,
+                local_instance_id=get_settings().local_instance_id,
+                state=state,
+                stale_threshold_seconds=self.stale_threshold_seconds,
+                cooldown_seconds=self.cooldown_seconds,
+            )
         if not alerts:
             if tracking_state != state:
                 save_alert_state(self.state_path, tracking_state)
