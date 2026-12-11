@@ -10,6 +10,11 @@ from app.modules.accounts.schemas import AccountSummary
 from app.modules.pools.account_rows import account_label, safe_id
 from app.modules.pools.gemini_logins import headroom_status, iso_z, neon_logins, serialize_seats, usable_why
 from app.modules.pools.gemini_quota import gemini_view, load_reading
+from app.modules.pools.neon_spillover import (
+    NEON_FIVE_HOUR_SPILLOVER_PCT,
+    anthropic_health,
+    effective_five_hour_remaining_pct,
+)
 from app.modules.pools.service import is_pool_usable
 
 DEFAULT_SEED_CEILING: dict[str, Any] = {
@@ -175,6 +180,7 @@ def build_neon_pick(
     raw = reading if reading is not None else load_reading()
     codex = _codex_plans(summaries)
     codex_health = _codex_health(summaries, codex)
+    anthropic = anthropic_health(summaries)
     logins = neon_logins(summaries, now=at)
     seats = max(logins.routable or logins.count, 1)
     limit = {
@@ -201,23 +207,36 @@ def build_neon_pick(
         signed_out = view.state == "signed_out"
         logins_exhausted = view.hold == "logins_exhausted"
         recent_error = view.hold == "quota_error"
-        usable_now = view.usable_now
-        exhausted = (fresh and not usable_now) or view.hold is not None or signed_out
         five_hour_used_pct = round(view.short.used_percent, 2) if view.short is not None else None
         five_hour_remaining_pct = round(max(0.0, 100.0 - view.short.used_percent), 2) if view.short is not None else None
         five_hour_resets_at = iso_z(view.short.resets_at) if view.short is not None else None
         weekly_used_pct = round(view.weekly.used_percent, 2) if view.weekly is not None else None
         weekly_remaining_pct = round(max(0.0, 100.0 - view.weekly.used_percent), 2) if view.weekly is not None else None
-        background_downgrade = exhausted or (
+        effective_five_hour_remaining_pct_val = effective_five_hour_remaining_pct(logins, five_hour_remaining_pct)
+        five_hour_spillover = (
+            view.usable_now
+            and effective_five_hour_remaining_pct_val is not None
+            and effective_five_hour_remaining_pct_val <= NEON_FIVE_HOUR_SPILLOVER_PCT
+            and anthropic["opus_spillover_eligible"]
+        )
+        usable_now = view.usable_now and not five_hour_spillover
+        hold = "five_hour_spillover" if five_hour_spillover else view.hold
+        true_exhausted = (fresh and not view.usable_now) or view.hold is not None or signed_out
+        exhausted = true_exhausted or five_hour_spillover
+        background_downgrade = true_exhausted or (
             weekly_remaining_pct is not None
             and weekly_remaining_pct <= get_settings().gemini_background_weekly_floor_share * 100.0
         )
-        neon_headroom_status = headroom_status(
-            usable_now=usable_now,
-            exhausted=exhausted,
-            logins=logins,
-            five_hour_remaining_pct=five_hour_remaining_pct,
-            weekly_remaining_pct=weekly_remaining_pct,
+        neon_headroom_status = (
+            "critical"
+            if five_hour_spillover
+            else headroom_status(
+                usable_now=usable_now,
+                exhausted=true_exhausted,
+                logins=logins,
+                five_hour_remaining_pct=five_hour_remaining_pct,
+                weekly_remaining_pct=weekly_remaining_pct,
+            )
         )
         rows.append(
             {
@@ -225,10 +244,12 @@ def build_neon_pick(
                 "fresh": fresh,
                 "usable_now": usable_now,
                 "exhausted": exhausted,
+                "five_hour_spillover": five_hour_spillover,
+                "effective_five_hour_remaining_pct": effective_five_hour_remaining_pct_val,
                 "background_downgrade": background_downgrade,
                 "vendor_exhausted": vendor_exhausted,
                 "logins_exhausted": logins_exhausted,
-                "hold": view.hold,
+                "hold": hold,
                 "signed_out": signed_out,
                 "recent_quota_error": recent_error,
                 "quota_source": view.quota_source,
@@ -268,30 +289,50 @@ def build_neon_pick(
             weekly_remaining_pct=lead["weekly_remaining_pct"],
         )
     elif rows and (any(row["fresh"] for row in rows) or all(row["exhausted"] for row in rows)):
-        if any(row["vendor_exhausted"] for row in rows):
-            reason = "Neon vendor quota is exhausted"
-        elif any(row["logins_exhausted"] for row in rows):
-            reason = "every Neon login is quota_exceeded" + (
-                f" until {lead['weekly_resets_at']}" if lead.get("weekly_resets_at") else ""
+        if any(row["five_hour_spillover"] for row in rows):
+            eff_5h = lead.get("effective_five_hour_remaining_pct")
+            chosen = FALLBACK_ORDER[3]
+            why = (
+                f"Neon 5h headroom is tight ({eff_5h:.1f}% effective remaining <= {NEON_FIVE_HOUR_SPILLOVER_PCT:.0f}% spillover threshold); "
+                f"spilling peer-tier work to Claude Opus 5.5 at medium effort "
+                f"({anthropic['opus_usable_seats']}/{anthropic['total_seats']} usable Anthropic seats, "
+                f"5h {anthropic['five_hour_remaining_pct']}% / weekly {anthropic['weekly_remaining_pct']}%)."
             )
-        elif any(row["signed_out"] for row in rows):
-            reason = "Neon login is signed out"
-        elif any(row["recent_quota_error"] for row in rows):
-            reason = "Neon has had no request served since its last quota error"
         else:
-            reason = "Neon is not usable now"
-        sol_out = None if codex else codex_exhausted(summaries, at)
-        if codex_health["fallback_eligible"]:
-            chosen = FALLBACK_ORDER[1]
-            count_label = "plan" if len(codex) == 1 else "plans"
-            why = f"{reason}; using Codex Sol at high effort ({len(codex)} Codex {count_label} below the limits)."
-        else:
-            chosen = FALLBACK_ORDER[2]
-            detail = (
-                f"Codex Sol unhealthy ({codex_health['usable_seats']}/{codex_health['total_seats']} usable, "
-                f"{codex_health['reauth_required_seats']} reauth_required, reason={codex_health['unhealthy_reason']})"
-            )
-            why = f"{reason}; {detail}; using Claude Fable 5.2 at medium effort."
+            if any(row["vendor_exhausted"] for row in rows):
+                reason = "Neon vendor quota is exhausted"
+            elif any(row["logins_exhausted"] for row in rows):
+                reason = "every Neon login is quota_exceeded" + (
+                    f" until {lead['weekly_resets_at']}" if lead.get("weekly_resets_at") else ""
+                )
+            elif any(row["signed_out"] for row in rows):
+                reason = "Neon login is signed out"
+            elif any(row["recent_quota_error"] for row in rows):
+                reason = "Neon has had no request served since its last quota error"
+            else:
+                reason = "Neon is not usable now"
+            sol_out = None if codex else codex_exhausted(summaries, at)
+            if codex_health["fallback_eligible"]:
+                chosen = FALLBACK_ORDER[1]
+                count_label = "plan" if len(codex) == 1 else "plans"
+                why = f"{reason}; using Codex Sol at high effort ({len(codex)} Codex {count_label} below the limits)."
+            elif anthropic["opus_spillover_eligible"] and anthropic["fable_usable_seats"] < 2:
+                chosen = FALLBACK_ORDER[3]
+                detail = (
+                    f"Codex Sol unhealthy ({codex_health['usable_seats']}/{codex_health['total_seats']} usable, "
+                    f"reason={codex_health['unhealthy_reason']}); Fable has {anthropic['fable_usable_seats']} eligible seat(s)"
+                )
+                why = (
+                    f"{reason}; {detail}; using Claude Opus 5.5 at medium effort "
+                    f"({anthropic['opus_usable_seats']}/{anthropic['total_seats']} usable Anthropic seats)."
+                )
+            else:
+                chosen = FALLBACK_ORDER[2]
+                detail = (
+                    f"Codex Sol unhealthy ({codex_health['usable_seats']}/{codex_health['total_seats']} usable, "
+                    f"{codex_health['reauth_required_seats']} reauth_required, reason={codex_health['unhealthy_reason']})"
+                )
+                why = f"{reason}; {detail}; using Claude Fable 5.2 at medium effort."
     else:
         chosen = FALLBACK_ORDER[0]
         why = "Neon has no fresh reading; staying on Neon until quota exhaustion is observed."
@@ -308,6 +349,7 @@ def build_neon_pick(
                 "headroom_status",
                 "five_hour_used_pct",
                 "five_hour_remaining_pct",
+                "effective_five_hour_remaining_pct",
                 "five_hour_resets_at",
                 "weekly_used_pct",
                 "weekly_remaining_pct",
@@ -343,6 +385,7 @@ def build_neon_pick(
             "headroom_status": lead.get("headroom_status", "unknown"),
             "five_hour_used_pct": lead.get("five_hour_used_pct"),
             "five_hour_remaining_pct": lead.get("five_hour_remaining_pct"),
+            "effective_five_hour_remaining_pct": lead.get("effective_five_hour_remaining_pct"),
             "five_hour_resets_at": lead.get("five_hour_resets_at"),
             "weekly_used_pct": lead.get("weekly_used_pct"),
             "weekly_remaining_pct": lead.get("weekly_remaining_pct"),
@@ -365,5 +408,6 @@ def build_neon_pick(
             "plans": public_rows,
         },
         "fallback_order": FALLBACK_ORDER,
+        "anthropic": anthropic,
         "codex": {"plans": codex, "out_of_quota": sol_out, "health": codex_health},
     }
