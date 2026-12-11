@@ -144,7 +144,7 @@ def _extract_message_content_text(content: object) -> str | None:
 
 def _sticky_key_from_session_header(headers: Mapping[str, str]) -> str | None:
     normalized = {key.lower(): value for key, value in headers.items()}
-    for key in ("session_id", "x-codex-session-id", "x-codex-conversation-id"):
+    for key in ("session_id", "x-codex-session-id", "x-codex-conversation-id", "x-agent-lb-thread"):
         value = normalized.get(key)
         if not isinstance(value, str):
             continue
@@ -262,7 +262,7 @@ def _sticky_key_for_responses_request(
         api_key=api_key,
     )
     turn_state_key = _sticky_key_from_turn_state_header(headers)
-    if turn_state_key:
+    if turn_state_key and not _is_synthesized_turn_state(turn_state_key):
         return _AffinityPolicy(
             key=turn_state_key,
             kind=StickySessionKind.CODEX_SESSION,
@@ -274,6 +274,17 @@ def _sticky_key_for_responses_request(
                 key=session_key,
                 kind=StickySessionKind.CODEX_SESSION,
             )
+    if openai_cache_affinity and cache_key:
+        return _AffinityPolicy(
+            key=cache_key,
+            kind=StickySessionKind.PROMPT_CACHE,
+            max_age_seconds=openai_cache_affinity_max_age_seconds,
+        )
+    if turn_state_key:
+        return _AffinityPolicy(
+            key=turn_state_key,
+            kind=StickySessionKind.CODEX_SESSION,
+        )
     if openai_cache_affinity:
         return _AffinityPolicy(
             key=cache_key,

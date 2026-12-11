@@ -29,6 +29,11 @@ _DEFAULT_REASONING_EFFORT_FALLBACK = "low"
 
 
 _GPT5_ALIAS_BASE_MODELS: tuple[str, ...] = (
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
     "gpt-5.4-mini",
     "gpt-5.3-codex",
     "gpt-5.2-codex",

@@ -53,6 +53,8 @@ class ModelRegistrySnapshot:
 
 
 _BOOTSTRAP_WEBSOCKET_PREFERRED_MODEL_PATTERNS = (
+    "gpt-6.*",
+    "gpt-6-*",
     "gpt-5.6-sol",
     "gpt-5.5",
     "gpt-5.5-*",
@@ -147,6 +149,30 @@ def _bootstrap_model(
 
 
 _BOOTSTRAP_STATIC_MODELS: tuple[UpstreamModel, ...] = (
+    _bootstrap_model(
+        "gpt-6.3-astra",
+        "GPT-6.3 Astra",
+        prefer_websockets=True,
+        default_reasoning_level="high",
+        minimal_client_version="0.166.0",
+        available_in_plans=_BOOTSTRAP_CORE_AVAILABLE_IN_PLANS,
+    ),
+    _bootstrap_model(
+        "gpt-6.2-astra",
+        "GPT-6.2 Astra",
+        prefer_websockets=True,
+        default_reasoning_level="high",
+        minimal_client_version="0.160.0",
+        available_in_plans=_BOOTSTRAP_CORE_AVAILABLE_IN_PLANS,
+    ),
+    _bootstrap_model(
+        "gpt-6.2-sol",
+        "GPT-6.2 Sol",
+        prefer_websockets=True,
+        default_reasoning_level="high",
+        minimal_client_version="0.160.0",
+        available_in_plans=_BOOTSTRAP_CORE_AVAILABLE_IN_PLANS,
+    ),
     _bootstrap_model(
         "gpt-5.6-sol",
         "GPT-5.6 Sol",
