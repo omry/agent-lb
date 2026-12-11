@@ -153,7 +153,7 @@ _BOOTSTRAP_STATIC_MODELS: tuple[UpstreamModel, ...] = (
         "gpt-6.3-astra",
         "GPT-6.3 Astra",
         prefer_websockets=True,
-        default_reasoning_level="high",
+        default_reasoning_level="medium",
         minimal_client_version="0.166.0",
         available_in_plans=_BOOTSTRAP_CORE_AVAILABLE_IN_PLANS,
     ),

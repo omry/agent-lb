@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 
 _UNSUPPORTED_UPSTREAM_REASONING_EFFORTS: frozenset[str] = frozenset({"minimal"})
 _DEFAULT_REASONING_EFFORT_FALLBACK = "low"
+_MODEL_IMPLICIT_REASONING_EFFORT_DEFAULTS: dict[str, str] = {
+    "gpt-6.3-astra": "medium",
+}
 
 
 _GPT5_ALIAS_BASE_MODELS: tuple[str, ...] = (
@@ -94,6 +97,7 @@ def apply_api_key_enforcement(
 
     if api_key is None:
         normalize_unsupported_reasoning_effort(payload)
+        apply_default_reasoning_effort(payload)
         return
 
     if api_key.enforced_model and payload.model != api_key.enforced_model:
@@ -124,6 +128,7 @@ def apply_api_key_enforcement(
             )
 
     normalize_unsupported_reasoning_effort(payload)
+    apply_default_reasoning_effort(payload)
 
     if api_key.enforced_service_tier is not None:
         requested_service_tier = getattr(payload, "service_tier", None)
@@ -248,6 +253,22 @@ def _resolve_alias_service_tier(tokens: list[str]) -> str | None:
         if service_tier is not None:
             return service_tier
     return None
+
+
+def apply_default_reasoning_effort(
+    payload: ResponsesRequest | ResponsesCompactRequest,
+) -> None:
+    if not isinstance(payload, ResponsesRequest):
+        return
+    if payload.reasoning is not None and payload.reasoning.effort is not None:
+        return
+    default_effort = _MODEL_IMPLICIT_REASONING_EFFORT_DEFAULTS.get((payload.model or "").strip().lower())
+    if default_effort is None:
+        return
+    if payload.reasoning is None:
+        payload.reasoning = ResponsesReasoning(effort=default_effort)
+    else:
+        payload.reasoning.effort = default_effort
 
 
 def normalize_unsupported_reasoning_effort(
