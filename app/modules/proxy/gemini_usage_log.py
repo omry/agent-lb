@@ -191,6 +191,36 @@ async def record_gemini_request(entry: GeminiLogEntry) -> None:
         logger.warning("Failed to persist Gemini request log request_id=%s", request_id, exc_info=True)
 
 
+async def record_gemini_gateway_error(
+    *,
+    api_key: ApiKeyData | None,
+    model: str,
+    reasoning_effort: str | None,
+    useragent: str | None,
+    session_id: str | None,
+    error_code: str,
+    error_message: str,
+    status_code: int,
+) -> None:
+    await record_gemini_request(
+        GeminiLogEntry(
+            api_key=api_key,
+            account=None,
+            model=model,
+            reasoning_effort=reasoning_effort,
+            useragent=useragent,
+            usage=None,
+            latency_ms=0,
+            latency_first_token_ms=None,
+            status="error",
+            session_id=session_id,
+            error_code=error_code,
+            error_message=error_message,
+            upstream_status_code=status_code,
+        )
+    )
+
+
 async def record_gemini_failure(
     api_key: ApiKeyData | None,
     account: Account,

@@ -40,6 +40,7 @@ from app.modules.proxy.gemini_request import (
 )
 from app.modules.proxy.gemini_runaway_guard import GeminiRunawayGuard
 from app.modules.proxy.gemini_stream import GeminiResponseMetadata, GeminiUsage
+from app.modules.proxy.gemini_system_prefix import stabilize_system_instruction
 from app.modules.proxy.gemini_upstream import GeminiUpstream, GeminiUpstreamCall, GeminiUpstreamError
 from app.modules.proxy.gemini_usage_log import (
     gemini_accounts_scope,
@@ -48,6 +49,7 @@ from app.modules.proxy.gemini_usage_log import (
     record_gemini_circuit_outcome,
     record_gemini_failure,
     record_gemini_finish,
+    record_gemini_gateway_error,
     release_gemini_resources,
     scoped_account_ids,
     settle_gemini_reservation,
@@ -119,8 +121,9 @@ class GeminiGateway:
         raw_size: int,
         useragent: str | None,
     ) -> GeminiAttempt:
-        raw_body = body
+        raw_cascade = body.get("cascade_id") or body.get("cascadeId")
         body = normalized_request(body)
+        stabilize_system_instruction(body)
         auxiliary = antigravity_auxiliary_model(body)
         access_model = choice.canonical_model
         if auxiliary == choice:
@@ -133,12 +136,33 @@ class GeminiGateway:
         validate_model_access(api_key, access_model)
         if auxiliary is not None and not choice.auxiliary:
             choice = auxiliary
-        sticky_key = gemini_sticky_key(choice.canonical_model, raw_body)
+        sticky_key = gemini_sticky_key(
+            choice.canonical_model,
+            body,
+            cascade_id=raw_cascade if isinstance(raw_cascade, str) else None,
+        )
         if sticky_key is not None and "sessionId" not in body:
             body["sessionId"] = sticky_key[:128]
         if choice.auxiliary:
             self._rater_cache.apply(sticky_key, body)
-        effort = self._guard.prepare(body, choice)
+        try:
+            effort = self._guard.prepare(body, choice)
+        except GeminiGatewayError as exc:
+            if exc.code == "runaway_loop_breaker":
+                config = body.get("generationConfig")
+                thinking = config.get("thinkingConfig") if isinstance(config, dict) else None
+                level = thinking.get("thinkingLevel") if isinstance(thinking, dict) else None
+                await record_gemini_gateway_error(
+                    api_key=api_key,
+                    model=choice.canonical_model,
+                    reasoning_effort=level if isinstance(level, str) else choice.effort,
+                    useragent=useragent,
+                    session_id=gemini_session_id(body),
+                    error_code=exc.code,
+                    error_message=exc.message,
+                    status_code=exc.status_code,
+                )
+            raise
         reservation = await enforce_request_limits(
             api_key,
             request_model=choice.canonical_model,

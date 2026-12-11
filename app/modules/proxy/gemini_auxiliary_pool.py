@@ -3,9 +3,10 @@ from __future__ import annotations
 import time
 
 from app.core.balancer.exclusions import drop_excluded
+from app.core.balancer.state import DRAIN_PRIMARY_THRESHOLD_PCT, DRAIN_SECONDARY_THRESHOLD_PCT
 from app.core.config.settings import get_settings
 from app.core.providers.gemini import GEMINI_PROVIDER_NAME
-from app.db.models import Account
+from app.db.models import Account, UsageHistory
 from app.modules.accounts.auth_manager import is_locally_owned
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.gemini_errors import GeminiGatewayError
@@ -16,6 +17,22 @@ from app.modules.proxy.model_account_filter import filter_accounts_for_model
 
 _STICKY_TTL_SECONDS = 3600.0
 _MAX_STICKY_ENTRIES = 4096
+
+
+def _effective_used_pct(entry: UsageHistory | None, now: float) -> float:
+    if entry is None or entry.used_percent is None:
+        return 0.0
+    if entry.reset_at is not None and entry.reset_at <= now:
+        return 0.0
+    return max(0.0, min(100.0, float(entry.used_percent)))
+
+
+def _quota_tier(primary_used: float, secondary_used: float) -> int:
+    if secondary_used >= 100.0 or primary_used >= 100.0:
+        return 2
+    if secondary_used >= DRAIN_SECONDARY_THRESHOLD_PCT or primary_used >= DRAIN_PRIMARY_THRESHOLD_PCT:
+        return 1
+    return 0
 
 
 class GeminiAuxiliaryPool:
@@ -55,10 +72,28 @@ class GeminiAuxiliaryPool:
             )
             accounts = filter_accounts_for_model(accounts, model)
             accounts = drop_excluded(accounts, accounts, model)
+            account_ids = [account.id for account in accounts]
+            primary_usage = (
+                await repos.usage.latest_by_account(window="primary", account_ids=account_ids) if account_ids else {}
+            )
+            secondary_usage = (
+                await repos.usage.latest_by_account(window="secondary", account_ids=account_ids) if account_ids else {}
+            )
             for account in accounts:
                 repos.accounts.session.expunge(account)
         now = time.time()
         self._holds = {key: hold for key, hold in self._holds.items() if hold[0] > now}
+        quota_by_id: dict[str, tuple[int, float, float]] = {}
+        for account in accounts:
+            pri_used = _effective_used_pct(primary_usage.get(account.id), now)
+            sec_used = _effective_used_pct(secondary_usage.get(account.id), now)
+            quota_by_id[account.id] = (_quota_tier(pri_used, sec_used), sec_used, pri_used)
+        has_healthy = any(
+            account.id not in excluded
+            and (model, account.id) not in self._holds
+            and quota_by_id[account.id][0] == 0
+            for account in accounts
+        )
         if sticky_key:
             pinned = self._sticky.get((model, sticky_key))
             if pinned is not None:
@@ -70,11 +105,22 @@ class GeminiAuxiliaryPool:
                 ):
                     for account in accounts:
                         if account.id == pinned_id:
-                            self._sticky[(model, sticky_key)] = (account.id, now)
-                            self._last_used[(model, account.id)] = now
-                            return account
+                            tier = quota_by_id[account.id][0]
+                            if tier == 0 or (tier == 1 and not has_healthy):
+                                self._sticky[(model, sticky_key)] = (account.id, now)
+                                self._last_used[(model, account.id)] = now
+                                return account
+                            break
+
+        def _sort_key(account: Account) -> tuple[int, float, float, float]:
+            tier, sec_used, pri_used = quota_by_id[account.id]
+            last_used = self._last_used.get((model, account.id), 0.0)
+            if tier == 0:
+                return (0, float(int(sec_used // 10)), last_used, pri_used)
+            return (tier, sec_used, pri_used, last_used)
+
         soonest: tuple[float, GeminiUpstreamError] | None = None
-        for account in sorted(accounts, key=lambda account: self._last_used.get((model, account.id), 0.0)):
+        for account in sorted(accounts, key=_sort_key):
             if account.id in excluded:
                 continue
             key = (model, account.id)

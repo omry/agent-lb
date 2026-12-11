@@ -7,7 +7,8 @@ from app.core.providers import normalize_provider_name
 from app.db.models import AccountStatus
 from app.modules.accounts.schemas import AccountSummary
 from app.modules.pools.account_rows import account_label, safe_id
-from app.modules.pools.gemini_quota import GeminiLogins, gemini_logins, gemini_view, load_reading
+from app.modules.pools.gemini_logins import headroom_status, iso_z, neon_logins, serialize_seats, usable_why
+from app.modules.pools.gemini_quota import gemini_view, load_reading
 from app.modules.pools.service import is_pool_usable
 
 DEFAULT_SEED_CEILING: dict[str, Any] = {
@@ -44,13 +45,6 @@ FALLBACK_ORDER: list[dict[str, Any]] = [
 _FIVE_HOURS = 300
 _CODEX_SIGNED_OUT = frozenset({"reauth_required", "paused", "deactivated"})
 _CODEX_LIMITED = frozenset({"quota_exceeded", "rate_limited"})
-
-
-def _iso_z(value: datetime | None) -> str | None:
-    if value is None:
-        return None
-    utc = value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    return utc.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _used_percent(summary: AccountSummary, window: str) -> float | None:
@@ -121,7 +115,7 @@ def _codex_out(summary: AccountSummary, at: datetime) -> str | None:
     until = max(full) if full else min((stamp for _, stamp in windows), default=None)
     if until is None or (status not in _CODEX_LIMITED and not full):
         return None
-    return f"{status if status in _CODEX_LIMITED else 'window full'} until {_iso_z(until)}"
+    return f"{status if status in _CODEX_LIMITED else 'window full'} until {iso_z(until)}"
 
 
 def codex_exhausted(summaries: list[AccountSummary], at: datetime) -> dict[str, str] | None:
@@ -163,31 +157,9 @@ def _codex_health(summaries: list[AccountSummary], codex: list[dict[str, Any]]) 
     }
 
 
-def _blocking_resets(summary: AccountSummary) -> list[datetime | None]:
-    blocking: list[datetime | None] = []
-    for window, reset in (("primary", summary.reset_at_primary), ("secondary", summary.reset_at_secondary)):
-        remaining = None if summary.usage is None else getattr(summary.usage, f"{window}_remaining_percent", None)
-        if remaining is not None and float(remaining) <= 0:
-            blocking.append(reset)
-    if summary.rate_limit_reset_at is not None:
-        blocking.append(summary.rate_limit_reset_at)
-    return [
-        (at.astimezone(timezone.utc) if at.tzinfo else at.replace(tzinfo=timezone.utc)) if at else None
-        for at in blocking
-    ]
-
-
 def _gemini_account(raw: dict[str, Any] | None) -> str:
     account = (raw or {}).get("account")
     return account if isinstance(account, str) and account and "@" not in account else "gemini"
-
-
-def neon_logins(summaries: list[AccountSummary]) -> GeminiLogins:
-    return gemini_logins(
-        (str(summary.status), _blocking_resets(summary))
-        for summary in summaries
-        if normalize_provider_name(summary.provider) == "gemini"
-    )
 
 
 def build_neon_pick(
@@ -202,8 +174,8 @@ def build_neon_pick(
     raw = reading if reading is not None else load_reading()
     codex = _codex_plans(summaries)
     codex_health = _codex_health(summaries, codex)
-    logins = neon_logins(summaries)
-    seats = max(logins.count, 1)
+    logins = neon_logins(summaries, now=at)
+    seats = max(logins.routable or logins.count, 1)
     limit = {
         **DEFAULT_SEED_CEILING,
         "seats": seats,
@@ -230,6 +202,18 @@ def build_neon_pick(
         recent_error = view.hold == "quota_error"
         usable_now = view.usable_now
         exhausted = (fresh and not usable_now) or view.hold is not None or signed_out
+        five_hour_used_pct = round(view.short.used_percent, 2) if view.short is not None else None
+        five_hour_remaining_pct = round(max(0.0, 100.0 - view.short.used_percent), 2) if view.short is not None else None
+        five_hour_resets_at = iso_z(view.short.resets_at) if view.short is not None else None
+        weekly_used_pct = round(view.weekly.used_percent, 2) if view.weekly is not None else None
+        weekly_remaining_pct = round(max(0.0, 100.0 - view.weekly.used_percent), 2) if view.weekly is not None else None
+        neon_headroom_status = headroom_status(
+            usable_now=usable_now,
+            exhausted=exhausted,
+            logins=logins,
+            five_hour_remaining_pct=five_hour_remaining_pct,
+            weekly_remaining_pct=weekly_remaining_pct,
+        )
         rows.append(
             {
                 "account": _gemini_account(raw),
@@ -241,16 +225,27 @@ def build_neon_pick(
                 "hold": view.hold,
                 "signed_out": signed_out,
                 "recent_quota_error": recent_error,
+                "quota_source": view.quota_source,
+                "headroom_status": neon_headroom_status,
+                "five_hour_used_pct": five_hour_used_pct,
+                "five_hour_remaining_pct": five_hour_remaining_pct,
+                "five_hour_resets_at": five_hour_resets_at,
+                "weekly_used_pct": weekly_used_pct,
+                "weekly_remaining_pct": weekly_remaining_pct,
+                "max_five_hour_remaining_pct": logins.max_five_hour_remaining_pct,
+                "max_weekly_remaining_pct": logins.max_weekly_remaining_pct,
                 "pace": pace,
                 "tokens_5h": tokens_5h,
                 "requests_5h": requests_5h,
                 "quota_errors_5h": quota_errors_5h,
                 "runaway_breaker_errors_5h": runaway_breaker_errors_5h,
-                "last_quota_error_at": _iso_z(view.last_quota_error_at),
-                "last_request_at": _iso_z(view.last_request_at),
-                "weekly_resets_at": _iso_z(view.weekly_resets_at),
+                "last_quota_error_at": iso_z(view.last_quota_error_at),
+                "last_request_at": iso_z(view.last_request_at),
+                "weekly_resets_at": iso_z(view.weekly_resets_at),
                 "logins": logins.count,
                 "logins_exhausted_count": logins.exhausted,
+                "seats_healthy": logins.healthy,
+                "seats_draining": logins.draining,
             }
         )
 
@@ -259,10 +254,13 @@ def build_neon_pick(
     lead = usable[0] if usable else (rows[0] if rows else {})
     if usable:
         chosen = FALLBACK_ORDER[0]
-        if lead["pace"] is not None:
-            why = f"Neon is usable (5-hour usage at {lead['pace']:.1%} of reference ceiling; no quota exhaustion)."
-        else:
-            why = "Neon is usable (5-hour counts unavailable; no quota exhaustion)."
+        why = usable_why(
+            status=lead["headroom_status"],
+            pace=lead["pace"],
+            logins=logins,
+            five_hour_remaining_pct=lead["five_hour_remaining_pct"],
+            weekly_remaining_pct=lead["weekly_remaining_pct"],
+        )
     elif rows and (any(row["fresh"] for row in rows) or all(row["exhausted"] for row in rows)):
         if any(row["vendor_exhausted"] for row in rows):
             reason = "Neon vendor quota is exhausted"
@@ -299,6 +297,15 @@ def build_neon_pick(
                 "account",
                 "fresh",
                 "usable_now",
+                "quota_source",
+                "headroom_status",
+                "five_hour_used_pct",
+                "five_hour_remaining_pct",
+                "five_hour_resets_at",
+                "weekly_used_pct",
+                "weekly_remaining_pct",
+                "max_five_hour_remaining_pct",
+                "max_weekly_remaining_pct",
                 "pace",
                 "tokens_5h",
                 "requests_5h",
@@ -310,17 +317,29 @@ def build_neon_pick(
                 "weekly_resets_at",
                 "logins",
                 "logins_exhausted_count",
+                "seats_healthy",
+                "seats_draining",
             )
         }
         for row in rows
     ]
+    public_seats = serialize_seats(logins)
     return {
         "schema": "neon-pick/1",
-        "at": _iso_z(at),
+        "at": iso_z(at),
         "pick": chosen,
         "why": why,
         "neon": {
             "usable_now": lead.get("usable_now", False),
+            "quota_source": lead.get("quota_source"),
+            "headroom_status": lead.get("headroom_status", "unknown"),
+            "five_hour_used_pct": lead.get("five_hour_used_pct"),
+            "five_hour_remaining_pct": lead.get("five_hour_remaining_pct"),
+            "five_hour_resets_at": lead.get("five_hour_resets_at"),
+            "weekly_used_pct": lead.get("weekly_used_pct"),
+            "weekly_remaining_pct": lead.get("weekly_remaining_pct"),
+            "max_five_hour_remaining_pct": lead.get("max_five_hour_remaining_pct"),
+            "max_weekly_remaining_pct": lead.get("max_weekly_remaining_pct"),
             "pace": lead.get("pace"),
             "tokens_5h": lead.get("tokens_5h"),
             "requests_5h": lead.get("requests_5h"),
@@ -330,7 +349,11 @@ def build_neon_pick(
             "last_request_at": lead.get("last_request_at"),
             "hold": lead.get("hold"),
             "weekly_resets_at": lead.get("weekly_resets_at"),
+            "seats_healthy": lead.get("seats_healthy", 0),
+            "seats_draining": lead.get("seats_draining", 0),
+            "seats_exhausted": lead.get("logins_exhausted_count", 0),
             "ceiling": limit,
+            "seats": public_seats,
             "plans": public_rows,
         },
         "fallback_order": FALLBACK_ORDER,

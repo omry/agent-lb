@@ -9,6 +9,7 @@ from app.core.providers.gemini_models import (
     GEMINI_HYDROGEN_SONAR,
     GEMINI_NEON_MODEL,
     GeminiModel,
+    is_gemini_image_model,
 )
 from app.core.providers.tool_call_sanitizer import sanitize_gemini_body
 
@@ -133,7 +134,12 @@ def apply_thinking_level(
     subagent: bool = False,
     subagent_default_effort: str | None = None,
 ) -> str:
-    if not model.supports_thinking and model.effort is None:
+    if is_gemini_image_model(model.canonical_model) or (not model.supports_thinking and model.effort is None):
+        config = body.get("generationConfig")
+        if isinstance(config, dict):
+            config.pop("thinkingConfig", None)
+            if not config:
+                body.pop("generationConfig", None)
         return ""
     config = body.get("generationConfig")
     if not isinstance(config, dict):

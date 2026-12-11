@@ -30,6 +30,11 @@ class GeminiModel:
         return self.canonical_model not in GEMINI_PRIMARY_MODELS
 
 
+def is_gemini_image_model(model_id: str) -> bool:
+    normalized = model_id.strip().lower().removeprefix("models/")
+    return "image" in normalized.split("-")
+
+
 def _positive_int(value: object) -> int | None:
     if isinstance(value, int) and not isinstance(value, bool) and value > 0:
         return value
@@ -62,7 +67,11 @@ def parse_antigravity_gemini_models(payload: object) -> list[GeminiModel]:
         supports_thinking_raw = meta.get("supportsThinking")
         if not isinstance(supports_thinking_raw, bool):
             supports_thinking_raw = meta.get("thinking")
-        supports_thinking = supports_thinking_raw if isinstance(supports_thinking_raw, bool) else True
+        supports_thinking = (
+            False
+            if is_gemini_image_model(model_id)
+            else (supports_thinking_raw if isinstance(supports_thinking_raw, bool) else True)
+        )
         parsed.append(
             GeminiModel(
                 model_id=model_id,
