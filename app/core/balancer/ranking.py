@@ -97,6 +97,20 @@ def _remaining_secondary_credits(state: AccountState) -> float:
     return max(0.0, capacity * (1.0 - min(used_pct, 100.0) / 100.0))
 
 
+def _remaining_capacity_credits(state: AccountState) -> float:
+    capacity = (
+        state.priority_capacity_credits if state.priority_capacity_credits is not None else state.capacity_credits
+    )
+    if capacity is None:
+        capacity = _fallback_secondary_capacity_credits(state.plan_type)
+    elif capacity <= 0:
+        return 0.0
+    primary_used = _priority_primary_used(state)
+    secondary_used = _priority_secondary_used(state, primary_used)
+    effective_used = max(primary_used, secondary_used)
+    return max(0.0, capacity * (1.0 - min(effective_used, 100.0) / 100.0))
+
+
 def _priority_primary_used(state: AccountState) -> float:
     value = state.priority_used_percent if state.priority_used_percent is not None else state.used_percent
     return value if value is not None else 0.0
@@ -357,7 +371,7 @@ def _capacity_probe_sort_key_with_cost(
     secondary_used, primary_used, last_selected, account_id = _usage_sort_key(state)
     return (
         _planner_cost(state, routing_costs),
-        -_remaining_secondary_credits(state),
+        -_remaining_capacity_credits(state),
         secondary_used,
         primary_used,
         last_selected,
@@ -377,7 +391,7 @@ def _lowest_planner_cost_candidates(
 
 def _select_capacity_weighted(available: list[AccountState]) -> AccountState:
 
-    weights = [_remaining_secondary_credits(s) for s in available]
+    weights = [_remaining_capacity_credits(s) for s in available]
     total = sum(weights)
     if total <= 0.0:
         return min(available, key=_usage_sort_key)

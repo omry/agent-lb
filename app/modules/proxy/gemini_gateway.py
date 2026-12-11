@@ -2,21 +2,20 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import math
 import time
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Mapping
 from dataclasses import dataclass
 from typing import Any
 
 from anyio import CancelScope
 
 from app.core.auth.refresh import RefreshError
-from app.core.balancer.types import UpstreamError
+from app.core.balancer import TRAFFIC_CLASS_FOREGROUND, TrafficClass
 from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
 from app.core.exceptions import ProxyModelNotAllowed
 from app.core.providers.gemini import GEMINI_PROVIDER_NAME
-from app.core.providers.gemini_models import GEMINI_NEON_MODEL, GeminiModel, get_gemini_model_registry
+from app.core.providers.gemini_models import GEMINI_NEON_MODEL, GeminiModel
 from app.core.resilience.circuit_breaker import (
     CircuitBreaker,
     CircuitBreakerOpenError,
@@ -24,11 +23,15 @@ from app.core.resilience.circuit_breaker import (
 )
 from app.db.models import Account, AccountStatus, StickySessionKind
 from app.modules.accounts.auth_manager import AccountNotOwnedError, AuthManager
-from app.modules.accounts.gemini_project import GEMINI_TERMS_DISABLED_CODE
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
-from app.modules.proxy.account_cache import get_account_selection_cache
+from app.modules.proxy.caller_policy import resolve_caller_selection_policy
 from app.modules.proxy.gemini_affinity import gemini_sticky_key
 from app.modules.proxy.gemini_auxiliary_pool import GeminiAuxiliaryPool
+from app.modules.proxy.gemini_background_policy import (
+    GeminiWeeklyHeadroomCache,
+    log_gemini_breaker_error,
+    resolve_gemini_background_choice,
+)
 from app.modules.proxy.gemini_code_assist import CodeAssistGeminiUpstream
 from app.modules.proxy.gemini_errors import GeminiGatewayError
 from app.modules.proxy.gemini_fake_upstream import FakeGeminiUpstream
@@ -46,15 +49,14 @@ from app.modules.proxy.gemini_usage_log import (
     gemini_accounts_scope,
     gemini_repo_factory,
     gemini_usage_budget,
+    mark_gemini_failure,
     record_gemini_circuit_outcome,
     record_gemini_failure,
     record_gemini_finish,
-    record_gemini_gateway_error,
     release_gemini_resources,
     scoped_account_ids,
     settle_gemini_reservation,
 )
-from app.modules.proxy.gemini_validation import validation_failure_code
 from app.modules.proxy.load_balancer import LoadBalancer
 from app.modules.proxy.pool_exhaustion import gemini_terminal
 from app.modules.proxy.request_admission import enforce_request_limits
@@ -99,6 +101,7 @@ class GeminiGateway:
         self._auxiliary = GeminiAuxiliaryPool()
         self._guard = GeminiRunawayGuard()
         self._rater_cache = GeminiRaterCache()
+        self._weekly_headroom = GeminiWeeklyHeadroomCache()
 
     async def require_pool(self, api_key: ApiKeyData | None) -> None:
         scoped = scoped_account_ids(api_key)
@@ -120,6 +123,7 @@ class GeminiGateway:
         body: dict[str, Any],
         raw_size: int,
         useragent: str | None,
+        headers: Mapping[str, str] | None = None,
     ) -> GeminiAttempt:
         raw_cascade = body.get("cascade_id") or body.get("cascadeId")
         body = normalized_request(body)
@@ -136,6 +140,14 @@ class GeminiGateway:
         validate_model_access(api_key, access_model)
         if auxiliary is not None and not choice.auxiliary:
             choice = auxiliary
+        choice, traffic_class = await resolve_gemini_background_choice(
+            headroom_cache=self._weekly_headroom,
+            api_key=api_key,
+            choice=choice,
+            body=body,
+            useragent=useragent,
+            headers=headers,
+        )
         sticky_key = gemini_sticky_key(
             choice.canonical_model,
             body,
@@ -149,19 +161,7 @@ class GeminiGateway:
             effort = self._guard.prepare(body, choice)
         except GeminiGatewayError as exc:
             if exc.code == "runaway_loop_breaker":
-                config = body.get("generationConfig")
-                thinking = config.get("thinkingConfig") if isinstance(config, dict) else None
-                level = thinking.get("thinkingLevel") if isinstance(thinking, dict) else None
-                await record_gemini_gateway_error(
-                    api_key=api_key,
-                    model=choice.canonical_model,
-                    reasoning_effort=level if isinstance(level, str) else choice.effort,
-                    useragent=useragent,
-                    session_id=gemini_session_id(body),
-                    error_code=exc.code,
-                    error_message=exc.message,
-                    status_code=exc.status_code,
-                )
+                await log_gemini_breaker_error(api_key=api_key, choice=choice, body=body, useragent=useragent, exc=exc)
             raise
         reservation = await enforce_request_limits(
             api_key,
@@ -172,7 +172,9 @@ class GeminiGateway:
             access_model=access_model,
         )
         try:
-            return await self._attempt(api_key, choice, body, effort, useragent, reservation, sticky_key)
+            return await self._attempt(
+                api_key, choice, body, effort, useragent, reservation, sticky_key, traffic_class
+            )
         except BaseException:
             with CancelScope(shield=True):
                 await settle_gemini_reservation(reservation, model=choice.canonical_model, usage=None)
@@ -187,6 +189,7 @@ class GeminiGateway:
         useragent: str | None,
         reservation: ApiKeyUsageReservationData | None,
         sticky_key: str | None,
+        traffic_class: TrafficClass = TRAFFIC_CLASS_FOREGROUND,
     ) -> GeminiAttempt:
         excluded: set[str] = set()
         refreshed: set[str] = set()
@@ -210,7 +213,7 @@ class GeminiGateway:
                     )
                 else:
                     account, account_lease = await self._select(
-                        api_key, choice.canonical_model, excluded, last_error, sticky_key
+                        api_key, choice.canonical_model, excluded, last_error, sticky_key, traffic_class
                     )
             circuit_breaker: CircuitBreaker | None = None
             circuit_probe = False
@@ -312,7 +315,10 @@ class GeminiGateway:
         excluded: set[str],
         last_error: GeminiGatewayError | None,
         sticky_key: str | None,
+        traffic_class: TrafficClass = TRAFFIC_CLASS_FOREGROUND,
     ) -> tuple[Account, AccountLease | None]:
+        settings = get_settings()
+        caller_policy = resolve_caller_selection_policy(api_key, traffic_class=traffic_class)
         selection = await self._load_balancer.select_account(
             sticky_key=sticky_key,
             sticky_kind=StickySessionKind.CODEX_SESSION if sticky_key else None,
@@ -320,11 +326,11 @@ class GeminiGateway:
             provider=GEMINI_PROVIDER_NAME,
             account_ids=scoped_account_ids(api_key),
             exclude_account_ids=excluded,
-            routing_strategy="usage_weighted",
-            prefer_earlier_reset_accounts=True,
+            routing_strategy=settings.gemini_routing_strategy,
+            prefer_earlier_reset_accounts=settings.gemini_prefer_earlier_reset_accounts,
             hold_sticky_until_exhausted=True,
             lease_kind="stream",
-            is_unauthenticated=api_key is None,
+            caller_policy=caller_policy,
         )
         if selection.account is not None:
             return selection.account, selection.lease
@@ -357,41 +363,7 @@ class GeminiGateway:
             raise GeminiGatewayError(503, "The Gemini account sign-in needs renewal.", code=exc.code) from exc
 
     async def _mark_failure(self, account: Account, choice: GeminiModel, exc: GeminiUpstreamError) -> bool:
-        if choice.auxiliary and self._auxiliary.record_failure(account.id, choice.canonical_model, exc):
-            return True
-        error: UpstreamError = {"message": exc.message}
-        if exc.reset_at is not None:
-            error["quota_reset_at"] = math.ceil(exc.reset_at)
-        if exc.kind == "rate_limit":
-            await self._load_balancer.mark_rate_limit(account, error)
-            return True
-        if exc.kind == "quota":
-            await self._load_balancer.mark_quota_exceeded(account, error)
-            return True
-        if exc.kind == "terms_disabled":
-            await self._load_balancer.mark_permanent_failure(account, GEMINI_TERMS_DISABLED_CODE)
-            logger.error(
-                "gemini_account_terms_disabled alert=true account_id=%s status=%s", account.id, exc.status_code
-            )
-            return True
-        if exc.kind == "validation_required":
-            await self._load_balancer.mark_permanent_failure(account, validation_failure_code(exc.validation_url))
-            logger.error(
-                "gemini_account_validation_required alert=true account_id=%s validation_url=%s",
-                account.id,
-                exc.validation_url,
-            )
-            return True
-        if exc.kind == "model_ineligible":
-            get_gemini_model_registry().evict_account_model(account.id, choice.canonical_model)
-            get_account_selection_cache().invalidate()
-            return True
-        if exc.kind == "invalid_request":
-            if exc.status_code == 403:
-                await self._load_balancer.record_error(account)
-            return False
-        await self._load_balancer.record_error(account)
-        return exc.kind == "transient"
+        return await mark_gemini_failure(self._load_balancer, self._auxiliary, account, choice, exc)
 
     async def finish(
         self,

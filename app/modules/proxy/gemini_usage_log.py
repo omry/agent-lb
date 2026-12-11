@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -8,18 +9,23 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.anthropic.response_observability import is_model_mismatch
+from app.core.balancer.types import UpstreamError
 from app.core.identity import attach_member, get_request_identity
 from app.core.providers.gemini import GEMINI_PROVIDER_NAME
+from app.core.providers.gemini_models import GeminiModel, get_gemini_model_registry
 from app.core.resilience.circuit_breaker import CircuitBreaker
 from app.core.utils.request_id import get_request_id
 from app.db.models import Account
 from app.db.session import get_background_session
+from app.modules.accounts.gemini_project import GEMINI_TERMS_DISABLED_CODE
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.api_keys.repository import ApiKeysRepository
 from app.modules.api_keys.service import ApiKeysService
 from app.modules.api_keys.service_data import ApiKeyData, ApiKeyRequestUsageBudget, ApiKeyUsageReservationData
+from app.modules.proxy.account_cache import get_account_selection_cache
 from app.modules.proxy.gemini_stream import GeminiResponseMetadata, GeminiUsage
 from app.modules.proxy.gemini_upstream import GeminiUpstreamError
+from app.modules.proxy.gemini_validation import validation_failure_code
 from app.modules.proxy.repo_bundle import ProxyRepositories
 from app.modules.proxy.runtime_state import AccountLease
 from app.modules.proxy.sticky_repository import StickySessionsRepository
@@ -321,3 +327,45 @@ async def settle_gemini_reservation(
         logger.warning(
             "Failed to settle Gemini key reservation reservation_id=%s", reservation.reservation_id, exc_info=True
         )
+
+
+async def mark_gemini_failure(
+    load_balancer: Any,
+    auxiliary: Any,
+    account: Account,
+    choice: GeminiModel,
+    exc: GeminiUpstreamError,
+) -> bool:
+    if choice.auxiliary and auxiliary.record_failure(account.id, choice.canonical_model, exc):
+        return True
+    error: UpstreamError = {"message": exc.message}
+    if exc.reset_at is not None:
+        error["quota_reset_at"] = math.ceil(exc.reset_at)
+    if exc.kind == "rate_limit":
+        await load_balancer.mark_rate_limit(account, error)
+        return True
+    if exc.kind == "quota":
+        await load_balancer.mark_quota_exceeded(account, error)
+        return True
+    if exc.kind == "terms_disabled":
+        await load_balancer.mark_permanent_failure(account, GEMINI_TERMS_DISABLED_CODE)
+        logger.error("gemini_account_terms_disabled alert=true account_id=%s status=%s", account.id, exc.status_code)
+        return True
+    if exc.kind == "validation_required":
+        await load_balancer.mark_permanent_failure(account, validation_failure_code(exc.validation_url))
+        logger.error(
+            "gemini_account_validation_required alert=true account_id=%s validation_url=%s",
+            account.id,
+            exc.validation_url,
+        )
+        return True
+    if exc.kind == "model_ineligible":
+        get_gemini_model_registry().evict_account_model(account.id, choice.canonical_model)
+        get_account_selection_cache().invalidate()
+        return True
+    if exc.kind == "invalid_request":
+        if exc.status_code == 403:
+            await load_balancer.record_error(account)
+        return False
+    await load_balancer.record_error(account)
+    return exc.kind == "transient"

@@ -116,7 +116,7 @@ class GeminiAuxiliaryPool:
             tier, sec_used, pri_used = quota_by_id[account.id]
             last_used = self._last_used.get((model, account.id), 0.0)
             if tier == 0:
-                return (0, float(int(sec_used // 10)), last_used, pri_used)
+                return (0, float(int(max(sec_used, pri_used) // 10)), last_used, pri_used)
             return (tier, sec_used, pri_used, last_used)
 
         soonest: tuple[float, GeminiUpstreamError] | None = None

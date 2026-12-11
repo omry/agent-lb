@@ -5,6 +5,7 @@ from typing import AbstractSet, Final
 ACCOUNT_PLAN_TYPES: Final[set[str]] = {
     "claude",
     "free",
+    "gemini",
     "max",
     "plus",
     "pro",

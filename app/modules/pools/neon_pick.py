@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
+from app.core.config.settings import get_settings
 from app.core.providers import normalize_provider_name
 from app.db.models import AccountStatus
 from app.modules.accounts.schemas import AccountSummary
@@ -207,6 +208,10 @@ def build_neon_pick(
         five_hour_resets_at = iso_z(view.short.resets_at) if view.short is not None else None
         weekly_used_pct = round(view.weekly.used_percent, 2) if view.weekly is not None else None
         weekly_remaining_pct = round(max(0.0, 100.0 - view.weekly.used_percent), 2) if view.weekly is not None else None
+        background_downgrade = exhausted or (
+            weekly_remaining_pct is not None
+            and weekly_remaining_pct < get_settings().gemini_background_weekly_floor_share * 100.0
+        )
         neon_headroom_status = headroom_status(
             usable_now=usable_now,
             exhausted=exhausted,
@@ -220,6 +225,7 @@ def build_neon_pick(
                 "fresh": fresh,
                 "usable_now": usable_now,
                 "exhausted": exhausted,
+                "background_downgrade": background_downgrade,
                 "vendor_exhausted": vendor_exhausted,
                 "logins_exhausted": logins_exhausted,
                 "hold": view.hold,
@@ -297,6 +303,7 @@ def build_neon_pick(
                 "account",
                 "fresh",
                 "usable_now",
+                "background_downgrade",
                 "quota_source",
                 "headroom_status",
                 "five_hour_used_pct",
@@ -331,6 +338,7 @@ def build_neon_pick(
         "why": why,
         "neon": {
             "usable_now": lead.get("usable_now", False),
+            "background_downgrade": lead.get("background_downgrade", False),
             "quota_source": lead.get("quota_source"),
             "headroom_status": lead.get("headroom_status", "unknown"),
             "five_hour_used_pct": lead.get("five_hour_used_pct"),

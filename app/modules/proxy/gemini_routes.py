@@ -154,6 +154,7 @@ async def generate(request: Request, target: str) -> Response:
             body=body,
             raw_size=len(raw) + restored - trimmed,
             useragent=request.headers.get("user-agent"),
+            headers=request.headers,
         )
         if method == "streamGenerateContent":
             return GeminiStreamResponse(gateway, attempt, sse=request.query_params.get("alt") == "sse")
