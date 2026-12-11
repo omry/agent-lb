@@ -172,10 +172,13 @@ async def log_gemini_breaker_error(
     config = body.get("generationConfig")
     thinking = config.get("thinkingConfig") if isinstance(config, dict) else None
     level = thinking.get("thinkingLevel") if isinstance(thinking, dict) else None
+    budget = thinking.get("thinkingBudget") if isinstance(thinking, dict) else None
+    zero_budget = isinstance(budget, int) and not isinstance(budget, bool) and budget == 0
+    effort = level if isinstance(level, str) else ("none" if choice.auxiliary and zero_budget else choice.effort)
     await record_gemini_gateway_error(
         api_key=api_key,
         model=choice.canonical_model,
-        reasoning_effort=level if isinstance(level, str) else choice.effort,
+        reasoning_effort=effort,
         useragent=useragent,
         session_id=gemini_session_id(body),
         error_code=exc.code,

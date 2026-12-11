@@ -127,6 +127,11 @@ def is_antigravity_subagent_request(body: dict[str, Any]) -> bool:
     return "[effort:high]" not in head.lower() and "[effort:xhigh]" not in head.lower()
 
 
+def _has_zero_thinking_budget(thinking: dict[str, Any]) -> bool:
+    budget = thinking.get("thinkingBudget")
+    return isinstance(budget, int) and not isinstance(budget, bool) and budget == 0
+
+
 def apply_thinking_level(
     body: dict[str, Any],
     model: GeminiModel,
@@ -149,6 +154,9 @@ def apply_thinking_level(
     if not isinstance(thinking, dict):
         thinking = {}
         config["thinkingConfig"] = thinking
+    if model.auxiliary and _has_zero_thinking_budget(thinking):
+        thinking.pop("thinkingLevel", None)
+        return "none"
     if model.effort is not None:
         level = model.effort
         thinking.pop("thinkingBudget", None)
