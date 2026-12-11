@@ -132,7 +132,7 @@ class GeminiWeeklyHeadroomCache:
 def _shed_error() -> GeminiGatewayError:
     return GeminiGatewayError(
         429,
-        "Gemini weekly headroom is below background floor; background request shed.",
+        "Gemini weekly headroom is at or below background floor; background request shed.",
         code="gemini_background_weekly_breaker",
         headers={"Retry-After": "300"},
     )

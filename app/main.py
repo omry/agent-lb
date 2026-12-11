@@ -51,6 +51,7 @@ from app.modules.oauth import api as oauth_api
 from app.modules.oauth.service import resume_oauth_flows, stop_oauth_flows
 from app.modules.pools import api as pools_api
 from app.modules.pools import headroom as pools_headroom
+from app.modules.pools.quota_warning_alert import build_quota_warning_alert_scheduler
 from app.modules.pools.seat_quota_scheduler import build_seat_quota_scheduler
 from app.modules.proxy import api as proxy_api
 from app.modules.proxy.gemini_routes import router as gemini_router
@@ -143,6 +144,7 @@ async def lifespan(app: FastAPI):
         auth_guardian_scheduler = build_auth_guardian_scheduler()
         account_pulse_scheduler = build_account_pulse_scheduler()
         stale_auth_alert_scheduler = build_stale_auth_alert_scheduler()
+        quota_warning_alert_scheduler = build_quota_warning_alert_scheduler()
         account_resume_scheduler = build_account_resume_scheduler()
         reset_credit_auto_redeem_scheduler = build_reset_credit_auto_redeem_scheduler()
         if settings.federation_token and not settings.federation_transfer_inbound_sha256:
@@ -163,6 +165,7 @@ async def lifespan(app: FastAPI):
         await auth_guardian_scheduler.start()
         await account_pulse_scheduler.start()
         await stale_auth_alert_scheduler.start()
+        await quota_warning_alert_scheduler.start()
         await account_resume_scheduler.start()
         await reset_credit_auto_redeem_scheduler.start()
         await federation_mirror_scheduler.start()
@@ -303,6 +306,7 @@ async def lifespan(app: FastAPI):
         await event_loop_lag_monitor.stop()
         await federation_push_scheduler.stop()
         await federation_mirror_scheduler.stop()
+        await quota_warning_alert_scheduler.stop()
         await stale_auth_alert_scheduler.stop()
         await account_pulse_scheduler.stop()
         await account_resume_scheduler.stop()

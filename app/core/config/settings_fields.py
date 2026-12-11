@@ -156,6 +156,12 @@ class SettingsFields(GeminiSettingsFields):
     stale_auth_alert_cooldown_seconds: int = Field(default=86400, gt=0)
     stale_auth_alert_target: str = "bot"
     stale_auth_alert_state_path: Path = DEFAULT_HOME_DIR / "stale-auth-alert-state.json"
+    quota_warning_alert_enabled: bool = True
+    quota_warning_alert_interval_seconds: int = Field(default=300, gt=0)
+    quota_warning_alert_target: str = "bot"
+    quota_warning_alert_state_path: Path = DEFAULT_HOME_DIR / "quota-warning-alert-state.json"
+    quota_warning_alert_hysteresis_pct: float = Field(default=3.0, ge=0.0, le=20.0)
+    quota_warning_alert_burn_window_hours: int = Field(default=6, gt=0)
     transcription_request_budget_seconds: float = Field(default=120.0, gt=0)
     token_refresh_interval_days: int = 8
     usage_fetch_timeout_seconds: float = 10.0
