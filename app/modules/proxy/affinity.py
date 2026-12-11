@@ -144,7 +144,14 @@ def _extract_message_content_text(content: object) -> str | None:
 
 def _sticky_key_from_session_header(headers: Mapping[str, str]) -> str | None:
     normalized = {key.lower(): value for key, value in headers.items()}
-    for key in ("session_id", "x-codex-session-id", "x-codex-conversation-id", "x-agent-lb-thread"):
+    for key in (
+        "session-id",
+        "session_id",
+        "thread-id",
+        "x-codex-session-id",
+        "x-codex-conversation-id",
+        "x-agent-lb-thread",
+    ):
         value = normalized.get(key)
         if not isinstance(value, str):
             continue

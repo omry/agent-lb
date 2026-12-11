@@ -19,7 +19,6 @@ from app.core.types import JsonValue
 from app.core.utils.request_id import get_request_id
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.model_families import resolve_ccgpt_model
-from app.modules.proxy.responses_tool_output import cap_responses_tool_outputs
 
 logger = logging.getLogger(__name__)
 
@@ -362,7 +361,6 @@ def normalize_responses_request_payload(
         responses = ResponsesRequest.model_validate(payload)
     enforce_strict_text_format(responses)
     enforce_strict_function_tools_format(responses.tools)
-    cap_responses_tool_outputs(responses)
     return responses
 
 

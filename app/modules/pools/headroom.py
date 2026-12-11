@@ -77,7 +77,11 @@ def provider_headroom(
         if (reading := _first(summary, "5h")) is not None:
             five_hour.append(0.0 if limited else reading)
         if (reading := _first(summary, "weekly")) is not None:
-            weekly.append(0.0 if limited else reading)
+            weekly.append(reading)
+    if five_hour:
+        for summary in usable:
+            if _first(summary, "5h") is None:
+                five_hour.append(100.0)
     capacity = sum(
         min([remaining for _, remaining, _ in quota_windows(summary) if remaining is not None] or [100.0]) / 100.0
         for summary in usable
@@ -106,7 +110,7 @@ def provider_headroom(
         "usable": len(usable),
         "reauth_required": reauth_required,
         "rate_limited": rate_limited,
-        "auth_healthy": len(summaries) > 0 and reauth_required == 0,
+        "auth_healthy": len(summaries) > 0 and (bool(routable) or reauth_required == 0),
         "unhealthy_reason": unhealthy_reason,
         "fallback_eligible": fallback_eligible,
         "exhausted": not usable,

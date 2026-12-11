@@ -58,7 +58,7 @@ class RequestLogAggregates:
         )
         base_where = (
             RequestLog.provider == "openai",
-            RequestLog.status.in_(("success", "interrupted")),
+            RequestLog.status == "success",
             RequestLog.requested_at >= since,
             RequestLog.requested_at <= until,
             self._exclude_warmup_clause(),
@@ -72,10 +72,11 @@ class RequestLogAggregates:
             ).where(*base_where)
         )
         count, incomplete, input_tokens, cached_tokens = result.one()
+        session_key = func.coalesce(RequestLog.client_session_id, RequestLog.session_id)
         hop_subquery = (
-            select(RequestLog.session_id)
-            .where(*base_where, RequestLog.session_id.is_not(None))
-            .group_by(RequestLog.session_id)
+            select(session_key)
+            .where(*base_where, session_key.is_not(None))
+            .group_by(session_key)
             .having(func.count(func.distinct(RequestLog.account_id)) > 1)
             .subquery()
         )
