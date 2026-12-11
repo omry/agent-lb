@@ -33,7 +33,7 @@ class GeminiSettingsFields(BaseSettings):
     gemini_upstream: Literal["code_assist", "fake"] = "code_assist"
     gemini_routing_strategy: Literal["capacity_weighted", "usage_weighted", "round_robin"] = "capacity_weighted"
     gemini_prefer_earlier_reset_accounts: bool = False
-    gemini_background_weekly_floor_share: float = Field(default=0.30, ge=0.0, le=1.0)
+    gemini_background_weekly_floor_share: float = Field(default=0.05, ge=0.0, le=1.0)
     gemini_background_breaker_action: Literal["downgrade", "shed"] = "downgrade"
     gemini_background_downgrade_model: str = "gemini-3.5-flash-lite"
     gemini_background_intents: Annotated[list[str], NoDecode] = Field(

@@ -150,7 +150,7 @@ def apply_gemini_background_breaker(
     if choice.canonical_model not in GEMINI_PRIMARY_MODELS:
         return choice, False
     settings = get_settings()
-    if weekly_remaining_share is None or weekly_remaining_share >= settings.gemini_background_weekly_floor_share:
+    if weekly_remaining_share is None or weekly_remaining_share > settings.gemini_background_weekly_floor_share:
         return choice, False
     no_downgrade = (_header(headers, "x-agent-lb-no-downgrade") or "").strip() == "1"
     if settings.gemini_background_breaker_action == "shed" or weekly_remaining_share <= 0.0 or no_downgrade:

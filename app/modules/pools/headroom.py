@@ -63,7 +63,7 @@ def provider_headroom(
     now: datetime,
     workers_per_account: int,
     provider: str | None = None,
-    background_weekly_floor_share: float = 0.30,
+    background_weekly_floor_share: float = 0.05,
 ) -> dict:
     routable = [summary for summary in summaries if is_pool_usable(summary)]
     usable = [summary for summary in routable if headroom_usable(summary)]
@@ -110,7 +110,7 @@ def provider_headroom(
         "unhealthy_reason": unhealthy_reason,
         "fallback_eligible": fallback_eligible,
         "exhausted": not usable,
-        "background_downgrade": (not usable) or (weekly_share is not None and weekly_share < background_weekly_floor_share),
+        "background_downgrade": (not usable) or (weekly_share is not None and weekly_share <= background_weekly_floor_share),
         "five_hour_remaining_share": five_hour_share,
         "weekly_remaining_share": weekly_share,
         "resets_at": resets_at.isoformat().replace("+00:00", "Z") if resets_at else None,
@@ -125,7 +125,7 @@ def _gemini_headroom(
     *,
     now: datetime,
     workers_per_account: int,
-    background_weekly_floor_share: float = 0.30,
+    background_weekly_floor_share: float = 0.05,
 ) -> dict:
     usable = pool.eligible_accounts
     resets_at = _utc(pool.reset_at)
@@ -145,7 +145,7 @@ def _gemini_headroom(
         "unhealthy_reason": pool.unavailable_reason if usable == 0 else None,
         "fallback_eligible": usable > 0,
         "exhausted": usable == 0,
-        "background_downgrade": (not usable) or (weekly_share is not None and weekly_share < background_weekly_floor_share),
+        "background_downgrade": (not usable) or (weekly_share is not None and weekly_share <= background_weekly_floor_share),
         "five_hour_remaining_share": (
             round(pool.five_hour_remaining_percent / 100.0, 4) if pool.five_hour_remaining_percent is not None else None
         ),
@@ -163,7 +163,7 @@ def build_headroom(
     now: datetime,
     workers_per_account: int,
     gemini: PoolSummary | None = None,
-    background_weekly_floor_share: float = 0.30,
+    background_weekly_floor_share: float = 0.05,
 ) -> dict:
     by_provider: dict[str, list[AccountSummary]] = {}
     for summary in summaries:

@@ -210,7 +210,7 @@ def build_neon_pick(
         weekly_remaining_pct = round(max(0.0, 100.0 - view.weekly.used_percent), 2) if view.weekly is not None else None
         background_downgrade = exhausted or (
             weekly_remaining_pct is not None
-            and weekly_remaining_pct < get_settings().gemini_background_weekly_floor_share * 100.0
+            and weekly_remaining_pct <= get_settings().gemini_background_weekly_floor_share * 100.0
         )
         neon_headroom_status = headroom_status(
             usable_now=usable_now,
