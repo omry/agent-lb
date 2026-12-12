@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Annotated, Literal
 
-from pydantic import Field, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode
 
 _DEFAULT_GEMINI_BACKGROUND_INTENTS = (
@@ -27,6 +27,8 @@ class GeminiSettingsFields(BaseSettings):
     )
     gemini_oauth_client_id_secret_name: str = "agent-lb-gemini-oauth-client-id"
     gemini_oauth_client_secret_name: str = "agent-lb-gemini-oauth-client-secret"
+    gemini_oauth_client_id: str | None = None
+    gemini_oauth_client_secret: SecretStr | None = None
     gemini_code_assist_base_url: str = "https://daily-cloudcode-pa.googleapis.com"
     gemini_code_assist_model: str = "gemini-4-neon"
     gemini_oauth_userinfo_url: str = "https://openidconnect.googleapis.com/v1/userinfo"

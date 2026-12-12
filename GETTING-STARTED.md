@@ -115,10 +115,66 @@ If the browser runs on a different machine from the server, its `localhost`
 points to the browser's machine. Use the dashboard's manual callback field to
 submit the full redirected URL when automatic completion is unavailable.
 
-For OpenAI browser login, expand **Advanced** to change the optional callback
+For OpenAI or Gemini browser login, expand **Advanced** to change the optional callback
 URL for that sign-in. It is prefilled with the server's configured URL; clearing
-it uses the server default. A custom URL must be accepted by OpenAI and route to
-the existing callback listener. It does not change the listener's address or port.
+it uses the server default. A custom URL must be accepted by the provider for
+the configured OAuth client. Automatic completion requires it to route to the
+existing callback listener; the override does not change that listener's address or port.
+
+### Configure Gemini sign-in
+
+Gemini sign-in uses the bundled Antigravity application client pair. You do not
+need to register a Google application or provide client credentials to attempt
+sign-in. Choose **Gemini** in **Add Account**, then sign in with the Google
+account that has Antigravity access. Your account's access and refresh tokens
+remain private and are stored encrypted.
+
+The bundled pair identifies Google's Antigravity application; it is published
+application configuration, not your account credentials. This is the approach used
+by other Antigravity clients, but that comparison covers the client pair only.
+CLIProxyAPI and OpenCode use `http://localhost:51121/oauth-callback`, and
+Antigravity Manager accepts a caller-supplied redirect. None verifies this
+project's hosted callback with Google. It depends on Google's application
+registration and backend behavior and is not a Google-supported third-party
+subscription API. Google can change or revoke access. Google's
+[Antigravity terms](https://antigravity.google/terms) prohibit
+using Antigravity tokens outside its official runtime and repurposing its harness
+as a raw model proxy. A successful sign-in does not establish Google's approval
+of this proxy integration. See [the implementation tradeoffs](docs/gemini-sign-in.md).
+
+Optional overrides: set both `AGENT_LB_GEMINI_OAUTH_CLIENT_ID` and
+`AGENT_LB_GEMINI_OAUTH_CLIENT_SECRET` in the server environment or `.env`, then
+restart. Use a matching client pair authorized for the requested scopes and callback.
+Supplying only one value or an empty value is an error. Custom client secrets
+must remain private. An arbitrary Google OAuth client does not guarantee
+Antigravity subscription access.
+
+Without overrides, an installed `agent-secret` helper still takes precedence
+over the bundled pair, preserving existing installations. The helper uses
+`AGENT_LB_GEMINI_OAUTH_CLIENT_ID_SECRET_NAME` and
+`AGENT_LB_GEMINI_OAUTH_CLIENT_SECRET_NAME`. If the helper fails, sign-in fails
+with setup guidance instead of silently changing applications. Installations
+with `agent-secret` anywhere on the server's `PATH` use it, even if it is
+installed for another purpose. To choose the bundled application explicitly on
+such a host, set both overrides to the public `ANTIGRAVITY_CLIENT_ID` and
+`ANTIGRAVITY_CLIENT_SECRET` values in `app/core/clients/google_oauth.py`.
+Changing to a different OAuth application also changes the client used for
+refresh. Google refresh tokens are client-bound, so existing Gemini accounts
+must sign in again after switching applications.
+
+Gemini defaults to `https://antigravity.google/oauth-callback`, a hosted callback.
+A human completed Google sign-in with this default on 2026-12-10, and the local
+dashboard showed an active Gemini account. This verifies sign-in for that run;
+live inference and token refresh were not tested. If Google rejects the default,
+`http://localhost:51121/oauth-callback` is the loopback redirect used by
+CLIProxyAPI and OpenCode with this pair. The agent-lb listener does not serve
+`/oauth-callback` on port 51121, so it cannot complete automatically. If Google
+accepts that URI and the browser shows the returned URL or code, paste it into
+the dashboard. For automatic completion, use the configured callback listener's
+host and port with `/callback` or `/auth/callback`; Google must accept that
+complete URI for the selected client. Set
+`AGENT_LB_GEMINI_OAUTH_REDIRECT_URI` or change **Advanced → Callback URL** for
+that sign-in. The sign-in pane displays the actual requested callback URL.
 
 ### Probe Connected Accounts
 

@@ -54,8 +54,8 @@ async def test_invalid_callback_url_is_rejected(async_client, callback_url):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("provider,method", [("openai", "device"), ("anthropic", "browser"), ("gemini", "browser")])
-async def test_callback_override_requires_openai_browser(async_client, provider, method):
+@pytest.mark.parametrize("provider,method", [("openai", "device"), ("anthropic", "browser"), ("gemini", "device")])
+async def test_callback_override_requires_supported_browser(async_client, provider, method):
     response = await async_client.post(
         "/api/oauth/start",
         json={"forceMethod": method, "provider": provider, "callbackUrl": "http://localhost:1455/auth/callback"},

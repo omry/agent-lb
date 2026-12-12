@@ -164,8 +164,8 @@ export function deleteAccount(accountId: string, deleteHistory = false) {
   );
 }
 
-export function getOauthConfig() {
-  return get(`${OAUTH_BASE_PATH}/config`, OauthConfigResponseSchema);
+export function getOauthConfig(provider: "openai" | "gemini" = "openai") {
+  return get(`${OAUTH_BASE_PATH}/config?provider=${provider}`, OauthConfigResponseSchema);
 }
 
 export function startOauth(payload: unknown) {
