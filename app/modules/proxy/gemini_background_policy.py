@@ -85,23 +85,23 @@ async def compute_gemini_weekly_remaining_share() -> float | None:
             return None
         primary_usage = await repos.usage.latest_by_account(window="primary", account_ids=account_ids)
         secondary_usage = await repos.usage.latest_by_account(window="secondary", account_ids=account_ids)
-    now = time.time()
-    weekly: list[float] = []
-    for account in accounts:
-        primary_rem = _remaining_pct(primary_usage.get(account.id), now)
-        weekly_rem = _remaining_pct(secondary_usage.get(account.id), now)
-        status_limited = account.status != AccountStatus.ACTIVE and (
-            account.status not in _LIMITED_STATUSES or account.reset_at is None or account.reset_at > now
-        )
-        limited = (
-            status_limited
-            or (primary_rem is not None and primary_rem <= 0.0)
-            or (weekly_rem is not None and weekly_rem <= 0.0)
-        )
-        if weekly_rem is not None:
-            weekly.append(0.0 if limited else weekly_rem)
-        elif limited:
-            weekly.append(0.0)
+        now = time.time()
+        weekly: list[float] = []
+        for account in accounts:
+            primary_rem = _remaining_pct(primary_usage.get(account.id), now)
+            weekly_rem = _remaining_pct(secondary_usage.get(account.id), now)
+            status_limited = account.status != AccountStatus.ACTIVE and (
+                account.status not in _LIMITED_STATUSES or account.reset_at is None or account.reset_at > now
+            )
+            limited = (
+                status_limited
+                or (primary_rem is not None and primary_rem <= 0.0)
+                or (weekly_rem is not None and weekly_rem <= 0.0)
+            )
+            if weekly_rem is not None:
+                weekly.append(0.0 if limited else weekly_rem)
+            elif limited:
+                weekly.append(0.0)
     return round(sum(weekly) / len(weekly) / 100.0, 4) if weekly else None
 
 

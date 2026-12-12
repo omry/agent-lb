@@ -79,15 +79,14 @@ class GeminiAuxiliaryPool:
             secondary_usage = (
                 await repos.usage.latest_by_account(window="secondary", account_ids=account_ids) if account_ids else {}
             )
+            now = time.time()
+            quota_by_id: dict[str, tuple[int, float, float]] = {}
             for account in accounts:
+                pri_used = _effective_used_pct(primary_usage.get(account.id), now)
+                sec_used = _effective_used_pct(secondary_usage.get(account.id), now)
+                quota_by_id[account.id] = (_quota_tier(pri_used, sec_used), sec_used, pri_used)
                 repos.accounts.session.expunge(account)
-        now = time.time()
         self._holds = {key: hold for key, hold in self._holds.items() if hold[0] > now}
-        quota_by_id: dict[str, tuple[int, float, float]] = {}
-        for account in accounts:
-            pri_used = _effective_used_pct(primary_usage.get(account.id), now)
-            sec_used = _effective_used_pct(secondary_usage.get(account.id), now)
-            quota_by_id[account.id] = (_quota_tier(pri_used, sec_used), sec_used, pri_used)
         has_healthy = any(
             account.id not in excluded
             and (model, account.id) not in self._holds
