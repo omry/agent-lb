@@ -24,6 +24,10 @@ os.environ["AGENT_LB_STICKY_SESSION_CLEANUP_ENABLED"] = "false"
 os.environ["AGENT_LB_HTTP_RESPONSES_SESSION_BRIDGE_ENABLED"] = "false"
 os.environ["AGENT_LB_QUOTA_PLANNER_SCHEDULER_ENABLED"] = "false"
 os.environ["AGENT_LB_ACCOUNTS_CACHE_WARMER_ENABLED"] = "false"
+os.environ["AGENT_LB_STALE_AUTH_ALERT_ENABLED"] = "false"
+os.environ["AGENT_LB_STALE_AUTH_ALERT_STATE_PATH"] = str(TEST_DB_DIR / "stale-auth-alert-state.json")
+os.environ["AGENT_LB_QUOTA_WARNING_ALERT_ENABLED"] = "false"
+os.environ["AGENT_LB_QUOTA_WARNING_ALERT_STATE_PATH"] = str(TEST_DB_DIR / "quota-warning-alert-state.json")
 
 _PIN = subprocess.run(
     ["git", "-C", str(Path(__file__).resolve().parents[1]), "merge-base", "HEAD", "origin/main"],
@@ -39,7 +43,7 @@ os.environ["AGENT_LB_SEAT_STATE"] = str(Path(tempfile.gettempdir()) / "agent-lb-
 
 VENDOR_CLI_STUBS = Path(tempfile.mkdtemp(prefix="agent-lb-vendor-cli-stubs-"))
 VENDOR_CLI_STUB_EXIT = 97
-for _name in ("cursor-agent", "agent", "devin", "muse"):
+for _name in ("cursor-agent", "agent", "devin", "muse", "t3"):
     _stub = VENDOR_CLI_STUBS / _name
     _stub.write_text(
         f"#!/bin/sh\necho 'agent-lb tests never run the real {_name} CLI; set its command in the test' >&2\n"
@@ -165,6 +169,50 @@ async def async_client(app_instance):
         transport = ASGITransport(app=app_instance)
         async with AsyncClient(transport=transport, base_url="http://testserver") as client:
             yield client
+
+
+@pytest.fixture(autouse=True)
+def _block_live_thread_delivery(monkeypatch):
+    import app.core.rails_ask as rails_ask_module
+    import app.core.thread_delivery as thread_delivery_module
+    import app.modules.accounts.stale_auth_alert as stale_auth_alert_module
+    import app.modules.pools.quota_warning_alert as quota_warning_alert_module
+
+    def _noop_send(
+        target: str,
+        message: str,
+        timeout: int = 30,
+        *,
+        mode: str = "queue",
+    ) -> subprocess.CompletedProcess[str]:
+        del target, message, timeout, mode
+        return subprocess.CompletedProcess(args=["t3", "thread", "send"], returncode=0, stdout="", stderr="")
+
+    def _noop_rails_call(agent: str, tool: str, arguments: dict, timeout: int = 45) -> dict:
+        del agent, tool, arguments, timeout
+        return {"error": "blocked in tests"}
+
+    def _noop_chat_note(agent: str, text: str, *, wake: bool = False) -> dict:
+        del agent, text, wake
+        return {"landed": False, "detail": "blocked in tests"}
+
+    def _noop_ask_owner(
+        agent: str,
+        question: str,
+        options: list[str],
+        *,
+        floor: str,
+        lane: str | None = None,
+    ) -> dict:
+        del agent, question, options, floor, lane
+        return {"landed": False, "detail": "blocked in tests"}
+
+    monkeypatch.setattr(thread_delivery_module, "send", _noop_send)
+    monkeypatch.setattr(stale_auth_alert_module, "send_thread_message", _noop_send)
+    monkeypatch.setattr(quota_warning_alert_module, "send_thread_message", _noop_send)
+    monkeypatch.setattr(rails_ask_module, "call", _noop_rails_call)
+    monkeypatch.setattr(rails_ask_module, "chat_note", _noop_chat_note)
+    monkeypatch.setattr(rails_ask_module, "ask_owner", _noop_ask_owner)
 
 
 @pytest.fixture(autouse=True)
