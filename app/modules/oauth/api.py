@@ -10,12 +10,14 @@ from app.core.clients.oauth import OAuthError
 from app.core.config.settings import get_settings
 from app.core.errors import dashboard_error
 from app.core.exceptions import DashboardConflictError
+from app.core.providers import OPENAI_PROVIDER_NAME, get_provider
 from app.dependencies import OauthContext, get_oauth_context
 from app.modules.oauth.schemas import (
     ManualCallbackRequest,
     ManualCallbackResponse,
     OauthCompleteRequest,
     OauthCompleteResponse,
+    OauthConfigResponse,
     OauthStartRequest,
     OauthStartResponse,
     OauthStatusResponse,
@@ -39,6 +41,11 @@ def _require_oauth_owner() -> None:
             f"complete OAuth locally. Run OAuth against the owner instance instead: {peer_url}",
             code="oauth_owner_required",
         )
+
+
+@router.get("/config", response_model=OauthConfigResponse)
+async def oauth_config() -> OauthConfigResponse:
+    return OauthConfigResponse(callback_url=get_provider(OPENAI_PROVIDER_NAME).oauth_config().redirect_uri)
 
 
 @router.post("/start", response_model=OauthStartResponse)

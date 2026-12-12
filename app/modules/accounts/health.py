@@ -6,6 +6,7 @@ from app.core.balancer import ACCOUNT_ON_HOLD_REASON
 from app.core.browser_profiles import profile_for
 from app.core.config.settings import get_settings
 from app.core.subscriptions import subscription_for
+from app.core.utils.time import format_reset_time
 from app.db.models import Account, AccountStatus, UsageHistory
 from app.modules.accounts.schemas import AccountProblem
 from app.modules.accounts.subscription_status import is_subscription_usable
@@ -52,7 +53,7 @@ def account_problems(
             problems.append(
                 AccountProblem(
                     code="reset_missed",
-                    message=f"Account remains {account.status.value} after reset {datetime.fromtimestamp(reset, UTC).isoformat()}.",
+                    message=f"Account remains {account.status.value} after reset {format_reset_time(reset)}.",
                 )
             )
     observations = [_utc(entry.recorded_at) for entry in (primary, secondary) if entry and entry.recorded_at]

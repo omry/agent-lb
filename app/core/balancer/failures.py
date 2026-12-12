@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
 from typing import Literal
 
 from app.core.balancer.state import (
@@ -18,6 +17,7 @@ from app.core.balancer.state import (
 )
 from app.core.balancer.types import FailureClass, UpstreamError
 from app.core.upstream_capacity import CAPACITY_COOLDOWN_SECONDS, is_capacity_message
+from app.core.utils.time import format_reset_time
 from app.db.models import AccountStatus
 
 PERMANENT_FAILURE_CODES = {
@@ -91,7 +91,7 @@ QUOTA_EXCEEDED_COOLDOWN_SECONDS = 120.0
 
 
 def _format_retry_hint(retry_at: float, current: float) -> str:
-    reset = datetime.fromtimestamp(retry_at, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    reset = format_reset_time(retry_at)
     return f"Rate limit exceeded until {reset} (in {max(0.0, retry_at - current):.0f}s)"
 
 

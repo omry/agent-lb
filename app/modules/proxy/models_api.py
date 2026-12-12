@@ -96,9 +96,10 @@ async def build_models_catalog(api_key: ApiKeyData | None) -> ModelListResponse:
 
         registry = get_model_registry()
         models = registry.get_models_with_fallback()
+        discovery_timeout = get_settings().model_catalog_discovery_timeout_seconds
         anthropic_result, gemini_models = await asyncio.gather(
-            ensure_anthropic_models_loaded(),
-            ensure_gemini_models_loaded(),
+            ensure_anthropic_models_loaded(timeout_seconds=discovery_timeout),
+            ensure_gemini_models_loaded(timeout_seconds=discovery_timeout),
         )
 
         items: list[ModelListItem] = []

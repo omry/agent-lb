@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 
 GEMINI_NEON_MODEL = "gemini-4-neon"
@@ -27,6 +28,11 @@ class GeminiModel:
     @property
     def auxiliary(self) -> bool:
         return self.canonical_model not in GEMINI_PRIMARY_MODELS
+
+
+def is_gemini_image_model(model_id: str) -> bool:
+    normalized = model_id.strip().lower().removeprefix("models/")
+    return "image" in normalized.split("-")
 
 
 def _positive_int(value: object) -> int | None:
@@ -61,7 +67,11 @@ def parse_antigravity_gemini_models(payload: object) -> list[GeminiModel]:
         supports_thinking_raw = meta.get("supportsThinking")
         if not isinstance(supports_thinking_raw, bool):
             supports_thinking_raw = meta.get("thinking")
-        supports_thinking = supports_thinking_raw if isinstance(supports_thinking_raw, bool) else True
+        supports_thinking = (
+            False
+            if is_gemini_image_model(model_id)
+            else (supports_thinking_raw if isinstance(supports_thinking_raw, bool) else True)
+        )
         parsed.append(
             GeminiModel(
                 model_id=model_id,
@@ -82,8 +92,11 @@ class GeminiModelRegistry:
     def __init__(self, models: tuple[GeminiModel, ...]) -> None:
         self._static_models: tuple[GeminiModel, ...] = models
         self._static_ids: frozenset[str] = frozenset(model.model_id for model in models)
+        self._static_canonical_ids: frozenset[str] = frozenset(model.canonical_model for model in models)
         self._discovered_models: tuple[GeminiModel, ...] = ()
         self._fetched_at: float | None = None
+        self._account_models: dict[str, frozenset[str]] = {}
+        self._ineligible_models: dict[str, set[str]] = {}
 
     @property
     def static_models(self) -> tuple[GeminiModel, ...]:
@@ -95,6 +108,11 @@ class GeminiModelRegistry:
             return self._static_models
         return self._static_models + self._discovered_models
 
+    def _canonical(self, model_id: str) -> str:
+        wanted = model_id.strip().lower().removeprefix("models/")
+        resolved = self.get(wanted)
+        return resolved.canonical_model if resolved is not None else wanted
+
     def get(self, model_id: str | None) -> GeminiModel | None:
         if not model_id:
             return None
@@ -104,17 +122,51 @@ class GeminiModelRegistry:
     def model_ids(self) -> tuple[str, ...]:
         return tuple(model.model_id for model in self.models)
 
+    def has_snapshot(self) -> bool:
+        return self._fetched_at is not None
+
     def is_fresh(self, *, ttl_seconds: float, now: float | None = None) -> bool:
         if self._fetched_at is None:
             return False
         current = time.monotonic() if now is None else now
         return (current - self._fetched_at) < ttl_seconds
 
+    def has_account_eligibility(self, model_id: str | None = None) -> bool:
+        if model_id is None:
+            return bool(self._account_models or self._ineligible_models)
+        canonical = self._canonical(model_id)
+        if any(canonical in evicted for evicted in self._ineligible_models.values()):
+            return True
+        if not self._account_models:
+            return False
+        return any(canonical in models for models in self._account_models.values())
+
+    def is_account_eligible_for_model(self, account_id: str, model_id: str) -> bool:
+        canonical = self._canonical(model_id)
+        if canonical in self._ineligible_models.get(account_id, ()):
+            return False
+        discovered = self._account_models.get(account_id)
+        if discovered is None:
+            return True
+        if canonical in discovered:
+            return True
+        if any(canonical in models for models in self._account_models.values()):
+            return False
+        return canonical in self._static_canonical_ids
+
+    def evict_account_model(self, account_id: str, model_id: str) -> None:
+        canonical = self._canonical(model_id)
+        self._ineligible_models.setdefault(account_id, set()).add(canonical)
+        if account_id in self._account_models:
+            self._account_models[account_id] = self._account_models[account_id] - {canonical}
+
     def update(
         self,
         discovered: Iterable[GeminiModel],
         *,
         fetched_at: float | None = None,
+        account_models: Mapping[str, Iterable[str]] | None = None,
+        active_account_ids: AbstractSet[str] | None = None,
     ) -> tuple[GeminiModel, ...]:
         extras: list[GeminiModel] = []
         seen = set(self._static_ids)
@@ -125,11 +177,25 @@ class GeminiModelRegistry:
             extras.append(model)
         self._discovered_models = tuple(extras)
         self._fetched_at = time.monotonic() if fetched_at is None else fetched_at
+        if account_models is not None:
+            merged_account_models: dict[str, frozenset[str]] = {}
+            for account_id, existing in self._account_models.items():
+                if account_id in account_models:
+                    continue
+                if active_account_ids is not None and account_id not in active_account_ids:
+                    continue
+                merged_account_models[account_id] = existing
+            for account_id, ids in account_models.items():
+                merged_account_models[account_id] = frozenset(self._canonical(item) for item in ids if item.strip())
+                self._ineligible_models.pop(account_id, None)
+            self._account_models = merged_account_models
         return self.models
 
     def clear_discovered(self) -> None:
         self._discovered_models = ()
         self._fetched_at = None
+        self._account_models.clear()
+        self._ineligible_models.clear()
 
 
 GEMINI_FLASH_LITE = GeminiModel(GEMINI_FLASH_LITE_MODEL, GEMINI_FLASH_LITE_MODEL, "minimal")

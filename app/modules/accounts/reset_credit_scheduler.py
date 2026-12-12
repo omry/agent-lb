@@ -387,10 +387,12 @@ def _build_accounts_service(repo: AccountsRepository, session: AsyncSession):  #
     from app.dependencies import _accounts_repo_context
     from app.modules.accounts.auth_manager import AuthManager
     from app.modules.accounts.service import AccountsService
+    from app.modules.usage.repository import AdditionalUsageRepository
 
     return AccountsService(
         repo,
         UsageRepository(session),
+        AdditionalUsageRepository(session),
         auth_manager=AuthManager(repo, refresh_repo_factory=_accounts_repo_context),
     )
 

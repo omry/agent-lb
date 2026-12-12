@@ -187,7 +187,7 @@ async def v1_responses(
             responses_payload,
             context,
             api_key,
-            codex_session_affinity=False,
+            codex_session_affinity=True,
             openai_cache_affinity=True,
             prefer_http_bridge=True,
         )
@@ -196,7 +196,7 @@ async def v1_responses(
         responses_payload,
         context,
         api_key,
-        codex_session_affinity=False,
+        codex_session_affinity=True,
         openai_cache_affinity=True,
         prefer_http_bridge=True,
     )
@@ -283,7 +283,7 @@ async def v1_responses_websocket(
     await context.service.proxy_responses_websocket(
         websocket,
         forwarded_headers,
-        codex_session_affinity=False,
+        codex_session_affinity=True,
         openai_cache_affinity=True,
         api_key=api_key,
     )

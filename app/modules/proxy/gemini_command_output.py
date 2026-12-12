@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from app.core.config.settings import get_settings
+
 logger = logging.getLogger(__name__)
 
 _CMD_NOTICE = "of command output. Send long output to a file and search it."
@@ -84,6 +86,7 @@ def cap_command_output(body: dict[str, Any]) -> int:
     if not isinstance(contents, list):
         return 0
     is_antigravity = _is_antigravity(body)
+    retroactive = get_settings().gemini_retroactive_tool_output_cap_enabled
     last_model_idx = max(
         (idx for idx, content in enumerate(contents) if isinstance(content, dict) and content.get("role") == "model"),
         default=-1,
@@ -97,7 +100,7 @@ def cap_command_output(body: dict[str, Any]) -> int:
             if not isinstance(response, dict) or "response" not in response:
                 continue
             limits = TOOL_OUTPUT_CAPS.get(response.get("name", "")) if is_antigravity else None
-            if limits is None and idx < last_model_idx:
+            if limits is None and retroactive and idx < last_model_idx:
                 limits = HISTORICAL_TOOL_OUTPUT_CAP
             if limits is None:
                 continue

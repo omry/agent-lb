@@ -336,8 +336,8 @@ export function AddAccountPage() {
         state={oauth.state}
         initialProvider={selected === "anthropic" || selected === "gemini" ? selected : "openai"}
         onOpenChange={setOauthOpen}
-        onStart={async (method, provider) => {
-          await oauth.start(method, provider);
+        onStart={async (method, provider, callbackUrl) => {
+          await oauth.start(method, provider, undefined, callbackUrl);
         }}
         onComplete={oauthComplete}
         onManualCallback={async (callback) => {

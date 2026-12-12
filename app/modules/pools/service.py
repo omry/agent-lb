@@ -135,7 +135,7 @@ def _auth_health(
     return {
         "reauth_required_accounts": reauth_required,
         "rate_limited_accounts": rate_limited,
-        "auth_healthy": len(summaries) > 0 and reauth_required == 0,
+        "auth_healthy": len(summaries) > 0 and (eligible_accounts > 0 or reauth_required == 0),
         "unavailable_reason": reason,
     }
 

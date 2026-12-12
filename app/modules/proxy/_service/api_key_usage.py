@@ -12,6 +12,7 @@ import anyio
 from app.core.exceptions import ProxyAuthError, ProxyModelNotAllowed, ProxyRateLimitError
 from app.core.openai.models import CompactResponsePayload
 from app.core.utils.request_id import get_request_id
+from app.core.utils.time import format_reset_time
 from app.modules.api_keys.service import ApiKeysService
 from app.modules.api_keys.service_data import (
     ApiKeyData,
@@ -95,7 +96,7 @@ class _ApiKeyUsageMixin:
                         request_usage_budget=request_usage_budget,
                     )
                 except ApiKeyRateLimitExceededError as exc:
-                    message = f"{exc}. Usage resets at {exc.reset_at.isoformat()}Z."
+                    message = f"{exc}. Usage resets at {format_reset_time(exc.reset_at)}."
                     raise ProxyRateLimitError(message) from exc
                 except ApiKeyUnpricedModelError as exc:
                     raise ProxyModelNotAllowed(str(exc), code="model_unpriced_under_cost_cap") from exc

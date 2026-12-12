@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from app.core.config.settings import get_settings
-from app.core.providers.gemini_models import GEMINI_PRIMARY_MODELS, GeminiModel
+from app.core.providers.gemini_models import GeminiModel
 from app.core.usage.pricing import UsageTokens, calculate_cost_from_usage, get_pricing_for_model
 from app.modules.proxy.gemini_errors import GeminiGatewayError
 from app.modules.proxy.gemini_request import (
@@ -76,8 +76,7 @@ class GeminiRunawayGuard:
             subagent=subagent,
             subagent_default_effort=get_settings().gemini_subagent_default_effort,
         )
-        if not choice.auxiliary:
-            self.check(session_id=session_id, model=choice.canonical_model)
+        self.check(session_id=session_id, model=choice.canonical_model)
         return effort
 
     def _prune(self, now: float, idle_reset: float) -> None:
@@ -110,7 +109,7 @@ class GeminiRunawayGuard:
         return state
 
     def check(self, *, session_id: str | None, model: str) -> None:
-        if not session_id or model not in GEMINI_PRIMARY_MODELS:
+        if not session_id:
             return
         settings = get_settings()
         if not settings.gemini_runaway_guard_enabled:
@@ -156,7 +155,7 @@ class GeminiRunawayGuard:
         usage: GeminiUsage | None = None,
         failed: bool = False,
     ) -> None:
-        if not session_id or model not in GEMINI_PRIMARY_MODELS:
+        if not session_id:
             return
         settings = get_settings()
         if not settings.gemini_runaway_guard_enabled:

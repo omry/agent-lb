@@ -10,6 +10,19 @@ from app.modules.proxy.constants import V1_MAX_OUTPUT_TOKEN_OVERRIDES
 from app.modules.proxy.request_policy import resolve_model_alias
 from app.modules.proxy.schemas import CodexModelEntry, ModelMetadata, ReasoningLevelSchema
 
+_MODEL_DEFAULT_REASONING_LEVEL_OVERRIDES: dict[str, str] = {
+    "gpt-6.3-astra": "medium",
+}
+
+
+def effective_default_reasoning_level(model: UpstreamModel) -> str | None:
+    override = _MODEL_DEFAULT_REASONING_LEVEL_OVERRIDES.get(model.slug.strip().lower())
+    if override is not None:
+        supported = {level.effort.strip().lower() for level in model.supported_reasoning_levels if level.effort}
+        if not supported or override in supported:
+            return override
+    return model.default_reasoning_level
+
 
 def codex_model_entries(
     models: Mapping[str, UpstreamModel],
@@ -91,7 +104,7 @@ def to_codex_model_entry(model: UpstreamModel, *, visibility: str | None = None)
         display_name=model.display_name,
         description=model.description,
         base_instructions=model.base_instructions,
-        default_reasoning_level=model.default_reasoning_level,
+        default_reasoning_level=effective_default_reasoning_level(model),
         supported_reasoning_levels=[
             ReasoningLevelSchema(effort=rl.effort, description=rl.description)
             for rl in model.supported_reasoning_levels
@@ -170,7 +183,7 @@ def to_model_metadata(model: UpstreamModel) -> ModelMetadata:
             ReasoningLevelSchema(effort=rl.effort, description=rl.description)
             for rl in model.supported_reasoning_levels
         ],
-        default_reasoning_level=model.default_reasoning_level,
+        default_reasoning_level=effective_default_reasoning_level(model),
         supports_reasoning_summaries=model.supports_reasoning_summaries,
         support_verbosity=model.support_verbosity,
         default_verbosity=model.default_verbosity,

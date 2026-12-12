@@ -35,7 +35,15 @@ def selection_error_extras(
             {
                 "id": entry.account_id,
                 "status": entry.status,
-                "reset_at": entry.reset_at.isoformat() if entry.reset_at else None,
+                "reset_at": (
+                    (
+                        entry.reset_at.replace(tzinfo=timezone.utc)
+                        if entry.reset_at.tzinfo is None
+                        else entry.reset_at.astimezone(timezone.utc)
+                    ).isoformat()
+                    if entry.reset_at
+                    else None
+                ),
                 "reason": entry.deactivation_reason,
             }
             for entry in excluded

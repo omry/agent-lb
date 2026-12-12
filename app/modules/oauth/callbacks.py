@@ -26,7 +26,13 @@ class OAuthCallbackHandlers(ABC):
 
     @abstractmethod
     async def _exchange_authorization_code(
-        self, provider_name: str, *, code: str, code_verifier: str, state: str | None = None
+        self,
+        provider_name: str,
+        *,
+        code: str,
+        code_verifier: str,
+        state: str | None = None,
+        redirect_uri: str | None = None,
     ) -> OAuthTokens: ...
 
     @abstractmethod
@@ -83,7 +89,11 @@ class OAuthCallbackHandlers(ABC):
         probe_status_code = None
         try:
             tokens = await self._exchange_authorization_code(
-                flow.provider, code=code, code_verifier=flow.code_verifier, state=flow.state_token
+                flow.provider,
+                code=code,
+                code_verifier=flow.code_verifier,
+                state=flow.state_token,
+                redirect_uri=flow.redirect_uri,
             )
             probe_status_code = await self._persist_tokens(tokens, flow)
             message = None
