@@ -17,6 +17,21 @@ from app.modules.proxy._service.streaming.retry_state import (
 )
 
 
+def can_fail_over_breaker(state: RetryState) -> bool:
+    return (
+        state.error_code == "upstream_unavailable"
+        and state.error_message == "Upstream circuit breaker is open"
+        and state.allow_retry_flag
+        and not state.require_preferred_account
+        and not state.file_required_preferred_account
+        and state.file_preferred_account_id is None
+        and state.payload.previous_response_id is None
+        and not state.tool_call_dedupe.seen_tool_call_keys
+        and state.base_settings.deterministic_failover_enabled
+        and retry_facade()._remaining_budget_seconds(state.deadline) > 0
+    )
+
+
 async def stream_account_attempts(state: RetryState) -> AsyncIterator[str]:
     state.allow_retry_flag = state.attempt < state.max_attempts - 1
     while True:
@@ -29,6 +44,8 @@ async def stream_account_attempts(state: RetryState) -> AsyncIterator[str]:
             state.protocol_only_buffer_committed = not state.retry_protocol_only_failures
             state.protocol_only_terminal_error_code = None
             state.protocol_only_terminal_error_message = None
+            first = True
+            terminal = False
             async for state.line in state.proxy._stream_once(
                 state.account,
                 state.payload,
@@ -51,7 +68,11 @@ async def stream_account_attempts(state: RetryState) -> AsyncIterator[str]:
                 preferred_account_id=state.preferred_account_id,
                 tool_call_dedupe=state.tool_call_dedupe,
             ):
-                if state.retry_protocol_only_failures and not state.protocol_only_buffer_committed:
+                if first and state.settlement.error and not state.retry_protocol_only_failures:
+                    if state.protocol_only_stream_event_type(state.line) in PROTOCOL_ONLY_TERMINAL_ERROR_TYPES:
+                        state.protocol_only_buffer_committed = False
+                first = False
+                if not state.protocol_only_buffer_committed:
                     state.protocol_only_buffer.append(state.line)
                     state.event_type = state.protocol_only_stream_event_type(state.line)
                     if state.event_type in PROTOCOL_ONLY_STREAM_EVENT_TYPES or state.event_type is None:
@@ -68,6 +89,10 @@ async def stream_account_attempts(state: RetryState) -> AsyncIterator[str]:
                     state.protocol_only_buffer.clear()
                     continue
                 yield state.line
+        except state.TerminalStreamError:
+            if state.protocol_only_buffer_committed or not state.protocol_only_buffer:
+                raise
+            terminal = True
         except (state.TransientStreamError, ProxyResponseError) as tex:
             state.downstream_visible = state.settlement.downstream_visible
             if state.retry_protocol_only_failures and not state.protocol_only_buffer_committed:
@@ -250,14 +275,19 @@ async def stream_account_attempts(state: RetryState) -> AsyncIterator[str]:
             break
         finally:
             pop_stream_timeout_overrides(state.stream_timeout_tokens)
-        if (
-            state.retry_protocol_only_failures
-            and not state.protocol_only_buffer_committed
-            and state.protocol_only_buffer
-        ):
+        if not state.protocol_only_buffer_committed and state.protocol_only_buffer:
             state.error_code = state.protocol_only_terminal_error_code or state.settlement.error_code
             state.error_message = state.protocol_only_terminal_error_message or state.settlement.error_message
-            if retry_facade()._should_retry_transient_stream_error(state.error_code, state.error_message):
+            if can_fail_over_breaker(state):
+                state.last_retryable_stream_error = state.RetryableStreamError(
+                    state.error_code, {"message": state.error_message}, exclude_account=True
+                )
+                state.last_transient_exc = None
+                await release_tracked_stream_lease(state, state.current_lease)
+                state.current_lease = None
+                state.excluded_account_ids.add(state.account.id)
+                break
+            if not terminal and retry_facade()._should_retry_transient_stream_error(state.error_code, state.error_message):
                 state.transient_retries += 1
                 state.error_payload = state.settlement.error or {"message": state.error_message or "Upstream error"}
                 if (
