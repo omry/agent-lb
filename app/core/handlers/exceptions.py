@@ -120,20 +120,21 @@ def add_exception_handlers(app: FastAPI) -> None:
             first = exc.errors()[0]
             message = first.get("msg")
             if isinstance(message, str):
-                first_message = message
+                first_message = message.removeprefix("Value error, ").strip() or None
         fmt = _error_format(request)
         if fmt == "dashboard":
+            detail = first_message or "Invalid request payload"
             log_error_response(
                 logger,
                 request,
                 422,
                 "validation_error",
-                first_message or "Invalid request payload",
+                detail,
                 category="dashboard_error_response",
             )
             return JSONResponse(
                 status_code=422,
-                content=dashboard_error("validation_error", "Invalid request payload"),
+                content=dashboard_error("validation_error", detail),
             )
         if fmt == "openai":
             error = openai_error("invalid_request_error", "Invalid request payload", error_type="invalid_request_error")
