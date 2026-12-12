@@ -72,12 +72,12 @@ def _parsed(text: str) -> object:
         raise GeminiUpstreamError(502, "Gemini Code Assist sent a malformed stream chunk.", kind="transient") from exc
 
 
-def _raise_stream_error(item: object) -> None:
+def _raise_stream_error(item: object, *, model: str | None = None) -> None:
     error = item.get("error") if isinstance(item, dict) else None
     if isinstance(error, dict):
         code = error.get("code")
         status = code if isinstance(code, int) and 400 <= code < 600 else 502
-        raise upstream_error(status, json.dumps(item).encode())
+        raise upstream_error(status, json.dumps(item).encode(), model=model)
 
 
 def resolve_upstream_model(call_model: str, effort: str, default_neon_model: str) -> str:
@@ -121,10 +121,10 @@ class CodeAssistGeminiUpstream:
                         raw = await read_error_body(resp.content)
                         observe_text(raw.decode("utf-8", errors="replace"))
                         logger.warning("gemini_code_assist_failed path=%s status=%s", STREAM_PATH, resp.status)
-                        raise upstream_error(resp.status, raw)
+                        raise upstream_error(resp.status, raw, model=call.model)
                     answered = False
                     async for item in _sse_payloads(resp.content):
-                        _raise_stream_error(item)
+                        _raise_stream_error(item, model=call.model)
                         chunk = gemini_chunk(item)
                         if chunk is not None:
                             answered = True

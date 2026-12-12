@@ -45,6 +45,7 @@ from app.modules.proxy.anthropic_proxy_error import AnthropicProxyError, require
 from app.modules.proxy.anthropic_selection import AnthropicSelectionMixin
 from app.modules.proxy.anthropic_transport import AnthropicTransport, upstream_base_url
 from app.modules.proxy.claude_codex_bridge import estimate_claude_input_tokens
+from app.modules.proxy.compat_errors import model_ineligible_error
 from app.modules.proxy.mirror_tokens import MirrorTokenRefresh
 
 _FRAME_UNAVAILABLE_STATUSES = frozenset(
@@ -71,6 +72,20 @@ class AnthropicFrameResult:
     status_code: int
     body: bytes
     headers: Mapping[str, str]
+
+
+def _count_tokens_error_message(raw: bytes) -> str:
+    try:
+        parsed = json.loads(raw)
+    except ValueError:
+        return raw.decode("utf-8", errors="replace").strip()
+    if isinstance(parsed, dict):
+        error = parsed.get("error")
+        if isinstance(error, dict) and isinstance(error.get("message"), str):
+            return error["message"]
+        if isinstance(parsed.get("message"), str):
+            return parsed["message"]
+    return ""
 
 
 def _upload_admission_error(exc: upload_admission.UploadAdmissionTimeout) -> tuple[str, str]:
@@ -239,6 +254,21 @@ class AnthropicCountTokensMixin(
                         if resp.status in {401, 429} or resp.status >= 500:
                             last_result = result
                             continue
+                        if resp.status in {403, 404} and provider_name == ANTHROPIC_PROVIDER_NAME:
+                            message = _count_tokens_error_message(raw)
+                            if (
+                                model_ineligible_error(
+                                    provider_name,
+                                    resp.status,
+                                    account.id,
+                                    model,
+                                    message,
+                                    f"upstream_{resp.status}",
+                                )
+                                is not None
+                            ):
+                                last_result = result
+                                continue
                         return result
             except WarmupBusy as exc:
                 raise AnthropicProxyError(503, "Warm-up concurrency is full", code="warmup_concurrency") from exc

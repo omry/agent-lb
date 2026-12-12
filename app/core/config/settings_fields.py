@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import Field
-from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+from pydantic_settings import NoDecode, SettingsConfigDict
 
 from app.core.auth.dashboard_mode import DashboardAuthMode
 from app.core.config.error_rule_schema import ErrorRule
@@ -22,9 +22,10 @@ from app.core.config.settings_defaults import (
     _default_oauth_callback_host,
     _default_upstream_websocket_trust_env,
 )
+from app.core.config.settings_gemini_fields import GeminiSettingsFields
 
 
-class SettingsFields(BaseSettings):
+class SettingsFields(GeminiSettingsFields):
     model_config = SettingsConfigDict(
         env_prefix="AGENT_LB_",
         env_file=ENV_FILES,
@@ -86,26 +87,6 @@ class SettingsFields(BaseSettings):
         "user:profile user:inference user:sessions:claude_code user:mcp_servers user:file_upload"
     )
     anthropic_oauth_redirect_uri: str = "https://platform.claude.com/oauth/code/callback"
-    gemini_oauth_authorize_url: str = "https://accounts.google.com/o/oauth2/v2/auth"
-    gemini_oauth_token_url: str = "https://oauth2.googleapis.com/token"
-    gemini_oauth_redirect_uri: str = "https://antigravity.google/oauth-callback"
-    gemini_oauth_scope: str = (
-        "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/userinfo.profile "
-        "https://www.googleapis.com/auth/cloud-platform https://www.googleapis.com/auth/cclog "
-        "https://www.googleapis.com/auth/experimentsandconfigs https://www.googleapis.com/auth/aicode"
-    )
-    gemini_oauth_client_id_secret_name: str = "agent-lb-gemini-oauth-client-id"
-    gemini_oauth_client_secret_name: str = "agent-lb-gemini-oauth-client-secret"
-    gemini_code_assist_base_url: str = "https://daily-cloudcode-pa.googleapis.com"
-    gemini_code_assist_model: str = "gemini-4-neon"
-    gemini_oauth_userinfo_url: str = "https://openidconnect.googleapis.com/v1/userinfo"
-    gemini_subagent_default_effort: str = "medium"
-    gemini_runaway_guard_enabled: bool = True
-    gemini_runaway_max_requests: int = Field(default=300, ge=1)
-    gemini_runaway_max_usd: float = Field(default=35.0, gt=0)
-    gemini_runaway_max_consecutive_errors: int = Field(default=12, ge=1)
-    gemini_runaway_idle_reset_seconds: float = Field(default=180.0, gt=0)
-    gemini_runaway_cooldown_seconds: float = Field(default=180.0, gt=0)
     anthropic_version: str = "2023-06-01"
     glm_anthropic_upstream_base_url: str = "https://api.z.ai/api/anthropic"
     kimi_anthropic_upstream_base_url: str = "https://api.kimi.com/coding"
@@ -169,6 +150,18 @@ class SettingsFields(BaseSettings):
     account_pulse_jitter_seconds: float = Field(default=300.0, ge=0)
     account_pulse_failure_backoff_base_seconds: float = Field(default=600.0, ge=0)
     account_pulse_failure_backoff_max_seconds: float = Field(default=21600.0, ge=0)
+    stale_auth_alert_enabled: bool = True
+    stale_auth_alert_interval_seconds: int = Field(default=900, gt=0)
+    stale_auth_alert_threshold_hours: int = Field(default=24, gt=0)
+    stale_auth_alert_cooldown_seconds: int = Field(default=86400, gt=0)
+    stale_auth_alert_target: str = "bot"
+    stale_auth_alert_state_path: Path = DEFAULT_HOME_DIR / "stale-auth-alert-state.json"
+    quota_warning_alert_enabled: bool = True
+    quota_warning_alert_interval_seconds: int = Field(default=300, gt=0)
+    quota_warning_alert_target: str = "bot"
+    quota_warning_alert_state_path: Path = DEFAULT_HOME_DIR / "quota-warning-alert-state.json"
+    quota_warning_alert_hysteresis_pct: float = Field(default=3.0, ge=0.0, le=20.0)
+    quota_warning_alert_burn_window_hours: int = Field(default=6, gt=0)
     transcription_request_budget_seconds: float = Field(default=120.0, gt=0)
     token_refresh_interval_days: int = 8
     usage_fetch_timeout_seconds: float = 10.0
@@ -260,10 +253,10 @@ class SettingsFields(BaseSettings):
 
     model_aliases: dict[str, str] = Field(default_factory=dict)
     excluded_model_patterns: list[str] = Field(default_factory=list)
-    gemini_upstream: Literal["code_assist", "fake"] = "code_assist"
 
     model_registry_enabled: bool = True
     model_registry_refresh_interval_seconds: int = Field(default=300, gt=0)
+    model_catalog_discovery_timeout_seconds: float = Field(default=1.5, gt=0)
     model_registry_client_version: str = "0.101.0"
     model_context_window_overrides: Annotated[dict[str, int], NoDecode] = Field(default_factory=dict)
     proxy_unauthenticated_client_cidrs: Annotated[list[str], NoDecode] = Field(default_factory=list)

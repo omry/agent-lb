@@ -3,9 +3,9 @@ from __future__ import annotations
 import logging
 import time
 from collections import Counter
-from datetime import datetime, timezone
 
 from app.core.providers import get_anthropic_compat_profile
+from app.core.utils.time import format_reset_time
 from app.db.models import Account
 from app.modules.proxy.load_balancer import selectable_accounts
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
@@ -71,11 +71,7 @@ class AnthropicSelectionDetails:
             return fallback, retry_at
         status_summary = ", ".join(f"{status}={count}" for status, count in sorted(status_counts.items()))
         noun = "account" if account_count == 1 else "accounts"
-        reset_suffix = (
-            f" Limits reset at {datetime.fromtimestamp(retry_at, tz=timezone.utc).isoformat()}."
-            if retry_at is not None
-            else ""
-        )
+        reset_suffix = f" Limits reset at {format_reset_time(retry_at)}." if retry_at is not None else ""
         quota_detail = _anthropic_selection_quota_detail(
             quota_key=quota_key,
             blocked_count=quota_blocked_count,
@@ -146,9 +142,7 @@ def _anthropic_selection_quota_detail(
 
     if cooldown_blocked_count > 0:
         noun = "account" if cooldown_blocked_count == 1 else "accounts"
-        reset_text = (
-            f" until {datetime.fromtimestamp(cooldown_reset_at).isoformat()}" if cooldown_reset_at is not None else ""
-        )
+        reset_text = f" until {format_reset_time(cooldown_reset_at)}" if cooldown_reset_at is not None else ""
         parts.append(f"{quota_key} cooldown excluded {cooldown_blocked_count} {noun}{reset_text}")
     other_blocked_count = max(0, blocked_count - cooldown_blocked_count)
     if other_blocked_count > 0:

@@ -58,13 +58,38 @@ class VendorWindow:
 
 
 @dataclass(frozen=True)
+class GeminiSeatQuota:
+    account: str
+    status: str
+    usable: bool
+    draining: bool
+    exhausted: bool
+    five_hour_remaining_pct: float | None = None
+    weekly_remaining_pct: float | None = None
+    five_hour_resets_at: datetime | None = None
+    weekly_resets_at: datetime | None = None
+
+
+@dataclass(frozen=True)
 class GeminiLogins:
     count: int = 0
     exhausted: int = 0
     resets_at: datetime | None = None
+    routable: int | None = None
+    healthy: int = 0
+    draining: int = 0
+    short: VendorWindow | None = None
+    weekly: VendorWindow | None = None
+    max_five_hour_remaining_pct: float | None = None
+    max_weekly_remaining_pct: float | None = None
+    seats: tuple[GeminiSeatQuota, ...] = ()
 
     def all_out(self, now: datetime) -> bool:
-        return 0 < self.count == self.exhausted and (self.resets_at is None or self.resets_at > now)
+        target = self.count if self.routable is None else self.routable
+        return 0 < target <= self.exhausted and (self.resets_at is None or self.resets_at > now)
+
+    def all_unroutable(self) -> bool:
+        return self.count > 0 and self.routable == 0
 
 
 def gemini_logins(rows: Iterable[tuple[str, list[datetime | None]]]) -> GeminiLogins:
@@ -139,16 +164,54 @@ def _hold(
     return None
 
 
+def _window_capped(window: VendorWindow | None, now: datetime) -> bool:
+    return window is not None and window.used_percent >= 100.0 and (window.resets_at is None or window.resets_at > now)
+
+
 def gemini_view(reading: dict[str, Any] | None, now: datetime, logins: GeminiLogins | None = None) -> GeminiView:
     logins = logins or GeminiLogins()
+    has_db_quota = logins.short is not None or logins.weekly is not None
     if reading is None:
+        weekly_resets_at = (
+            logins.weekly.resets_at if logins.weekly is not None and logins.weekly.resets_at else None
+        ) or logins.resets_at
+        if logins.all_unroutable():
+            return GeminiView(
+                "signed_out",
+                "usage_history" if has_db_quota else "unknown",
+                False,
+                None,
+                has_db_quota,
+                logins.short,
+                logins.weekly,
+                weekly_resets_at=weekly_resets_at,
+            )
+        if has_db_quota:
+            db_capped = _window_capped(logins.short, now) or _window_capped(logins.weekly, now)
+            hold = "logins_exhausted" if logins.all_out(now) or db_capped else None
+            return GeminiView(
+                "fresh",
+                "usage_history",
+                hold is None,
+                hold,
+                True,
+                logins.short,
+                logins.weekly,
+                weekly_resets_at=weekly_resets_at,
+            )
         hold = "logins_exhausted" if logins.all_out(now) else None
         return GeminiView("unknown", "unknown", False, hold, False, None, None, weekly_resets_at=logins.resets_at)
     vendor = reading.get("vendor") if isinstance(reading.get("vendor"), dict) else {}
     meter = reading.get("meter") if isinstance(reading.get("meter"), dict) else {}
     windows = vendor.get("windows") if vendor.get("reported") and isinstance(vendor.get("windows"), list) else []
-    short = _vendor_window(windows, ("session", "other"), now)
-    weekly = _vendor_window(windows, ("weekly",), now)
+    vendor_short = _vendor_window(windows, ("session", "other"), now)
+    vendor_weekly = _vendor_window(windows, ("weekly",), now)
+    vendor_reported = vendor_short is not None or vendor_weekly is not None
+    short = vendor_short if vendor_short is not None else logins.short
+    weekly = vendor_weekly if vendor_weekly is not None else logins.weekly
+    db_backed = (vendor_short is None and logins.short is not None) or (
+        vendor_weekly is None and logins.weekly is not None
+    )
     reported = short is not None or weekly is not None
     checked_at = parse_time(reading.get("checkedAt"))
     read_at = parse_time(vendor.get("observedAt"))
@@ -158,11 +221,16 @@ def gemini_view(reading: dict[str, Any] | None, now: datetime, logins: GeminiLog
     current = read_at is not None and (
         now - read_at <= VENDOR_CURRENT or last_request is None or last_request < read_at
     )
-    quota_source = ("vendor" if current else "unknown") if reported else "not_reported"
+    if vendor_reported:
+        quota_source = "vendor" if current else ("usage_history" if db_backed else "unknown")
+    elif db_backed:
+        quota_source = "usage_history"
+    else:
+        quota_source = "not_reported"
     meter_ok = meter.get("ok") is True
-    if login in SIGNED_OUT_LOGINS:
+    if login in SIGNED_OUT_LOGINS or logins.all_unroutable():
         state = "signed_out"
-    elif (
+    elif quota_source == "usage_history" or (
         checked_at is not None
         and now - checked_at <= STALE_AFTER
         and (quota_source == "vendor" or (quota_source == "not_reported" and meter_ok))
@@ -170,11 +238,14 @@ def gemini_view(reading: dict[str, Any] | None, now: datetime, logins: GeminiLog
         state = "fresh"
     else:
         state = "stale"
-    capped = any(
-        w is not None and w.used_percent >= 100.0 and (w.resets_at is None or w.resets_at > now)
-        for w in (short, weekly)
-    )
-    hold = _hold(capped, logins, last_request, last_error, now)
+    vendor_capped = _window_capped(vendor_short, now) or _window_capped(vendor_weekly, now)
+    db_capped = not vendor_reported and (_window_capped(short, now) or _window_capped(weekly, now))
+    if vendor_capped:
+        hold = "vendor_cap"
+    elif db_capped:
+        hold = "logins_exhausted"
+    else:
+        hold = _hold(False, logins, last_request, last_error, now)
     return GeminiView(
         state=state,
         quota_source=quota_source,
