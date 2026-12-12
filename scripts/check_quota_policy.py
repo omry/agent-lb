@@ -293,6 +293,12 @@ def check_per_account_missing_resets_and_mirror() -> None:
             ],
         },
     ]
+    weekly = accounts_step1[0]
+    accounts_step1.extend([
+        {**weekly, "id": "empty", "windows": []},
+        {**weekly, "id": "limited", "status": "rate_limited"},
+        {**weekly, "id": "low", "windows": [{"kind": "weekly", "remaining_pct": 4.0}]},
+    ])
     ev1, _trk1, state = evaluate_quota_warning_alerts(
         pools,
         now=now,
@@ -302,7 +308,11 @@ def check_per_account_missing_resets_and_mirror() -> None:
         per_account_providers=("openai",),
     )
     by_key1 = {(e.account_id, e.window, e.kind): e for e in ev1}
-    assert ("seat-pro", "5h", "missing_data") in by_key1, f"Expected missing 5h alert for seat-pro, got {ev1}"
+    assert not any(e.account_id == "seat-pro" for e in ev1)
+    assert ("empty", "5h", "missing_data") in by_key1
+    assert ("empty", "weekly", "missing_data") in by_key1
+    assert ("limited", "5h", "missing_data") in by_key1
+    assert by_key1[("low", "weekly", "threshold")].is_downgrade
     assert ("seat-personal", "5h", "threshold") in by_key1, f"Expected 5h alert for seat-personal, got {ev1}"
     assert ("seat-personal", "weekly", "threshold") in by_key1, f"Expected weekly alert for seat-personal, got {ev1}"
     assert by_key1[("seat-personal", "5h", "threshold")].tier_pct == 25

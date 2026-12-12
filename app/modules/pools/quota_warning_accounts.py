@@ -142,6 +142,15 @@ def evaluate_account_quota_warnings(
                     windows_by_kind[kind] = item
 
         expected = _expected_windows(provider, windows_by_kind)
+        if (
+            provider == "openai"
+            and status == "active"
+            and account.get("usable", True)
+            and not stale
+            and "5h" not in windows_by_kind
+            and isinstance(windows_by_kind.get("weekly", {}).get("remaining_pct"), (int, float))
+        ):
+            expected = ["weekly"]
         if not expected:
             continue
 
