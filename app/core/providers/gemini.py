@@ -9,7 +9,6 @@ from app.core.auth.exchange_phase import ExchangePhase
 from app.core.auth.refresh import RefreshError, TokenRefreshResult
 from app.core.clients.google_oauth import (
     google_client_credentials,
-    google_client_id,
     google_identity,
     refresh_google_access_token,
 )
@@ -37,7 +36,7 @@ class GeminiProvider:
         settings = get_settings()
         return ProviderOAuthConfig(
             auth_base_url=settings.gemini_oauth_authorize_url,
-            client_id=google_client_id(),
+            client_id=google_client_credentials().client_id,
             redirect_uri=settings.gemini_oauth_redirect_uri,
             scope=settings.gemini_oauth_scope,
             originator=None,

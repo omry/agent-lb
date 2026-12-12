@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import JSONResponse
@@ -10,7 +11,6 @@ from app.core.clients.oauth import OAuthError
 from app.core.config.settings import get_settings
 from app.core.errors import dashboard_error
 from app.core.exceptions import DashboardConflictError
-from app.core.providers import OPENAI_PROVIDER_NAME, get_provider
 from app.dependencies import OauthContext, get_oauth_context
 from app.modules.oauth.schemas import (
     ManualCallbackRequest,
@@ -44,8 +44,10 @@ def _require_oauth_owner() -> None:
 
 
 @router.get("/config", response_model=OauthConfigResponse)
-async def oauth_config() -> OauthConfigResponse:
-    return OauthConfigResponse(callback_url=get_provider(OPENAI_PROVIDER_NAME).oauth_config().redirect_uri)
+async def oauth_config(provider: Literal["openai", "gemini"] = "openai") -> OauthConfigResponse:
+    settings = get_settings()
+    callback_url = settings.gemini_oauth_redirect_uri if provider == "gemini" else settings.oauth_redirect_uri
+    return OauthConfigResponse(callback_url=callback_url)
 
 
 @router.post("/start", response_model=OauthStartResponse)
