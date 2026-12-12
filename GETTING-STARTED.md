@@ -104,6 +104,22 @@ scripts/openai-auth.sh start
 
 Open the printed URL in a browser on the same machine as the server; the callback completes automatically on `http://localhost:1455`.
 
+For a local container deployment, publish callback port 1455 to the host, for
+example `-p 127.0.0.1:1455:1455`. Leave `AGENT_LB_OAUTH_CALLBACK_HOST` unset to
+use the container default (`0.0.0.0`), or set it explicitly to that value. A
+listener bound to `127.0.0.1` inside the container cannot receive published-port
+traffic. Host port 1455 must be free; publishing only the dashboard port does
+not make the callback reachable.
+
+If the browser runs on a different machine from the server, its `localhost`
+points to the browser's machine. Use the dashboard's manual callback field to
+submit the full redirected URL when automatic completion is unavailable.
+
+For OpenAI browser login, expand **Advanced** to change the optional callback
+URL for that sign-in. It is prefilled with the server's configured URL; clearing
+it uses the server default. A custom URL must be accepted by OpenAI and route to
+the existing callback listener. It does not change the listener's address or port.
+
 ### Probe Connected Accounts
 
 Verify both credentials and subscription access with a live probe:

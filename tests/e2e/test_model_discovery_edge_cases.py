@@ -296,7 +296,7 @@ async def test_session_route_api_key_scope_and_non_model_403_404_guards(
                 {"error": {"code": 403, "message": "The caller does not have permission.", "status": "PERMISSION_DENIED"}},
                 status=403,
             )
-        if gem_mode == "model_404_on_a" and auth == "Bearer tok-gem-a":
+        if gem_mode == "model_404_on_first" and auth == gem_routed[0][0]:
             return web.json_response(
                 {"error": {"code": 404, "message": f"models/{model} is not found.", "status": "NOT_FOUND"}},
                 status=404,
@@ -417,7 +417,7 @@ async def test_session_route_api_key_scope_and_non_model_403_404_guards(
         assert get_gemini_model_registry().is_account_eligible_for_model("acc_gem_a", "gemini-4-neon")
         assert get_gemini_model_registry().is_account_eligible_for_model("acc_gem_b", "gemini-4-neon")
 
-        gem_mode = "model_404_on_a"
+        gem_mode = "model_404_on_first"
         gem_routed.clear()
         reset_gemini_model_discovery_state()
         resp_gem_404 = await e2e_client.post(
@@ -426,8 +426,13 @@ async def test_session_route_api_key_scope_and_non_model_403_404_guards(
             json={"contents": [{"role": "user", "parts": [{"text": "hi"}]}]},
         )
         assert resp_gem_404.status_code == 200, resp_gem_404.text
-        assert resp_gem_404.json()["candidates"][0]["content"]["parts"][0]["text"] == "ok:Bearer tok-gem-b"
-        assert not get_gemini_model_registry().is_account_eligible_for_model("acc_gem_a", "gemini-4-neon")
+        assert len(gem_routed) == 2
+        assert {auth for auth, _ in gem_routed} == {"Bearer tok-gem-a", "Bearer tok-gem-b"}
+        rejected_auth = gem_routed[0][0]
+        accepted_auth = gem_routed[1][0]
+        assert resp_gem_404.json()["candidates"][0]["content"]["parts"][0]["text"] == f"ok:{accepted_auth}"
+        rejected_account = "acc_gem_a" if rejected_auth == "Bearer tok-gem-a" else "acc_gem_b"
+        assert not get_gemini_model_registry().is_account_eligible_for_model(rejected_account, "gemini-4-neon")
 
         anth_mode = "non_model_404"
         anth_routed.clear()
