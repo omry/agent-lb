@@ -23,16 +23,11 @@ from app.core.usage.logs import RequestLogLike, calculated_cost_from_log
 from app.core.utils.client_session import (  # noqa: I001  # fmt: skip
     FACTORY_ATTRIBUTION,
     FactoryAttribution,
-    get_caller_seat,
-    get_client_session_id,
-    get_dispatch_id,
-    get_job_id,
-    get_lane,
-    get_room,
-    get_task_class,
-    get_thread_id,
+    RequestAttribution,
+    get_request_attribution,
 )
 from app.core.utils.request_id import get_request_id
+from app.core.utils.task_class import normalize_task_class
 from app.core.utils.time import utcnow
 from app.db.models import Account
 from app.db.request_models import RequestKind, RequestLog
@@ -151,6 +146,7 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
         cache_read_tokens: int | None = None,
         identity: RequestIdentity | None = None,
         factory_attribution: FactoryAttribution | None = None,
+        request_attribution: RequestAttribution | None = None,
         unified_5h_utilization: float | None = None,
         unified_7d_utilization: float | None = None,
         unified_headers: dict[str, str] | None = None,
@@ -170,6 +166,7 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
             error_code = error_code or upstream_error_code
         caller = identity_for_log(identity)
         factory = factory_attribution if factory_attribution is not None else FACTORY_ATTRIBUTION.get()
+        attribution = request_attribution if request_attribution is not None else get_request_attribution()
         async with sqlite_writer_section(self._session):
             resolved_request_id = request_id or get_request_id() or str(uuid4())
             resolved_plan_type = plan_type
@@ -187,22 +184,22 @@ class RequestLogsRepository(RequestLogAggregates, RequestLogQueries):
                 "provider": provider,
                 "api_key_id": api_key_id,
                 "session_id": session_id,
-                "client_session_id": get_client_session_id() or client_session_id,
+                "client_session_id": attribution.client_session_id or client_session_id,
                 "caller_user": caller.caller_user,
                 "caller_user_source": caller.caller_user_source,
                 "caller_machine": caller.caller_machine,
                 "caller_machine_source": caller.caller_machine_source,
-                "caller_seat": get_caller_seat(),
+                "caller_seat": attribution.caller_seat,
                 "factory_project": factory.project,
                 "factory_owner": factory.owner,
                 "factory_host": factory.host,
                 "factory_job": factory.job,
-                "room": get_room(),
-                "lane": get_lane(),
-                "thread_id": get_thread_id(),
-                "task_class": get_task_class(),
-                "job_id": get_job_id(),
-                "dispatch_id": get_dispatch_id(),
+                "room": attribution.room,
+                "lane": attribution.lane,
+                "thread_id": attribution.thread_id,
+                "task_class": normalize_task_class(attribution.task_class),
+                "job_id": attribution.job_id,
+                "dispatch_id": attribution.dispatch_id,
                 "unified_5h_utilization": unified_5h_utilization,
                 "unified_7d_utilization": unified_7d_utilization,
                 "unified_headers": unified_headers,

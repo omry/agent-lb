@@ -204,18 +204,26 @@ async def release_upstream_response(resp: object) -> None:
         await released
 
 
+_NO_XHIGH_ANTHROPIC_MODEL = re.compile(r"^claude-(?:fable-5-[12]|mythos-5-[12]|opus-5-5)(?:\[[0-9a-z]+\])?$")
+
+
 def anthropic_reasoning_effort(payload: AnthropicMessageRequest) -> str:
+    no_xhigh = bool(_NO_XHIGH_ANTHROPIC_MODEL.match(payload.model.strip().lower()))
     output_config = (payload.model_extra or {}).get("output_config")
     effort = output_config.get("effort") if isinstance(output_config, dict) else None
-    if isinstance(effort, str) and effort in {"low", "medium", "high", "xhigh", "max"}:
-        return effort
+    if isinstance(effort, str):
+        lowered = effort.strip().lower()
+        if lowered == "xhigh" and no_xhigh:
+            return "high"
+        if lowered in {"low", "medium", "high", "xhigh", "max"}:
+            return lowered
     thinking = payload.thinking or {}
     budget = thinking.get("budget_tokens")
     if thinking.get("type") == "enabled" and isinstance(budget, int) and not isinstance(budget, bool):
         for threshold, band in ((4000, "low"), (16000, "medium"), (32000, "high")):
             if budget < threshold:
                 return band
-        return "xhigh"
+        return "high" if no_xhigh else "xhigh"
     return "none"
 
 

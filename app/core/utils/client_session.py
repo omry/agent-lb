@@ -7,6 +7,8 @@ from dataclasses import dataclass
 
 from starlette.types import Scope
 
+from app.core.utils.task_class import normalize_task_class
+
 _CLIENT_SESSION_HEADERS = (b"session-id", b"session_id", b"x-codex-session-id", b"x-claude-code-session-id")
 _MAX_LENGTH = 128
 
@@ -160,6 +162,31 @@ _SESSION_ATTRIBUTION: OrderedDict[str, tuple[str | None, str | None, str | None,
 _SESSION_ATTRIBUTION_LIMIT = 4096
 
 
+@dataclass(frozen=True, slots=True)
+class RequestAttribution:
+    client_session_id: str | None = None
+    caller_seat: str | None = None
+    room: str | None = None
+    lane: str | None = None
+    thread_id: str | None = None
+    task_class: str | None = None
+    job_id: str | None = None
+    dispatch_id: str | None = None
+
+
+def get_request_attribution() -> RequestAttribution:
+    return RequestAttribution(
+        client_session_id=_CLIENT_SESSION_ID.get(),
+        caller_seat=_CALLER_SEAT.get(),
+        room=_ROOM.get(),
+        lane=_LANE.get(),
+        thread_id=_THREAD.get(),
+        task_class=_TASK_CLASS.get(),
+        job_id=_JOB.get(),
+        dispatch_id=_DISPATCH_ID.get(),
+    )
+
+
 def get_lane() -> str | None:
     return _LANE.get()
 
@@ -221,7 +248,7 @@ def set_attribution_from_scope(
 ) -> tuple[Token[str | None], Token[str | None], Token[str | None], Token[str | None]]:
     headers = dict(scope.get("headers") or ())
     thread = _header_value(headers, _THREAD_HEADER, _THREAD_RE)
-    task_class = _header_value(headers, _INTENT_HEADER, _TASK_CLASS_RE, lower=True)
+    task_class = normalize_task_class(_header_value(headers, _INTENT_HEADER, _TASK_CLASS_RE, lower=True))
     lane = _header_value(headers, _LANE_HEADER, _LANE_RE)
     job = _header_value(headers, _JOB_HEADER, _JOB_RE)
     session = get_client_session_id()

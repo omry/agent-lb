@@ -7,6 +7,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.utils.task_class import normalize_task_class
 from app.core.utils.time import to_utc_naive, utcnow
 from app.db.federation_models import FederationUsageDaily
 from app.db.models import Account
@@ -180,7 +181,7 @@ class FederationUsageRepository:
                     job_id=row.job_id,
                     lane=row.lane,
                     thread_id=row.thread_id,
-                    task_class=row.task_class,
+                    task_class=normalize_task_class(row.task_class),
                     unified_5h_utilization=row.unified_5h_utilization,
                     unified_7d_utilization=row.unified_7d_utilization,
                     request_id=row.request_id,

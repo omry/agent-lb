@@ -119,3 +119,169 @@ def test_schema_drift_fails_loudly_and_posts_nothing(statev2: Path, tmp_path: Pa
     assert done.returncode == 3
     assert "driver" in done.stderr
     assert sink.bodies == []
+
+
+def test_collector_splits_hard_floor_vs_hygiene_and_codex_parity(statev2: Path, tmp_path: Path, sink: Sink) -> None:
+    connection = sqlite3.connect(statev2)
+    connection.executescript(
+        """
+        CREATE TABLE orchestration_v2_projection_runs (
+            run_id TEXT PRIMARY KEY,
+            thread_id TEXT,
+            ordinal INTEGER,
+            provider TEXT,
+            provider_instance_id TEXT,
+            status TEXT,
+            requested_at TEXT,
+            completed_at TEXT,
+            payload_json TEXT
+        );
+        CREATE TABLE orchestration_v2_projection_provider_turns (
+            thread_id TEXT,
+            run_attempt_id TEXT,
+            ordinal INTEGER,
+            payload_json TEXT
+        );
+        CREATE TABLE orchestration_v2_projection_turn_items (
+            run_id TEXT,
+            type TEXT,
+            status TEXT,
+            payload_json TEXT
+        );
+        """
+    )
+    now_iso = "2026-12-12T10:00:00.000Z"
+    runs = [
+        (
+            "run-codex-1",
+            "mcp:aaaa",
+            1,
+            "codex",
+            "codex",
+            "completed",
+            now_iso,
+            now_iso,
+            json.dumps({"modelSelection": {"model": "gpt-6.3-astra"}, "taskClass": "implementation"}),
+        ),
+        (
+            "run-claude-1",
+            "mcp:dddd",
+            1,
+            "claudeAgent",
+            "claudeAgent",
+            "completed",
+            now_iso,
+            now_iso,
+            json.dumps({"modelSelection": {"model": "claude-opus-5-5"}, "taskClass": "review_judge"}),
+        ),
+    ]
+    connection.executemany(
+        "INSERT INTO orchestration_v2_projection_runs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        runs,
+    )
+    items = [
+        (
+            "run-codex-1",
+            "command_execution",
+            "completed",
+            json.dumps({"input": "/bin/bash -lc 'pytest -q'", "exitCode": 0, "output": "ok"}),
+        ),
+        (
+            "run-codex-1",
+            "command_execution",
+            "completed",
+            json.dumps({"input": "/bin/bash -lc 'rg BLOCKED app/'", "exitCode": 0, "output": "BLOCKED (floor: secrets)"}),
+        ),
+        (
+            "run-codex-1",
+            "command_execution",
+            "completed",
+            json.dumps(
+                {
+                    "input": "/bin/bash -lc 'find /'",
+                    "exitCode": 2,
+                    "output": "tool call denied by pre-tool hook: rails-gate wide_scan_guard: BLOCKED (floor: secrets and protected credentials)",
+                }
+            ),
+        ),
+        (
+            "run-codex-1",
+            "command_execution",
+            "failed",
+            json.dumps(
+                {
+                    "input": "/bin/bash -lc 'pkill -f foo'",
+                    "exitCode": 2,
+                    "output": "tool call denied by pre-tool hook: rails-gate user_manager_guard: use systemctl",
+                }
+            ),
+        ),
+        (
+            "run-codex-1",
+            "dynamic_tool",
+            "failed",
+            json.dumps(
+                {
+                    "toolName": "rails.rails_call",
+                    "output": [{"type": "text", "text": "cite_missing: send_email touches the people floor"}],
+                }
+            ),
+        ),
+        (
+            "run-claude-1",
+            "command_execution",
+            "failed",
+            json.dumps(
+                {
+                    "input": "./check --changed",
+                    "exitCode": 1,
+                    "output": "PreToolUse:Bash hook error: rails-gate merge_gate_guard: not ready",
+                }
+            ),
+        ),
+        (
+            "run-claude-1",
+            "command_execution",
+            "failed",
+            json.dumps(
+                {
+                    "input": "git push --force",
+                    "exitCode": 2,
+                    "output": 'BLOCKED: kept floor "git": force push refused',
+                }
+            ),
+        ),
+    ]
+    connection.executemany(
+        "INSERT INTO orchestration_v2_projection_turn_items VALUES (?, ?, ?, ?)",
+        items,
+    )
+    connection.commit()
+    connection.close()
+
+    res = collect(
+        "--host",
+        "studio",
+        "--db",
+        str(statev2),
+        "--state",
+        str(tmp_path / "s.json"),
+        "--base-url",
+        sink.url,
+        "--full",
+    )
+    assert res.returncode == 0, res.stderr
+    runs_by_id = {row["runId"]: row for body in sink.bodies for row in body.get("runs", [])}
+    codex_run = runs_by_id["run-codex-1"]
+    assert codex_run["taskClass"] == "daily_coord_exec"
+    assert codex_run["verificationChecks"] == 1
+    assert codex_run["verificationPassed"] == 1
+    assert codex_run["hardFloorHits"] == 2
+    assert codex_run["hygieneBlocks"] == 1
+
+    claude_run = runs_by_id["run-claude-1"]
+    assert claude_run["taskClass"] == "review_eval_judge"
+    assert claude_run["verificationChecks"] == 1
+    assert claude_run["verificationPassed"] == 0
+    assert claude_run["hardFloorHits"] == 1
+    assert claude_run["hygieneBlocks"] == 1

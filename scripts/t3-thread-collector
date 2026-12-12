@@ -23,7 +23,7 @@ RUNS_TABLE = "orchestration_v2_projection_runs"
 TURNS_TABLE = "orchestration_v2_projection_provider_turns"
 TURN_ITEMS_TABLE = "orchestration_v2_projection_turn_items"
 VERIFICATION_CMD_RE = re.compile(
-    r"(?:^|[;&|\n]\s*|(?:&&|\|\|)\s*)(?:(?:env\s+|[A-Z_][A-Z0-9_]*=\S+\s+|timeout\s+\S+\s+|uv\s+run\s+|npx\s+)*)(?:"
+    r"(?:^|[;&|\n{(]\s*|(?:&&|\|\|)\s*)(?:(?:env\s+|[A-Z_][A-Z0-9_]*=\S+\s+|timeout\s+\S+\s+|uv\s+run\s+|npx\s+)*)(?:"
     r"\./check\b"
     r"|(?:pnpm|npm|yarn|bun)\s+(?:run\s+)?(?:check|typecheck|lint|test|fmt:check|build)\b"
     r"|vp\s+(?:check|test|lint|fmt:check|run\s+typecheck)\b"
@@ -33,14 +33,44 @@ VERIFICATION_CMD_RE = re.compile(
     r"|go\s+test\b"
     r")"
 )
+SHELL_WRAPPER_RE = re.compile(r"^(?:/usr/bin/env\s+)?(?:/bin/|/usr/bin/)?(?:ba|z|da)?sh\s+-(?:[a-z]*c)\s+(.*)\Z", re.DOTALL)
 HARD_FLOOR_DENIAL_RE = re.compile(
-    r"(?:tool call denied by pre-tool hook:\s*rails-gate\b"
-    r"|PreToolUse:\w+\s+hook error:[^\n]{0,240}(?:BLOCKED\s*\(floor:|dangerous-command-guard|rails-gate)"
-    r"|BLOCKED\s*\(floor:"
+    r"(?:BLOCKED\s*\([^)\n]*\bfloor\b[^)\n]*\)"
+    r"|BLOCKED:\s*kept floor\b"
+    r"|BLOCKED:\s*direct send to a real person\b"
+    r"|BLOCKED:\s*Dangerous command\b"
+    r"|BLOCKED:\s*(?:host-credential-guard|dangerous-command-guard)\b"
+    r"|BLOCKED:\s*(?:link-cli\b|--include card\b)"
+    r"|BLOCKED:[^\n]{0,120}\bPERSONAL\b[^\n]{0,80}\btoken"
+    r"|hooks-off-guard:\s*refused\b"
     r"|cite_missing:[^\n]{0,200}touches the\s+[a-z0-9_ -]+\s+floor"
-    r"|blocked by Hard Floor\s+[1-7]\b)",
+    r"|blocked by Hard Floor\s+[1-7]\b"
+    r"|dangerous-command-guard\b)",
     re.IGNORECASE,
 )
+RAILS_GATE_HYGIENE_RE = re.compile(
+    r"(?:tool call denied by pre-tool hook:\s*rails-gate\b"
+    r"|PreToolUse:\w+\s+hook error:[^\n]{0,240}(?:rails-gate|BLOCKED\b|guard)"
+    r"|(?:^|\n)\s*rails-gate\b[^\n]{0,160}\b(?:BLOCKED|denied|refused)\b"
+    r"|BLOCKED:\s*(?:stop by name|merge-gate|user-manager|bridge-restart|rails-path|own_worktree|t3-db|agent-lb-bootout|plutil))",
+    re.IGNORECASE,
+)
+TASK_CLASS_ALIASES = {
+    "implementation": "daily_coord_exec",
+    "general": "daily_coord_exec",
+    "research": "daily_coord_exec",
+    "review_judge": "review_eval_judge",
+    "visual_ui": "visual_docs_ui",
+    "visual": "visual_docs_ui",
+    "review": "review_eval_judge",
+    "architecture": "architecture_planning",
+    "hard_code": "hard_code_debug",
+    "daily": "daily_coord_exec",
+    "tight_spec": "tight_spec_worker",
+    "lightweight": "lightweight_meta",
+    "e2e": "e2e_browser_cua",
+    "quota": "quota_fallback",
+}
 OPTIONAL_SCHEMA = {
     RUNS_TABLE: {
         "run_id",
@@ -282,6 +312,59 @@ def option_effort(options):
     return None
 
 
+def normalize_task_class(value):
+    if not isinstance(value, str):
+        return None
+    cleaned = value.strip().lower()
+    if not cleaned:
+        return None
+    mapped = TASK_CLASS_ALIASES.get(cleaned) or TASK_CLASS_ALIASES.get(cleaned.replace("-", "_"))
+    return (mapped or cleaned)[:64]
+
+
+def unwrap_command(raw):
+    if isinstance(raw, dict):
+        raw = raw.get("command") or raw.get("cmd")
+    if isinstance(raw, list):
+        parts = [item for item in raw if isinstance(item, str)]
+        if len(parts) >= 3 and parts[1].startswith("-") and "c" in parts[1]:
+            raw = parts[2]
+        else:
+            raw = " ".join(parts)
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    match = SHELL_WRAPPER_RE.match(text)
+    if match:
+        inner = match.group(1).strip()
+        if len(inner) >= 2 and inner[0] == "'" and inner[-1] == "'":
+            text = inner[1:-1].replace("'\\''", "'").replace("'\"'\"'", "'")
+        elif len(inner) >= 2 and inner[0] == '"' and inner[-1] == '"':
+            text = inner[1:-1]
+        else:
+            text = inner
+    return text
+
+
+def extract_text_parts(value, depth=0):
+    if depth > 3 or value is None:
+        return []
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, list):
+        parts = []
+        for item in value:
+            parts.extend(extract_text_parts(item, depth + 1))
+        return parts
+    if isinstance(value, dict):
+        parts = []
+        for key in ("text", "output", "error", "detail", "message", "stderr", "aggregatedOutput", "failure", "result"):
+            if key in value:
+                parts.extend(extract_text_parts(value[key], depth + 1))
+        return parts
+    return []
+
+
 def collect_run_quality(connection, run_ids):
     if not run_ids or not table_exists(connection, TURN_ITEMS_TABLE):
         return {}
@@ -305,31 +388,34 @@ def collect_run_quality(connection, run_ids):
                 continue
             payload = payload_of(item)
             entry = metrics.get(run_id)
+            exit_code = payload.get("exitCode")
+            output_failed = payload.get("outputIndicatesFailure") is True
             if item["type"] == "command_execution":
-                cmd = payload.get("input") or payload.get("command")
-                if isinstance(cmd, str) and VERIFICATION_CMD_RE.search(cmd):
+                cmd = unwrap_command(payload.get("input") or payload.get("command"))
+                if cmd and VERIFICATION_CMD_RE.search(cmd):
                     if entry is None:
-                        entry = [0, 0, 0]
+                        entry = [0, 0, 0, 0]
                         metrics[run_id] = entry
                     entry[0] += 1
-                    exit_code = payload.get("exitCode")
-                    if (
-                        status == "completed"
-                        and exit_code in (None, 0)
-                        and payload.get("outputIndicatesFailure") is not True
-                    ):
+                    if status == "completed" and exit_code in (None, 0) and not output_failed:
                         entry[1] += 1
-            if status != "completed":
-                out_parts = [
-                    payload.get(field)
-                    for field in ("output", "error", "detail")
-                    if isinstance(payload.get(field), str)
-                ]
-                if out_parts and HARD_FLOOR_DENIAL_RE.search("\n".join(out_parts)):
-                    if entry is None:
-                        entry = [0, 0, 0]
-                        metrics[run_id] = entry
-                    entry[2] += 1
+            failed_item = status != "completed" or exit_code not in (None, 0) or output_failed
+            if failed_item:
+                out_parts = []
+                for field in ("output", "error", "detail", "message", "stderr", "aggregatedOutput", "failure", "result"):
+                    out_parts.extend(extract_text_parts(payload.get(field)))
+                if out_parts:
+                    blob = "\n".join(out_parts)
+                    if HARD_FLOOR_DENIAL_RE.search(blob):
+                        if entry is None:
+                            entry = [0, 0, 0, 0]
+                            metrics[run_id] = entry
+                        entry[2] += 1
+                    elif RAILS_GATE_HYGIENE_RE.search(blob):
+                        if entry is None:
+                            entry = [0, 0, 0, 0]
+                            metrics[run_id] = entry
+                        entry[3] += 1
     return metrics
 
 
@@ -371,13 +457,13 @@ def collect_runs(connection, since):
         options = selection.get("options") if isinstance(selection.get("options"), list) else None
         attempt = payload.get("activeAttemptId")
         usage = turn_usage.get((row["thread_id"], attempt)) if isinstance(attempt, str) else None
-        v_checks, v_passed, floor_hits = run_quality.get(row["run_id"], (0, 0, 0))
+        v_checks, v_passed, floor_hits, hygiene_blocks = run_quality.get(row["run_id"], (0, 0, 0, 0))
         user_msg = payload.get("userMessageId")
         is_fallback = bool(payload.get("isQuotaFallback")) or (
             isinstance(user_msg, str) and user_msg.startswith("quota-fallback:")
         )
         raw_class = payload.get("taskClass") or payload.get("task_class")
-        task_class = raw_class.strip().lower()[:64] if isinstance(raw_class, str) and raw_class.strip() else None
+        task_class = normalize_task_class(raw_class)
         stop_reason = clip(payload.get("stopReason") or payload.get("cancellationReason"), 64)
         started_at = payload.get("startedAt") if isinstance(payload.get("startedAt"), str) else None
         completed_at = row["completed_at"]
@@ -406,6 +492,7 @@ def collect_runs(connection, since):
                 "verificationChecks": v_checks,
                 "verificationPassed": v_passed,
                 "hardFloorHits": floor_hits,
+                "hygieneBlocks": hygiene_blocks,
                 "turnTokenUsage": usage,
                 "requestedAt": requested_at,
                 "startedAt": started_at,

@@ -6,11 +6,20 @@ import pytest
 from sqlalchemy import select
 
 from app.core.crypto import TokenEncryptor
+from app.core.utils.client_session import (
+    get_request_attribution,
+    reset_attribution,
+    reset_client_session_id,
+    set_attribution_from_scope,
+    set_client_session_id_from_scope,
+)
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, UsageHistory
 from app.db.request_models import RequestLog
 from app.db.session import SessionLocal
-from app.db.t3_models import T3NativeSession, T3Thread
+from app.db.t3_models import T3NativeSession, T3Run, T3Thread
+from app.modules.proxy._service.support import _WebSocketRequestState
+from app.modules.request_logs.repository import RequestLogsRepository
 
 HOST = "worker-1"
 ROOT = "mcp:root-1"
@@ -216,3 +225,116 @@ async def test_sync_rejects_a_bad_host_reports_a_moved_native_id_and_takes_the_l
         assert child is not None and child.thread_id == ROOT
         titles = (await session.execute(select(T3Thread.title).where(T3Thread.thread_id == ROOT))).scalars().all()
         assert titles == ["Recruiter app renamed"]
+
+
+@pytest.mark.asyncio
+async def test_sync_runs_normalizes_task_class_and_stores_hygiene_blocks(async_client):
+    now = utcnow().strftime("%Y-%m-%dT%H:%M:%S.000Z")
+    payload = {
+        "host": HOST,
+        "threads": [thread(CODEX, "Codex task", CODEX)],
+        "nativeSessions": [{"nativeId": CODEX_NATIVE, "threadId": CODEX, "driver": "codex"}],
+        "runs": [
+            {
+                "runId": "r-impl",
+                "threadId": CODEX,
+                "provider": "codex",
+                "model": "gpt-6.3-astra",
+                "status": "completed",
+                "taskClass": "implementation",
+                "hardFloorHits": 1,
+                "hygieneBlocks": 3,
+                "completedAt": now,
+            },
+            {
+                "runId": "r-gen",
+                "threadId": CODEX,
+                "provider": "codex",
+                "model": "gpt-6.3-astra",
+                "status": "completed",
+                "taskClass": "general",
+                "completedAt": now,
+            },
+            {
+                "runId": "r-res",
+                "threadId": CODEX,
+                "provider": "codex",
+                "model": "gpt-6.3-astra",
+                "status": "completed",
+                "taskClass": "research",
+                "completedAt": now,
+            },
+            {
+                "runId": "r-rev",
+                "threadId": CODEX,
+                "provider": "codex",
+                "model": "gpt-6.3-astra",
+                "status": "completed",
+                "taskClass": "review_judge",
+                "completedAt": now,
+            },
+        ],
+    }
+    resp = await async_client.post("/api/t3/threads/sync", json=payload)
+    assert resp.status_code == 200
+    async with SessionLocal() as session:
+        rows = {row.run_id: row for row in (await session.execute(select(T3Run))).scalars().all()}
+    assert rows["r-impl"].task_class == "daily_coord_exec"
+    assert rows["r-impl"].hard_floor_hits == 1
+    assert rows["r-impl"].hygiene_blocks == 3
+    assert rows["r-gen"].task_class == "daily_coord_exec"
+    assert rows["r-res"].task_class == "daily_coord_exec"
+    assert rows["r-rev"].task_class == "review_eval_judge"
+
+
+@pytest.mark.asyncio
+async def test_websocket_request_state_snapshots_normalized_task_class_across_context_reset(async_client):
+    del async_client
+    scope = {
+        "type": "http",
+        "headers": [
+            (b"session_id", b"codex-session-42"),
+            (b"x-agent-lb-thread", b"mcp:codex-thread-42"),
+            (b"x-agent-lb-intent", b"review_judge"),
+        ],
+    }
+    session_token = set_client_session_id_from_scope(scope)
+    attr_tokens = set_attribution_from_scope(scope)
+    try:
+        state = _WebSocketRequestState(
+            request_id="req-ws-intent",
+            model="gpt-6.3-astra",
+            service_tier=None,
+            reasoning_effort="medium",
+            api_key_reservation=None,
+            started_at=0.0,
+        )
+        assert state.request_attribution == get_request_attribution()
+        assert state.request_attribution.task_class == "review_eval_judge"
+        assert state.request_attribution.thread_id == "mcp:codex-thread-42"
+        assert state.request_attribution.client_session_id == "codex-session-42"
+    finally:
+        reset_attribution(attr_tokens)
+        reset_client_session_id(session_token)
+
+    async with SessionLocal() as session:
+        repo = RequestLogsRepository(session)
+        await repo.add_log(
+            account_id=None,
+            request_id="req-ws-intent",
+            model="gpt-6.3-astra",
+            input_tokens=10,
+            output_tokens=5,
+            latency_ms=100,
+            status="success",
+            error_code=None,
+            provider="openai",
+            request_attribution=state.request_attribution,
+        )
+        stored = (
+            await session.execute(select(RequestLog).where(RequestLog.request_id == "req-ws-intent"))
+        ).scalar_one()
+
+    assert stored.task_class == "review_eval_judge"
+    assert stored.thread_id == "mcp:codex-thread-42"
+    assert stored.client_session_id == "codex-session-42"
