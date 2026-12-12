@@ -62,6 +62,35 @@ def format_duration_plain(seconds: float) -> str:
     return f"{days}d {rem_hours}h" if rem_hours else f"{days}d"
 
 
+def compute_account_burn_rate_pct_per_hour(
+    rows: Sequence[UsageHistorySnapshot] | None,
+    *,
+    min_span_seconds: float = 300.0,
+) -> float | None:
+    if not rows or len(rows) < 2:
+        return None
+    ordered = sorted(rows, key=lambda item: (item.recorded_at, item.id))
+    segment: list[UsageHistorySnapshot] = [ordered[0]]
+    for row in ordered[1:]:
+        prev = segment[-1]
+        reset_changed = (
+            row.reset_at is not None
+            and prev.reset_at is not None
+            and abs(float(row.reset_at) - float(prev.reset_at)) > 300.0
+        )
+        if reset_changed or row.used_percent < prev.used_percent - 0.5:
+            segment = [row]
+        else:
+            segment.append(row)
+    if len(segment) < 2:
+        return None
+    span = (utc_dt(segment[-1].recorded_at) - utc_dt(segment[0].recorded_at)).total_seconds()
+    if span < min_span_seconds:
+        return None
+    delta_used = max(0.0, float(segment[-1].used_percent) - float(segment[0].used_percent))
+    return round((delta_used / span) * 3600.0, 2)
+
+
 def compute_pool_burn_rate_pct_per_hour(
     snapshots_by_account: Mapping[str, Sequence[UsageHistorySnapshot]],
     routable_account_ids: Sequence[str],
@@ -71,33 +100,14 @@ def compute_pool_burn_rate_pct_per_hour(
     if not routable_account_ids:
         return None
     seat_rates: list[float] = []
-    valid_seats = 0
     for account_id in routable_account_ids:
-        rows = snapshots_by_account.get(account_id)
-        if not rows or len(rows) < 2:
-            continue
-        ordered = sorted(rows, key=lambda item: (item.recorded_at, item.id))
-        segment: list[UsageHistorySnapshot] = [ordered[0]]
-        for row in ordered[1:]:
-            prev = segment[-1]
-            reset_changed = (
-                row.reset_at is not None
-                and prev.reset_at is not None
-                and abs(float(row.reset_at) - float(prev.reset_at)) > 300.0
-            )
-            if reset_changed or row.used_percent < prev.used_percent - 0.5:
-                segment = [row]
-            else:
-                segment.append(row)
-        if len(segment) < 2:
-            continue
-        span = (utc_dt(segment[-1].recorded_at) - utc_dt(segment[0].recorded_at)).total_seconds()
-        if span < min_span_seconds:
-            continue
-        valid_seats += 1
-        delta_used = max(0.0, float(segment[-1].used_percent) - float(segment[0].used_percent))
-        seat_rates.append((delta_used / span) * 3600.0)
-    if valid_seats == 0:
+        rate = compute_account_burn_rate_pct_per_hour(
+            snapshots_by_account.get(account_id),
+            min_span_seconds=min_span_seconds,
+        )
+        if rate is not None:
+            seat_rates.append(rate)
+    if not seat_rates:
         return None
     return round(sum(seat_rates) / len(routable_account_ids), 2)
 
@@ -155,10 +165,19 @@ def format_quota_warning_message(
     eta_to_floor_seconds: float | None,
     resets_at: datetime | None,
     resets_in_seconds: int | None,
+    window: str = "weekly",
+    subject_label: str | None = None,
+    reset_estimated: bool = False,
 ) -> str:
     label = _provider_label(provider)
+    subject = f"{label} ({subject_label})" if subject_label else label
+    window_label = "5-hour" if window == "5h" else window
     floor_int = int(round(floor_pct))
-    reset_text = f"resets {_format_et_reset(resets_at)}" if resets_at is not None else None
+    if resets_at is not None:
+        reset_prefix = "est. resets" if reset_estimated else "resets"
+        reset_text = f"{reset_prefix} {_format_et_reset(resets_at)}"
+    else:
+        reset_text = "reset time unavailable"
     has_pace = burn_rate_pct_per_hour is not None and burn_rate_pct_per_hour >= _MIN_BURN_RATE_PCT_PER_HOUR
     pace_text = f"burning {burn_rate_pct_per_hour:.1f}%/hr" if has_pace and burn_rate_pct_per_hour is not None else None
 
@@ -166,33 +185,30 @@ def format_quota_warning_message(
         parts = [f"at or below {floor_int}%"]
         if pace_text:
             parts.append(pace_text)
-        if reset_text:
-            parts.append(reset_text)
+        parts.append(reset_text)
         detail = "; ".join(parts)
-        if provider == "gemini":
+        if provider == "gemini" and subject_label is None and window == "weekly":
             return (
-                f"{label} weekly quota hit {remaining_pct:.1f}% remaining ({detail}). "
+                f"{subject} {window_label} quota hit {remaining_pct:.1f}% remaining ({detail}). "
                 "Background jobs are now auto-downgrading while interactive chats stay at full quality."
             )
         return (
-            f"{label} weekly quota hit {remaining_pct:.1f}% remaining ({detail}). "
+            f"{subject} {window_label} quota hit {remaining_pct:.1f}% remaining ({detail}). "
             "Quota reached the reserve floor; consider adding a seat or pausing low-priority jobs."
         )
 
     if pace_text and eta_to_floor_seconds is not None:
         eta_text = f"about {format_duration_plain(eta_to_floor_seconds)} until the {floor_int}% downgrade threshold"
-        if reset_text and resets_in_seconds is not None and resets_in_seconds < eta_to_floor_seconds:
+        if resets_at is not None and resets_in_seconds is not None and resets_in_seconds < eta_to_floor_seconds:
             detail = f"{pace_text}, {eta_text}, {reset_text} sooner"
-        elif reset_text:
-            detail = f"{pace_text}, {eta_text}; {reset_text}"
         else:
-            detail = f"{pace_text}, {eta_text}"
+            detail = f"{pace_text}, {eta_text}; {reset_text}"
     else:
         base_pace = f"burn pace steady (<0.1%/hr, no imminent drop to {floor_int}%)"
-        detail = f"{base_pace}; {reset_text}" if reset_text else base_pace
+        detail = f"{base_pace}; {reset_text}"
 
     return (
-        f"{label} weekly quota is at {remaining_pct:.1f}% remaining ({detail}). "
+        f"{subject} {window_label} quota is at {remaining_pct:.1f}% remaining ({detail}). "
         "Good time to add a seat or pause low-priority jobs."
     )
 
@@ -202,11 +218,16 @@ class QuotaWarningEvent:
     provider: str
     tier_pct: int
     is_downgrade: bool
-    remaining_pct: float
+    remaining_pct: float | None
     burn_rate_pct_per_hour: float | None
     eta_to_floor_seconds: float | None
     resets_at: str | None
     message: str
+    scope: str = "pool"
+    account_id: str | None = None
+    account_label: str | None = None
+    window: str = "weekly"
+    kind: str = "threshold"
 
 
 def evaluate_quota_warning_alerts(
@@ -218,6 +239,9 @@ def evaluate_quota_warning_alerts(
     floor_share: float = 0.05,
     early_tiers_pct: Sequence[int] = EARLY_WARNING_TIERS_PCT,
     hysteresis_pct: float = 3.0,
+    accounts: Sequence[Mapping[str, Any]] | None = None,
+    account_burn_rates_pct_per_hour: Mapping[tuple[str, str], float | None] | None = None,
+    per_account_providers: Sequence[str] | None = None,
 ) -> tuple[list[QuotaWarningEvent], dict[str, Any], dict[str, Any]]:
     now_utc = utc_dt(now)
     floor_pct = round(max(0.0, min(1.0, floor_share)) * 100.0, 2)
@@ -246,10 +270,15 @@ def evaluate_quota_warning_alerts(
         else:
             remaining_pct = round(max(0.0, min(100.0, float(weekly_share) * 100.0)), 2)
 
-        resets_at = parse_utc(pool.get("resets_at"))
+        resets_at = parse_utc(pool.get("resets_at")) or parse_utc(pool.get("weekly_resets_at"))
         resets_epoch = int(resets_at.timestamp()) if resets_at is not None else None
         resets_in = pool.get("resets_in_seconds")
-        resets_in_seconds = int(resets_in) if isinstance(resets_in, (int, float)) else None
+        if isinstance(resets_in, (int, float)):
+            resets_in_seconds = int(resets_in)
+        elif resets_at is not None:
+            resets_in_seconds = max(0, int(round((resets_at - now_utc).total_seconds())))
+        else:
+            resets_in_seconds = None
 
         prev = prev_pools.get(provider) if isinstance(prev_pools.get(provider), dict) else {}
         prev_reset_epoch = prev.get("window_reset_epoch")
@@ -372,4 +401,25 @@ def evaluate_quota_warning_alerts(
         tracking_pools[provider] = {**base_entry, "fired_tiers": fired}
         committed_pools[provider] = {**base_entry, "fired_tiers": committed_fired}
 
-    return events, {"pools": tracking_pools}, {"pools": committed_pools}
+    if accounts is None:
+        return events, {"pools": tracking_pools}, {"pools": committed_pools}
+
+    from app.modules.pools.quota_warning_accounts import evaluate_account_quota_warnings
+
+    acct_events, tracking_accounts, committed_accounts = evaluate_account_quota_warnings(
+        accounts,
+        pools=pools,
+        now=now_utc,
+        state=state,
+        burn_rates_by_account=account_burn_rates_pct_per_hour,
+        floor_share=floor_share,
+        early_tiers_pct=early_tiers_pct,
+        hysteresis_pct=hysteresis_pct,
+        providers=per_account_providers,
+    )
+    events.extend(acct_events)
+    return (
+        events,
+        {"pools": tracking_pools, "accounts": tracking_accounts},
+        {"pools": committed_pools, "accounts": committed_accounts},
+    )

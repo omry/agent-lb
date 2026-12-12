@@ -90,7 +90,21 @@ def provider_headroom(
     recoveries = [
         at for summary in routable if summary.account_id not in usable_ids and (at := _recovery_at(summary, now))
     ]
-    resets_at = min(recoveries, default=None)
+    weekly_resets = [
+        reset
+        for summary in routable
+        for kind, _, reset in quota_windows(summary)
+        if kind == "weekly" and reset is not None and reset > now
+    ]
+    five_hour_resets = [
+        reset
+        for summary in routable
+        for kind, _, reset in quota_windows(summary)
+        if kind == "5h" and reset is not None and reset > now
+    ]
+    weekly_resets_at = min(weekly_resets, default=None)
+    five_hour_resets_at = min(five_hour_resets, default=None)
+    resets_at = min(recoveries, default=None) or weekly_resets_at or five_hour_resets_at
     five_hour_share = _share(five_hour)
     weekly_share = _share(weekly)
     if usable:
@@ -119,6 +133,8 @@ def provider_headroom(
         "weekly_remaining_share": weekly_share,
         "resets_at": resets_at.isoformat().replace("+00:00", "Z") if resets_at else None,
         "resets_in_seconds": max(0, math.ceil((resets_at - now).total_seconds())) if resets_at else None,
+        "weekly_resets_at": weekly_resets_at.isoformat().replace("+00:00", "Z") if weekly_resets_at else None,
+        "five_hour_resets_at": five_hour_resets_at.isoformat().replace("+00:00", "Z") if five_hour_resets_at else None,
         "recommended_max_workers": max(workers, 1) if usable else 0,
         "personal_accounts": sum(1 for summary in summaries if account_tier(summary.account_id) == "personal"),
     }
@@ -156,6 +172,8 @@ def _gemini_headroom(
         "weekly_remaining_share": weekly_share,
         "resets_at": resets_at.isoformat().replace("+00:00", "Z") if resets_at else None,
         "resets_in_seconds": max(0, math.ceil((resets_at - now).total_seconds())) if resets_at else None,
+        "weekly_resets_at": resets_at.isoformat().replace("+00:00", "Z") if resets_at else None,
+        "five_hour_resets_at": None,
         "recommended_max_workers": max(workers, 1) if usable else 0,
         "personal_accounts": 0,
     }
