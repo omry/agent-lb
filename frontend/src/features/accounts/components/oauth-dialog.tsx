@@ -29,6 +29,7 @@ import type { AccountProvider, OAuthState } from "@/features/accounts/schemas";
 import { ProviderMark } from "@/lb/kit/provider-mark";
 import { providerMark, vendorName } from "@/lb/kit/provider-mark-helpers";
 import { OAUTH_PROVIDER_OPTIONS } from "@/features/accounts/components/oauth-provider-options";
+import { OauthCallbackOptions } from "@/features/accounts/components/oauth-callback-options";
 import { formatCountdown } from "@/utils/formatters";
 import { copyToClipboard } from "@/utils/clipboard";
 
@@ -178,6 +179,7 @@ type OauthDialogProps = {
   onStart: (
     method?: "browser" | "device",
     provider?: AccountProvider,
+    callbackUrl?: string,
   ) => Promise<void>;
   onComplete: () => Promise<void>;
   onManualCallback: (callbackUrl: string) => Promise<void>;
@@ -200,6 +202,8 @@ export function OauthDialog({
     "browser",
   );
   const stage = getStage(state);
+  const [callbackUrl, setCallbackUrl] = useState<string>();
+  const [openedUrl, setOpenedUrl] = useState<string | null>(null);
   const activeProvider = stage === "intro" ? selectedProvider : state.provider;
   const completedRef = useRef(false);
   const browserRefreshInProgress =
@@ -222,15 +226,27 @@ export function OauthDialog({
       onReset();
       setSelectedProvider(initialProvider);
       setSelectedMethod("browser");
+      setCallbackUrl(undefined);
+      setOpenedUrl(null);
     }
   };
 
   const handleStart = () => {
-    void onStart(selectedMethod, selectedProvider);
+    void onStart(
+      selectedMethod,
+      selectedProvider,
+      selectedProvider === "openai" && selectedMethod === "browser"
+        ? callbackUrl?.trim() || undefined
+        : undefined,
+    );
   };
 
   const handleRefreshBrowserLink = () => {
-    void onStart("browser", activeProvider);
+    void onStart(
+      "browser",
+      activeProvider,
+      activeProvider === "openai" ? state.callbackUrl ?? undefined : undefined,
+    );
   };
 
   const handleChangeMethod = () => {
@@ -239,7 +255,7 @@ export function OauthDialog({
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent>
+      <DialogContent className="top-8 max-h-[calc(100dvh-4rem)] translate-y-0 overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {stage === "success"
@@ -327,6 +343,9 @@ export function OauthDialog({
                 Use a code on another device. Useful for headless environments.
               </p>
             </button>
+            {selectedProvider === "openai" && selectedMethod === "browser" ? (
+              <OauthCallbackOptions value={callbackUrl} onChange={setCallbackUrl} />
+            ) : null}
           </div>
         ) : null}
 
@@ -382,8 +401,12 @@ export function OauthDialog({
               disabled={browserRefreshInProgress}
             />
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              <span>Waiting for authorization to complete...</span>
+              {openedUrl && openedUrl === state.authorizationUrl ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Waiting for authorization to complete...</span>
+                </>
+              ) : <span>Open the sign-in page to continue.</span>}
             </div>
           </div>
         ) : null}
@@ -493,6 +516,7 @@ export function OauthDialog({
                 >
                   <a
                     href={state.authorizationUrl}
+                    onClick={() => setOpenedUrl(state.authorizationUrl)}
                     target="_blank"
                     rel="noreferrer"
                   >

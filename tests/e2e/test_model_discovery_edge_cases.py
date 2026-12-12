@@ -224,7 +224,10 @@ async def test_catalog_concurrent_single_flight_and_stale_while_revalidate(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("primary", "reserve"), [("a", "b"), ("b", "a")])
 async def test_session_route_api_key_scope_and_non_model_403_404_guards(
+    primary: str,
+    reserve: str,
     e2e_client: AsyncClient,
     setup_dashboard_password,
     enable_api_key_auth,
@@ -296,7 +299,7 @@ async def test_session_route_api_key_scope_and_non_model_403_404_guards(
                 {"error": {"code": 403, "message": "The caller does not have permission.", "status": "PERMISSION_DENIED"}},
                 status=403,
             )
-        if gem_mode == "model_404_on_a" and auth == "Bearer tok-gem-a":
+        if gem_mode == "model_404" and auth == f"Bearer tok-gem-{primary}":
             return web.json_response(
                 {"error": {"code": 404, "message": f"models/{model} is not found.", "status": "NOT_FOUND"}},
                 status=404,
@@ -318,7 +321,7 @@ async def test_session_route_api_key_scope_and_non_model_403_404_guards(
     try:
         monkeypatch.setenv("AGENT_LB_ANTHROPIC_UPSTREAM_BASE_URL", base_url)
         monkeypatch.setenv("AGENT_LB_GEMINI_CODE_ASSIST_BASE_URL", base_url)
-        monkeypatch.setenv("AGENT_LB_POOL_RESERVE_ACCOUNT_IDS", "acc_gem_b")
+        monkeypatch.setenv("AGENT_LB_POOL_RESERVE_ACCOUNT_IDS", f"acc_gem_{reserve}")
         get_settings.cache_clear()
         reset_anthropic_model_discovery_state()
         reset_gemini_model_discovery_state()
@@ -418,7 +421,7 @@ async def test_session_route_api_key_scope_and_non_model_403_404_guards(
         assert get_gemini_model_registry().is_account_eligible_for_model("acc_gem_a", "gemini-4-neon")
         assert get_gemini_model_registry().is_account_eligible_for_model("acc_gem_b", "gemini-4-neon")
 
-        gem_mode = "model_404_on_a"
+        gem_mode = "model_404"
         gem_routed.clear()
         reset_gemini_model_discovery_state()
         resp_gem_404 = await e2e_client.post(
@@ -427,9 +430,10 @@ async def test_session_route_api_key_scope_and_non_model_403_404_guards(
             json={"contents": [{"role": "user", "parts": [{"text": "hi"}]}]},
         )
         assert resp_gem_404.status_code == 200, resp_gem_404.text
-        assert [auth for auth, _ in gem_routed] == ["Bearer tok-gem-a", "Bearer tok-gem-b"]
-        assert resp_gem_404.json()["candidates"][0]["content"]["parts"][0]["text"] == "ok:Bearer tok-gem-b"
-        assert not get_gemini_model_registry().is_account_eligible_for_model("acc_gem_a", "gemini-4-neon")
+        assert [auth for auth, _ in gem_routed] == [f"Bearer tok-gem-{primary}", f"Bearer tok-gem-{reserve}"]
+        assert resp_gem_404.json()["candidates"][0]["content"]["parts"][0]["text"] == f"ok:Bearer tok-gem-{reserve}"
+        assert not get_gemini_model_registry().is_account_eligible_for_model(f"acc_gem_{primary}", "gemini-4-neon")
+        assert get_gemini_model_registry().is_account_eligible_for_model(f"acc_gem_{reserve}", "gemini-4-neon")
 
         anth_mode = "non_model_404"
         anth_routed.clear()
