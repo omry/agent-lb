@@ -80,10 +80,10 @@ async def resolve_tailscale_login(ip: str) -> str | None:
     now = time.monotonic()
     if cached is not None and cached[0] > now:
         return cached[1]
-    configured = get_settings().federation_tailscale_bin
-    if configured and Path(configured).resolve().name == "tailscale-whois-via-studio":
-        configured = None
-    binary = configured or next((str(path) for path in _TAILSCALE_BINARIES if path.is_file()), "tailscale")
+    binary = get_settings().federation_tailscale_bin or next(
+        (str(path) for path in _TAILSCALE_BINARIES if path.is_file()),
+        "tailscale",
+    )
     try:
         process = await asyncio.create_subprocess_exec(
             binary,
