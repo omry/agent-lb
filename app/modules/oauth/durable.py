@@ -19,6 +19,7 @@ POST_SAVE_TIMEOUT_SECONDS = 30
 _SECRET_FIELDS = (
     "state_token",
     "code_verifier",
+    "redirect_uri",
     "device_auth_id",
     "user_code",
     "warmup_hours",
@@ -58,7 +59,7 @@ class DurableOAuthFlows:
         if include_secrets and flow.status == "pending" and row.secrets_encrypted is not None:
             secrets = json.loads(self._encryptor.decrypt(row.secrets_encrypted))
             for field in _SECRET_FIELDS:
-                setattr(flow, field, secrets[field])
+                setattr(flow, field, secrets.get(field))
             if snapshot := secrets["expected_account"]:
                 flow.expected_account = ExpectedAccount(**snapshot)
         return flow
