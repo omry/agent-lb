@@ -127,12 +127,23 @@ class FederationAccountCounts(DashboardModel):
     owner_stale: int
 
 
+class FederationPushReceiverStatus(DashboardModel):
+    sync_state: str = "absent"
+    last_accepted_at: datetime | None = None
+    last_rejected_at: datetime | None = None
+    last_rejected_status: int | None = None
+    last_rejected_reason: str | None = None
+    last_rejected_detail: str | None = None
+    rejection_count: int = 0
+
+
 class FederationStatusResponse(DashboardModel):
     local_instance_id: str
     token_configured: bool
     peer_url: str | None = None
     mirror: FederationMirrorStatus
     usage_push: FederationUsagePushStatus
+    push_receiver: FederationPushReceiverStatus = Field(default_factory=FederationPushReceiverStatus)
     accounts: FederationAccountCounts
 
 

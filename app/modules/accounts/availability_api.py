@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends
 from app.core.auth.dependencies import set_dashboard_error_format, validate_dashboard_session
 from app.core.resilience.degradation import get_status as get_degradation_status
 from app.dependencies import AccountsContext, get_accounts_context
+from app.modules.accounts.health import OWNER_STALE_PROBLEM_CODES
 from app.modules.accounts.schemas import (
     AccountSummary,
     AnthropicModelsResponse,
@@ -29,8 +30,16 @@ def _account_recovery_at(account: AccountSummary):
     return min(candidates) if candidates else None
 
 
+def _owner_stale_status(account: AccountSummary) -> str | None:
+    if any(problem.code == "owner_push_rejected" for problem in account.problems):
+        return "owner_push_rejected"
+    if account.owner_stale or any(problem.code in OWNER_STALE_PROBLEM_CODES for problem in account.problems):
+        return "owner_stale"
+    return None
+
+
 def _is_owner_stale(account: AccountSummary) -> bool:
-    return any(problem.code == "owner_stale" for problem in account.problems)
+    return _owner_stale_status(account) is not None
 
 
 def build_availability_response(accounts: list[AccountSummary]) -> AvailabilityResponse:
@@ -50,8 +59,8 @@ def build_availability_response(accounts: list[AccountSummary]) -> AvailabilityR
                 AvailabilityUnavailableAccount(
                     id=row.account_id,
                     status=(
-                        "owner_stale"
-                        if row.status in _AVAILABLE_ACCOUNT_STATUSES and _is_owner_stale(row)
+                        stale_status
+                        if row.status in _AVAILABLE_ACCOUNT_STATUSES and (stale_status := _owner_stale_status(row))
                         else row.status
                     ),
                     reset_at=_account_recovery_at(row),

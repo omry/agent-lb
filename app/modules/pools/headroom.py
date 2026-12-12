@@ -18,7 +18,7 @@ from app.modules.pools.account_rows import build_rows, headroom_usable, quota_wi
 from app.modules.pools.gemini_quota import gemini_pool
 from app.modules.pools.neon_pick import build_neon_pick
 from app.modules.pools.schemas import PoolSummary
-from app.modules.pools.service import is_pool_usable
+from app.modules.pools.service import is_owner_push_rejected, is_owner_stale, is_pool_usable
 
 CLIENTS = {"openai": ["codex"], "anthropic": ["claude"], "gemini": ["antigravity", "gemini"]}
 _LIMITED = {AccountStatus.RATE_LIMITED.value, AccountStatus.QUOTA_EXCEEDED.value}
@@ -69,6 +69,8 @@ def provider_headroom(
     usable = [summary for summary in routable if headroom_usable(summary)]
     usable_ids = {summary.account_id for summary in usable}
     reauth_required = sum(1 for summary in summaries if summary.status == AccountStatus.REAUTH_REQUIRED.value)
+    owner_push_rejected = sum(1 for summary in summaries if is_owner_push_rejected(summary))
+    owner_stale = sum(1 for summary in summaries if is_owner_stale(summary) and not is_owner_push_rejected(summary))
     rate_limited = sum(1 for summary in summaries if summary.status in _LIMITED)
     five_hour: list[float] = []
     weekly: list[float] = []
@@ -111,6 +113,10 @@ def provider_headroom(
         unhealthy_reason = None
     elif reauth_required > 0:
         unhealthy_reason = "reauth_required"
+    elif owner_push_rejected > 0:
+        unhealthy_reason = "owner_push_rejected"
+    elif owner_stale > 0:
+        unhealthy_reason = "owner_stale"
     elif rate_limited > 0:
         unhealthy_reason = "rate_limited"
     else:
@@ -124,7 +130,10 @@ def provider_headroom(
         "usable": len(usable),
         "reauth_required": reauth_required,
         "rate_limited": rate_limited,
-        "auth_healthy": len(summaries) > 0 and (bool(routable) or reauth_required == 0),
+        "owner_push_rejected": owner_push_rejected,
+        "owner_stale": owner_stale,
+        "auth_healthy": len(summaries) > 0
+        and (bool(routable) or (reauth_required == 0 and owner_push_rejected == 0 and owner_stale == 0)),
         "unhealthy_reason": unhealthy_reason,
         "fallback_eligible": fallback_eligible,
         "exhausted": not usable,

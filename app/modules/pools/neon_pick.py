@@ -16,7 +16,7 @@ from app.modules.pools.neon_spillover import (
     effective_five_hour_remaining_pct,
     is_opus_allowed,
 )
-from app.modules.pools.service import is_pool_usable
+from app.modules.pools.service import is_owner_push_rejected, is_owner_stale, is_pool_usable
 
 DEFAULT_SEED_CEILING: dict[str, Any] = {
     "schema": "neon-ceiling/1",
@@ -134,22 +134,29 @@ def codex_exhausted(summaries: list[AccountSummary], at: datetime) -> dict[str, 
 
 
 def _codex_health(summaries: list[AccountSummary], codex: list[dict[str, Any]]) -> dict[str, Any]:
-    rows = [summary for summary in summaries if normalize_provider_name(summary.provider) == "openai"]
-    reauth = sum(1 for summary in rows if str(summary.status) == AccountStatus.REAUTH_REQUIRED.value)
-    limited = sum(1 for summary in rows if str(summary.status) in _CODEX_LIMITED)
-    five_hour_vals = [plan["five_hour_used_pct"] for plan in codex if plan.get("five_hour_used_pct") is not None]
-    five_hour_avg = round(sum(five_hour_vals) / len(five_hour_vals), 2) if five_hour_vals else None
+    rows = [s for s in summaries if normalize_provider_name(s.provider) == "openai"]
+    reauth = sum(1 for s in rows if str(s.status) == AccountStatus.REAUTH_REQUIRED.value)
+    rejected = sum(1 for s in rows if is_owner_push_rejected(s))
+    stale = sum(1 for s in rows if is_owner_stale(s) and not is_owner_push_rejected(s))
+    limited = sum(1 for s in rows if str(s.status) in _CODEX_LIMITED)
+    five_h = [p["five_hour_used_pct"] for p in codex if p.get("five_hour_used_pct") is not None]
+    avg = round(sum(five_h) / len(five_h), 2) if five_h else None
     usable = len(codex)
-    fallback_eligible = usable >= 2 and (five_hour_avg is None or five_hour_avg < 85.0)
-    if usable == 0 and reauth > 0:
-        reason = "reauth_required"
-    elif usable == 0 and limited > 0:
-        reason = "rate_limited"
-    elif usable == 0:
-        reason = "no_usable_seats"
+    if usable == 0:
+        reason = (
+            "reauth_required"
+            if reauth
+            else "owner_push_rejected"
+            if rejected
+            else "owner_stale"
+            if stale
+            else "rate_limited"
+            if limited
+            else "no_usable_seats"
+        )
     elif usable < 2:
         reason = "below_min_usable_seats"
-    elif five_hour_avg is not None and five_hour_avg >= 85.0:
+    elif avg is not None and avg >= 85.0:
         reason = "five_hour_above_85_pct"
     else:
         reason = None
@@ -158,8 +165,10 @@ def _codex_health(summaries: list[AccountSummary], codex: list[dict[str, Any]]) 
         "usable_seats": usable,
         "reauth_required_seats": reauth,
         "rate_limited_seats": limited,
-        "auth_healthy": len(rows) > 0 and reauth == 0,
-        "fallback_eligible": fallback_eligible,
+        "owner_push_rejected_seats": rejected,
+        "owner_stale_seats": stale,
+        "auth_healthy": len(rows) > 0 and reauth == 0 and rejected == 0 and stale == 0,
+        "fallback_eligible": usable >= 2 and (avg is None or avg < 85.0),
         "unhealthy_reason": reason,
     }
 

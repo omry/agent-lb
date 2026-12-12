@@ -22,6 +22,7 @@ from app.db.session import get_background_session
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.accounts.subscription_status import is_subscription_usable
 from app.modules.federation.owner_health import OWNER_STALE_AFTER
+from app.modules.federation.push_health import recent_push_rejection
 
 logger = logging.getLogger(__name__)
 
@@ -100,8 +101,10 @@ def evaluate_stale_auth_alerts(
     state: dict[str, Any],
     stale_threshold_seconds: int = 86400,
     cooldown_seconds: int = 86400,
+    sources_path: Path | None = None,
 ) -> tuple[list[str], dict[str, Any], dict[str, Any]]:
     now_utc = _utc(now)
+    push_sources_path = sources_path or get_settings().federation_push_sources_path
     prev_first_seen = state.get("first_seen") if isinstance(state.get("first_seen"), dict) else {}
     prev_last_alerted = state.get("last_alerted") if isinstance(state.get("last_alerted"), dict) else {}
     next_first_seen: dict[str, str] = {}
@@ -121,16 +124,20 @@ def evaluate_stale_auth_alerts(
         non_usable_counts: Counter[str] = Counter()
         for account in sorted(pool_accounts, key=lambda item: (item.email.lower(), item.id)):
             owner_stale = _is_owner_stale(account, now_utc, local_instance_id)
+            rejection = (
+                recent_push_rejection(push_sources_path, owner_instance=account.owner_instance) if owner_stale else None
+            )
+            stale_kind = "owner_push_rejected" if rejection is not None else "owner_stale"
             reauth_required = account.status == AccountStatus.REAUTH_REQUIRED
             if account.status == AccountStatus.ACTIVE and not owner_stale:
                 usable_count += 1
             elif owner_stale and account.status == AccountStatus.ACTIVE:
-                non_usable_counts["owner_stale"] += 1
+                non_usable_counts[stale_kind] += 1
             else:
                 non_usable_counts[account.status.value] += 1
 
             if owner_stale and account.access_expires_at is not None:
-                stale_key = f"stale:owner_stale:{account.id}"
+                stale_key = f"stale:{stale_kind}:{account.id}"
                 since = _utc(account.access_expires_at)
                 next_first_seen[stale_key] = _iso_utc(since)
                 prev_record = prev_last_alerted.get(stale_key)
@@ -140,11 +147,18 @@ def evaluate_stale_auth_alerts(
                 if age_seconds >= stale_threshold_seconds and _cooldown_elapsed(
                     prev_record, now_utc, cooldown_seconds
                 ):
-                    alerts.append(
-                        f"{provider} {account.email} owner_stale for {age_seconds / 3600:.1f}h "
-                        f"(owner {account.owner_instance}; expired {format_reset_time(since)})"
-                    )
-                    updated_last_alerted[stale_key] = {"at": _iso_utc(now_utc), "kind": "owner_stale"}
+                    if rejection is not None:
+                        alerts.append(
+                            f"{provider} {account.email} owner_push_rejected for {age_seconds / 3600:.1f}h "
+                            f"(owner {account.owner_instance}; HTTP {rejection.status_code} {rejection.reason}; "
+                            f"expired {format_reset_time(since)})"
+                        )
+                    else:
+                        alerts.append(
+                            f"{provider} {account.email} owner_stale (no push updates) for {age_seconds / 3600:.1f}h "
+                            f"(owner {account.owner_instance}; expired {format_reset_time(since)})"
+                        )
+                    updated_last_alerted[stale_key] = {"at": _iso_utc(now_utc), "kind": stale_kind}
 
             if reauth_required:
                 reauth_key = f"stale:reauth_required:{account.id}"

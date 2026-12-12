@@ -284,7 +284,11 @@ def sustainable_share(pools: dict[str, dict], conversions: dict[str, float]) -> 
 
 def excluded(summary: Any) -> bool:
     held = summary.subscription is not None and summary.subscription.status in HELD_SUBSCRIPTIONS
-    return summary.status in UNUSABLE_STATUSES or bool(summary.deactivation_reason) or held
+    stale = bool(getattr(summary, "owner_stale", False)) or any(
+        getattr(problem, "code", None) in {"owner_stale", "owner_push_rejected"}
+        for problem in getattr(summary, "problems", ()) or ()
+    )
+    return summary.status in UNUSABLE_STATUSES or bool(summary.deactivation_reason) or held or stale
 
 
 def account_input(summary: Any) -> Account | None:
@@ -301,5 +305,5 @@ def account_input(summary: Any) -> Account | None:
         reset,
         timestamp(summary.quota_observed_at) or datetime.min.replace(tzinfo=UTC),
         factor=factor,
-        eligible=summary.status == "active",
+        eligible=summary.status == "active" and not excluded(summary),
     )

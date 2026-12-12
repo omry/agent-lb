@@ -11,6 +11,9 @@ from app.db.models import Account, AccountStatus, UsageHistory
 from app.modules.accounts.schemas import AccountProblem
 from app.modules.accounts.subscription_status import is_subscription_usable
 from app.modules.federation.owner_health import OWNER_STALE_AFTER
+from app.modules.federation.push_health import recent_push_rejection
+
+OWNER_STALE_PROBLEM_CODES = frozenset({"owner_stale", "owner_push_rejected"})
 
 
 def _utc(value: datetime) -> datetime:
@@ -22,19 +25,40 @@ def account_problems(
 ) -> list[AccountProblem]:
     now = datetime.now(UTC)
     problems: list[AccountProblem] = []
+    settings = get_settings()
     if (
         account.owner_instance
-        and account.owner_instance != get_settings().local_instance_id
+        and account.owner_instance != settings.local_instance_id
         and account.access_expires_at
     ):
         expires_at = _utc(account.access_expires_at)
         if now - expires_at > OWNER_STALE_AFTER:
-            problems.append(
-                AccountProblem(
-                    code="owner_stale",
-                    message=f"Owner {account.owner_instance} stopped pushing; token expired {expires_at.isoformat()}.",
-                )
+            rejection = recent_push_rejection(
+                settings.federation_push_sources_path,
+                owner_instance=account.owner_instance,
             )
+            if rejection is not None:
+                problems.append(
+                    AccountProblem(
+                        code="owner_push_rejected",
+                        message=(
+                            f"Owner {account.owner_instance} push updates rejected "
+                            f"(HTTP {rejection.status_code}: {rejection.detail}; "
+                            f"last rejected {rejection.rejected_at.isoformat()}); "
+                            f"token expired {expires_at.isoformat()}."
+                        ),
+                    )
+                )
+            else:
+                problems.append(
+                    AccountProblem(
+                        code="owner_stale",
+                        message=(
+                            f"Owner {account.owner_instance} has sent no push updates; "
+                            f"token expired {expires_at.isoformat()}."
+                        ),
+                    )
+                )
         elif expires_at - now <= timedelta(minutes=30):
             problems.append(
                 AccountProblem(
