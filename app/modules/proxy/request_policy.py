@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from app.core.errors import OpenAIErrorEnvelope, openai_error
 from app.core.exceptions import ProxyModelNotAllowed
 from app.core.middleware.model_rewrite import note_model_rewrite
+from app.core.model_aliases import model_is_retired, model_is_visible
 from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.model_registry import ModelRegistry, get_model_registry
 from app.core.openai.requests import ResponsesCompactRequest, ResponsesReasoning, ResponsesRequest
@@ -77,6 +78,12 @@ _UPSTREAM_OMIT_SERVICE_TIERS: frozenset[str] = frozenset({"auto", "default"})
 
 
 def validate_model_access(api_key: ApiKeyData | None, model: str | None) -> None:
+    if model is not None:
+        effective_model = resolve_model_alias(model)
+        if not model_is_visible(model) or (effective_model is not None and not model_is_visible(effective_model)):
+            if model_is_retired(model) or (effective_model is not None and model_is_retired(effective_model)):
+                raise ProxyModelNotAllowed(f"Model '{model}' is retired and excluded by operator policy")
+            raise ProxyModelNotAllowed(f"Model '{model}' is excluded by operator policy")
     if api_key is None:
         return
     if not api_key.allowed_models:

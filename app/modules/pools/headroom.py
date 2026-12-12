@@ -235,6 +235,8 @@ def headroom_body(summaries: list[AccountSummary], now: datetime) -> dict:
 @router.get("/headroom")
 async def pools_headroom(
     include: str = Query(default="", max_length=64),
+    task_class: str | None = Query(default=None, max_length=64),
+    allow_opus: bool | None = Query(default=None),
     context: AccountsContext = Depends(get_accounts_context),
 ) -> dict:
     now = _now()
@@ -244,13 +246,22 @@ async def pools_headroom(
     if "accounts" in parts:
         body["accounts"] = build_rows(summaries, now=now)
     if "neon" in parts:
-        body["neon_pick"] = build_neon_pick(summaries, now=now)
+        body["neon_pick"] = build_neon_pick(summaries, now=now, task_class=task_class, allow_opus=allow_opus)
     return body
 
 
 @router.get("/neon-pick")
-async def pools_neon_pick(context: AccountsContext = Depends(get_accounts_context)) -> dict:
-    return build_neon_pick(await context.service.list_accounts(), now=_now())
+async def pools_neon_pick(
+    task_class: str | None = Query(default=None, max_length=64),
+    allow_opus: bool | None = Query(default=None),
+    context: AccountsContext = Depends(get_accounts_context),
+) -> dict:
+    return build_neon_pick(
+        await context.service.list_accounts(),
+        now=_now(),
+        task_class=task_class,
+        allow_opus=allow_opus,
+    )
 
 
 @router.get("/accounts")

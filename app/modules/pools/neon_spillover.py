@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 
 from app.core.providers import normalize_provider_name
+from app.core.utils.task_class import normalize_task_class
 from app.modules.accounts.schemas import AccountSummary
 from app.modules.pools.account_rows import headroom_usable, quota_windows
 
@@ -11,6 +12,23 @@ _NEON_WEEKLY_DRAIN_FLOOR_PCT = 10.0
 _OPUS_SPILLOVER_MIN_SEATS = 2
 _OPUS_SPILLOVER_MIN_FIVE_HOUR_PCT = 25.0
 _OPUS_SPILLOVER_MIN_WEEKLY_PCT = 15.0
+OPUS_FORBIDDEN_TASK_CLASSES: frozenset[str] = frozenset(
+    {
+        "e2e_browser_cua",
+        "browser_cua_multimodal_qa",
+        "tight_spec_worker",
+        "lightweight_meta",
+        "lightweight_readonly_meta",
+        "high_volume_batch_fallback",
+    }
+)
+
+
+def is_opus_allowed(task_class: str | None = None, allow_opus: bool | None = None) -> tuple[bool, str | None]:
+    normalized = normalize_task_class(task_class)
+    if allow_opus is False or normalized in OPUS_FORBIDDEN_TASK_CLASSES:
+        return False, normalized
+    return True, normalized
 
 
 def anthropic_health(summaries: list[AccountSummary]) -> dict[str, Any]:

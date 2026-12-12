@@ -14,6 +14,7 @@ from app.modules.pools.neon_spillover import (
     NEON_FIVE_HOUR_SPILLOVER_PCT,
     anthropic_health,
     effective_five_hour_remaining_pct,
+    is_opus_allowed,
 )
 from app.modules.pools.service import is_pool_usable
 
@@ -173,7 +174,10 @@ def build_neon_pick(
     *,
     now: datetime | None = None,
     reading: dict[str, Any] | None = None,
+    task_class: str | None = None,
+    allow_opus: bool | None = None,
 ) -> dict[str, Any]:
+    opus_allowed, normalized_task_class = is_opus_allowed(task_class=task_class, allow_opus=allow_opus)
     at = now or datetime.now(timezone.utc)
     if at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)
@@ -214,7 +218,8 @@ def build_neon_pick(
         weekly_remaining_pct = round(max(0.0, 100.0 - view.weekly.used_percent), 2) if view.weekly is not None else None
         effective_five_hour_remaining_pct_val = effective_five_hour_remaining_pct(logins, five_hour_remaining_pct)
         five_hour_spillover = (
-            view.usable_now
+            opus_allowed
+            and view.usable_now
             and effective_five_hour_remaining_pct_val is not None
             and effective_five_hour_remaining_pct_val <= NEON_FIVE_HOUR_SPILLOVER_PCT
             and anthropic["opus_spillover_eligible"]
@@ -316,7 +321,7 @@ def build_neon_pick(
                 chosen = FALLBACK_ORDER[1]
                 count_label = "plan" if len(codex) == 1 else "plans"
                 why = f"{reason}; using Codex Sol at high effort ({len(codex)} Codex {count_label} below the limits)."
-            elif anthropic["opus_spillover_eligible"] and anthropic["fable_usable_seats"] < 2:
+            elif opus_allowed and anthropic["opus_spillover_eligible"] and anthropic["fable_usable_seats"] < 2:
                 chosen = FALLBACK_ORDER[3]
                 detail = (
                     f"Codex Sol unhealthy ({codex_health['usable_seats']}/{codex_health['total_seats']} usable, "
@@ -332,7 +337,11 @@ def build_neon_pick(
                     f"Codex Sol unhealthy ({codex_health['usable_seats']}/{codex_health['total_seats']} usable, "
                     f"{codex_health['reauth_required_seats']} reauth_required, reason={codex_health['unhealthy_reason']})"
                 )
-                why = f"{reason}; {detail}; using Claude Fable 5.2 at medium effort."
+                if not opus_allowed:
+                    scope = normalized_task_class or "nonvisual"
+                    why = f"{reason}; {detail}; Opus 5.5 restricted ({scope}); using Claude Fable 5.2 at medium effort."
+                else:
+                    why = f"{reason}; {detail}; using Claude Fable 5.2 at medium effort."
     else:
         chosen = FALLBACK_ORDER[0]
         why = "Neon has no fresh reading; staying on Neon until quota exhaustion is observed."
@@ -372,6 +381,9 @@ def build_neon_pick(
         }
         for row in rows
     ]
+    effective_fallback_order = (
+        FALLBACK_ORDER if opus_allowed else [entry for entry in FALLBACK_ORDER if entry["model"] != "claude-opus-5-5"]
+    )
     public_seats = serialize_seats(logins)
     return {
         "schema": "neon-pick/1",
@@ -407,7 +419,7 @@ def build_neon_pick(
             "seats": public_seats,
             "plans": public_rows,
         },
-        "fallback_order": FALLBACK_ORDER,
+        "fallback_order": effective_fallback_order,
         "anthropic": anthropic,
         "codex": {"plans": codex, "out_of_quota": sol_out, "health": codex_health},
     }
