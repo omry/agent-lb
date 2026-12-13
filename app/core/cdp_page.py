@@ -33,6 +33,24 @@ def page_targets(port: int) -> list[dict]:
     return [target for target in targets if isinstance(target, dict) and target.get("type") == "page"]
 
 
+def close_browser(port: int, endpoint: str | None = None, *, timeout: float = 2) -> bool:
+    try:
+        url = (
+            f"ws://127.0.0.1:{port}{endpoint}"
+            if endpoint
+            else devtools(port, "/json/version")["webSocketDebuggerUrl"]
+        )
+        with connect(url, max_size=None, open_timeout=timeout, close_timeout=timeout) as socket:
+            socket.send(json.dumps({"id": 1, "method": "Browser.close"}))
+            try:
+                socket.recv(timeout=timeout)
+            except (WebSocketException, TimeoutError, OSError):
+                pass
+        return True
+    except (CdpError, KeyError, TypeError, WebSocketException, TimeoutError, OSError):
+        return False
+
+
 class CdpPage:
     def __init__(
         self,

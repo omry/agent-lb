@@ -44,15 +44,37 @@ def existing_ask(payload: object) -> str | None:
     return existing_ask(payload.get("error"))
 
 
-def owner_arguments(question: str, options: list[str], floor: str, lane: str | None = None) -> dict:
-    arguments = {"to": "owner", "floor": floor, "question": question, "options": options}
+def owner_arguments(
+    question: str | None = None,
+    options: list[str] | None = None,
+    floor: str = "none",
+    lane: str | None = None,
+    *,
+    card: dict | None = None,
+) -> dict:
+    arguments: dict = {"to": "owner", "floor": floor}
+    if card is not None:
+        arguments["card"] = card
+    else:
+        if question is not None:
+            arguments["question"] = question
+        if options is not None:
+            arguments["options"] = options
     if lane:
         arguments["lane"] = lane
     return arguments
 
 
-def ask_owner(agent: str, question: str, options: list[str], *, floor: str, lane: str | None = None) -> dict:
-    payload = call(agent, "ask", owner_arguments(question, options, floor, lane))
+def ask_owner(
+    agent: str,
+    question: str | None = None,
+    options: list[str] | None = None,
+    *,
+    floor: str,
+    lane: str | None = None,
+    card: dict | None = None,
+) -> dict:
+    payload = call(agent, "ask", owner_arguments(question, options, floor, lane, card=card))
     if "error" in payload:
         if payload.get("existing"):
             return {"landed": True, "askId": payload["existing"], "repeat": True}
