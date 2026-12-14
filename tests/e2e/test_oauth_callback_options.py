@@ -12,7 +12,15 @@ pytestmark = pytest.mark.integration
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "callback_url", [None, "", "  ", "https://callback.example.invalid/auth/callback?source=browser"]
+    "callback_url",
+    [
+        None,
+        "",
+        "  ",
+        "http://127.0.0.1:1455/auth/callback",
+        "http://[::1]:1455/auth/callback",
+        "https://callback.example.invalid/auth/callback?source=browser",
+    ],
 )
 async def test_callback_default_and_override(oauth_vendor, async_client, monkeypatch, callback_url):
     default = "http://localhost:1455/callback"
@@ -33,24 +41,32 @@ async def test_callback_default_and_override(oauth_vendor, async_client, monkeyp
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "callback_url",
+    ("callback_url", "expected_fragment"),
     [
-        "/auth/callback",
-        "javascript:alert(1)",
-        "ftp://localhost/callback",
-        "http:///callback",
-        "https://user:password@example.invalid/callback",
-        "http://localhost/callback#fragment",
-        "http://localhost:99999/callback",
-        "http://local host/callback",
-        "http://localhost/\ncallback",
+        ("/auth/callback", "HTTP(S)"),
+        ("javascript:alert(1)", "HTTP(S)"),
+        ("ftp://localhost/callback", "HTTP(S)"),
+        ("http:///callback", "HTTP(S)"),
+        ("https://user:password@example.invalid/callback", "HTTP(S)"),
+        ("http://localhost/callback#fragment", "HTTP(S)"),
+        ("http://localhost:0/callback", "1 and 65535"),
+        ("https://callback.example.invalid:0/callback", "1 and 65535"),
+        ("http://localhost:99999/callback", "1 and 65535"),
+        ("http://local host/callback", "HTTP(S)"),
+        ("http://localhost/\ncallback", "HTTP(S)"),
+        ("http://localhost/\x7fcallback", "HTTP(S)"),
+        ("http://callback.example.invalid/auth/callback", "HTTPS"),
     ],
 )
-async def test_invalid_callback_url_is_rejected(async_client, callback_url):
+async def test_invalid_callback_url_is_rejected(async_client, callback_url, expected_fragment):
     response = await async_client.post(
         "/api/oauth/start", json={"forceMethod": "browser", "provider": "openai", "callbackUrl": callback_url}
     )
     assert response.status_code == 422
+    error = response.json()["error"]
+    assert error["code"] == "validation_error"
+    assert expected_fragment in error["message"]
+    assert not error["message"].startswith("Value error, ")
 
 
 @pytest.mark.asyncio
