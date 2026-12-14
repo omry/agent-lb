@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Published Antigravity application configuration; provenance and limits in docs/gemini-sign-in.md"
+condition = "AND"
+regexTarget = "secret"
+paths = ['''(^|/)app/core/clients/google_oauth\.py$''']
+regexes = ['''^GOCSPX\-K58FWR486LdLJ1mLB8sXC4z6qDAf$''']
