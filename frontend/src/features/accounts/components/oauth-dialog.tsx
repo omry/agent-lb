@@ -238,7 +238,7 @@ export function OauthDialog({
       selectedProvider === "openai" && selectedMethod === "browser"
         ? callbackUrl?.trim() || undefined
         : undefined,
-    );
+    ).catch(() => {});
   };
 
   const handleRefreshBrowserLink = () => {
@@ -246,7 +246,7 @@ export function OauthDialog({
       "browser",
       activeProvider,
       activeProvider === "openai" ? state.callbackUrl ?? undefined : undefined,
-    );
+    ).catch(() => {});
   };
 
   const handleChangeMethod = () => {

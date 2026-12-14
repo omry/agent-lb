@@ -117,8 +117,9 @@ submit the full redirected URL when automatic completion is unavailable.
 
 For OpenAI browser login, expand **Advanced** to change the optional callback
 URL for that sign-in. It is prefilled with the server's configured URL; clearing
-it uses the server default. A custom URL must be accepted by OpenAI and route to
-the existing callback listener. It does not change the listener's address or port.
+it uses the server default. Non-loopback callback URLs must use HTTPS. A custom
+URL must be accepted by OpenAI for the configured OAuth client and route to the
+existing callback listener. It does not change the listener's address or port.
 
 ### Probe Connected Accounts
 

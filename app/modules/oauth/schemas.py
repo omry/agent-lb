@@ -1,10 +1,20 @@
 from __future__ import annotations
 
+from ipaddress import ip_address
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator
 
 from app.modules.shared.schemas import DashboardModel
+
+
+def _is_loopback_host(hostname: str) -> bool:
+    if hostname.lower() == "localhost":
+        return True
+    try:
+        return ip_address(hostname).is_loopback
+    except ValueError:
+        return False
 
 
 class OauthStartRequest(DashboardModel):
@@ -29,10 +39,17 @@ class OauthStartRequest(DashboardModel):
             or parsed.username is not None
             or parsed.password is not None
             or "#" in value
-            or any(char.isspace() or ord(char) < 32 for char in value)
+            or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value)
         ):
             raise ValueError("Callback URL must be an HTTP(S) URL without credentials or a fragment.")
-        _ = parsed.port
+        try:
+            port = parsed.port
+        except ValueError as exc:
+            raise ValueError("Callback URL port must be between 1 and 65535.") from exc
+        if port is not None and port == 0:
+            raise ValueError("Callback URL port must be between 1 and 65535.")
+        if parsed.scheme == "http" and not _is_loopback_host(parsed.hostname):
+            raise ValueError("Callback URL must use HTTPS for non-loopback hosts.")
         return value
 
 
