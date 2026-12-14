@@ -7,6 +7,7 @@ from fastapi.responses import JSONResponse
 
 from app.core.errors import openai_error
 from app.core.exceptions import ProxyAuthError, ProxyModelNotAllowed, ProxyRateLimitError
+from app.core.utils.time import format_reset_time
 from app.db.session import get_background_session
 from app.dependencies import ProxyContext
 from app.modules.api_keys.repository import ApiKeysRepository
@@ -53,7 +54,7 @@ async def enforce_request_limits(
                 **({"request_is_file_operation": True} if request_is_file_operation else {}),
             )
         except ApiKeyRateLimitExceededError as exc:
-            message = f"{exc}. Usage resets at {exc.reset_at.isoformat()}Z."
+            message = f"{exc}. Usage resets at {format_reset_time(exc.reset_at)}."
             raise ProxyRateLimitError(message) from exc
         except ApiKeyUnpricedModelError as exc:
             raise ProxyModelNotAllowed(str(exc), code="model_unpriced_under_cost_cap") from exc

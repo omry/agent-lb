@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import time
 from collections.abc import Mapping
-from datetime import datetime, timezone
 from functools import partial
 
 from app.core.anthropic.models import AnthropicMessageRequest
@@ -10,6 +9,7 @@ from app.core.anthropic.quota_keys import model_quota_key
 from app.core.balancer import TRAFFIC_CLASS_FOREGROUND, TrafficClass
 from app.core.config.settings import get_settings
 from app.core.providers import ANTHROPIC_PROVIDER_NAME
+from app.core.utils.time import format_reset_time
 from app.db.models import Account, AccountStatus, StickySessionKind
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy import selection_refusal
@@ -50,6 +50,12 @@ class AnthropicSelectionMixin(AnthropicEligibilityMixin, AnthropicSelectionDetai
             provider_name, quota_key, model=model, attempted_account_ids=exclude_account_ids
         )
         if provider_name == ANTHROPIC_PROVIDER_NAME and not eligibility.account_ids and eligibility.blocked_count == 0:
+            if eligibility.model_ineligible_count > 0:
+                raise selection_refusal.SelectionRefusal(
+                    404,
+                    f"No Anthropic account supports model '{model}'",
+                    code="no_eligible_accounts",
+                )
             async with self._repo_factory() as repos:
                 has_accounts = any(
                     account.provider == provider_name for account in await repos.accounts.list_accounts()
@@ -74,7 +80,7 @@ class AnthropicSelectionMixin(AnthropicEligibilityMixin, AnthropicSelectionDetai
                 )
         if not eligibility.account_ids and eligibility.blocked_count > 0:
             reset_suffix = (
-                f" Reset at {datetime.fromtimestamp(eligibility.next_reset_at, tz=timezone.utc).isoformat()}."
+                f" Reset at {format_reset_time(eligibility.next_reset_at)}."
                 if eligibility.next_reset_at is not None
                 else ""
             )

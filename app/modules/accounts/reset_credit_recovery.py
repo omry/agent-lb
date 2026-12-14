@@ -1,15 +1,129 @@
 from __future__ import annotations
 
 from datetime import datetime
+from typing import cast
 
 from app.core import usage as usage_core
+from app.core.claude_reset_week import FULL_PERCENT
 from app.core.usage.quota import apply_usage_quota
-from app.core.utils.time import to_utc_naive, utcnow
+from app.core.utils.time import naive_utc_to_epoch, to_utc_naive, utcnow
 from app.db.models import Account, AccountStatus
 from app.modules.accounts.repository import AccountsRepository
+from app.modules.accounts.service_caches import invalidate_additional_quotas_cache
 from app.modules.proxy.account_cache import get_account_selection_cache
-from app.modules.usage.repository import UsageRepository
+from app.modules.usage.refresh_ports import AdditionalUsageRepositoryPort
+from app.modules.usage.repository import AdditionalUsageRepository, UsageRepository
 from app.modules.usage.updater import UsageUpdater
+
+_FABLE_SCOPED_WEEKLY_QUOTA_KEY = "anthropic_fable_scoped_weekly"
+_FABLE_SCOPED_WEEKLY_WINDOW = "primary"
+_FABLE_SCOPED_FRESH_SECONDS = 21600
+_FABLE_COOLDOWN_KEYS = (
+    ("anthropic_top", "anthropic_messages"),
+    ("anthropic_top_thinking", "anthropic_messages"),
+    ("anthropic_fable_access", "anthropic_fable_probe"),
+)
+_FULL_ANTHROPIC_COOLDOWN_KEYS = _FABLE_COOLDOWN_KEYS + (
+    ("anthropic_opus", "anthropic_messages"),
+    ("anthropic_opus_thinking", "anthropic_messages"),
+    ("anthropic_standard", "anthropic_messages"),
+    ("anthropic_seat", "anthropic_messages"),
+)
+
+
+async def latest_fable_scoped_weekly_percent(
+    account_id: str,
+    additional_usage_repo: AdditionalUsageRepository | AdditionalUsageRepositoryPort | None,
+    *,
+    now: datetime | None = None,
+) -> float | None:
+    if additional_usage_repo is None:
+        return None
+    repo = cast(AdditionalUsageRepository, additional_usage_repo)
+    rows = await repo.latest_by_account(
+        _FABLE_SCOPED_WEEKLY_QUOTA_KEY,
+        _FABLE_SCOPED_WEEKLY_WINDOW,
+        account_ids=[account_id],
+    )
+    entry = rows.get(account_id)
+    if entry is None:
+        return None
+    now_epoch = naive_utc_to_epoch(to_utc_naive(now) if now is not None else utcnow())
+    recorded_epoch = naive_utc_to_epoch(to_utc_naive(entry.recorded_at))
+    if now_epoch - recorded_epoch >= _FABLE_SCOPED_FRESH_SECONDS:
+        return None
+    used = float(entry.used_percent)
+    if used >= 100.0 and entry.reset_at is not None and entry.reset_at <= now_epoch:
+        return 0.0
+    return used
+
+
+async def anthropic_reset_usage_blocker(
+    account_id: str,
+    *,
+    fable_only: bool,
+    secondary_before: float | None,
+    additional_usage_repo: AdditionalUsageRepository | AdditionalUsageRepositoryPort | None,
+    now: datetime | None = None,
+) -> str | None:
+    if fable_only:
+        fable_before = await latest_fable_scoped_weekly_percent(
+            account_id,
+            additional_usage_repo,
+            now=now,
+        )
+        if fable_before is None and secondary_before is not None and secondary_before >= FULL_PERCENT:
+            fable_before = secondary_before
+        if fable_before is None or fable_before < FULL_PERCENT:
+            shown = "unread" if fable_before is None else f"{fable_before:g}%"
+            return (
+                f"A Fable Claude reset needs the account's Fable week at {FULL_PERCENT:g}% used or more; it is {shown}"
+            )
+        return None
+    if secondary_before is None or secondary_before < FULL_PERCENT:
+        shown = "unread" if secondary_before is None else f"{secondary_before:g}%"
+        return f"A Claude reset needs the account's week at {FULL_PERCENT:g}% used or more; it is {shown}"
+    return None
+
+
+async def clear_recovered_anthropic_quota_cooldowns(
+    account_id: str,
+    additional_usage_repo: AdditionalUsageRepository | AdditionalUsageRepositoryPort | None,
+    *,
+    fable_only: bool = False,
+) -> None:
+    if additional_usage_repo is None:
+        return
+    repo = cast(AdditionalUsageRepository, additional_usage_repo)
+    keys = _FABLE_COOLDOWN_KEYS if fable_only else _FULL_ANTHROPIC_COOLDOWN_KEYS
+    for quota_key, metered_feature in keys:
+        rows = await repo.latest_by_account(quota_key, "primary", account_ids=[account_id])
+        entry = rows.get(account_id)
+        if entry is not None and float(entry.used_percent) >= 100.0:
+            await repo.clear_cooldown_if_latest(
+                account_id,
+                quota_key,
+                "primary",
+                entry.id,
+                metered_feature=metered_feature,
+            )
+    invalidate_additional_quotas_cache()
+    get_account_selection_cache().invalidate()
+
+
+async def clear_recovered_anthropic_state(
+    account_id: str,
+    repo: AccountsRepository,
+    additional_usage_repo: AdditionalUsageRepository | AdditionalUsageRepositoryPort | None,
+    *,
+    fable_only: bool = False,
+) -> None:
+    await clear_recovered_reset_cooldown(account_id, repo)
+    await clear_recovered_anthropic_quota_cooldowns(
+        account_id,
+        additional_usage_repo,
+        fable_only=fable_only,
+    )
 
 
 async def refresh_standard_capacity(

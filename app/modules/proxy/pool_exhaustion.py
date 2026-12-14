@@ -3,11 +3,11 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Collection, Mapping
-from datetime import datetime, timezone
 from typing import Any
 
 from app.core.errors import OpenAIErrorEnvelope, openai_error
 from app.core.resilience.overload import is_local_overload_error_code
+from app.core.utils.time import format_reset_time
 from app.modules.proxy.selection_diagnostics import selection_error_extras
 
 TERMINAL_AFTER_SECONDS = 300
@@ -65,9 +65,7 @@ def gemini_terminal(selection: Any, retry_at: float | None) -> tuple[str, dict[s
 
 
 def _reset_label(resets_at: float | None) -> str:
-    if resets_at is None:
-        return "unknown"
-    return datetime.fromtimestamp(resets_at, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    return format_reset_time(resets_at)
 
 
 def exhausted_message(provider: str, resets_at: float | None) -> str:

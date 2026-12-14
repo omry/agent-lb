@@ -6,8 +6,15 @@ import subprocess
 from app.core.thread_delivery import on_agent_host
 
 
+def _rails_home_expr(agent: str) -> str:
+    return (
+        f'd="$HOME/.agent-rails/agents/{agent}/.rails"; '
+        f'[ -x "$d/rails" ] || d="$HOME/.agent-rails/agents/{agent}/.rails-one"'
+    )
+
+
 def rails_command(agent: str, tool: str) -> list[str]:
-    script = f'd="$HOME/.agent-rails/agents/{agent}/.rails-one"; RAILS_HOME="$d" exec "$d/rails" {tool} - --json'
+    script = f'{_rails_home_expr(agent)}; RAILS_HOME="$d" exec "$d/rails" {tool} - --json'
     return on_agent_host(agent, ["sh", "-c", script])
 
 
@@ -61,8 +68,17 @@ def withdraw(agent: str, ask_id: str) -> bool:
     return "error" not in call(agent, "ask_withdraw", {"ask_id": ask_id})
 
 
+def chat_note(agent: str, text: str, *, wake: bool = False) -> dict:
+    payload = call(agent, "chat_note", {"text": text, "wake": wake})
+    if "error" in payload:
+        return {"landed": False, "detail": payload["error"]}
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    sent = bool(data.get("sent") or data.get("queued")) if isinstance(data, dict) else True
+    return {"landed": sent, "queued": bool(data.get("queued")) if isinstance(data, dict) else False, "detail": payload.get("summary")}
+
+
 def reachable(agent: str) -> dict:
-    script = f'd="$HOME/.agent-rails/agents/{agent}/.rails-one"; RAILS_HOME="$d" exec "$d/rails" whoami --json'
+    script = f'{_rails_home_expr(agent)}; RAILS_HOME="$d" exec "$d/rails" whoami --json'
     try:
         result = subprocess.run(on_agent_host(agent, ["sh", "-c", script]), capture_output=True, text=True, timeout=30)
         payload = json.loads(result.stdout or "null")

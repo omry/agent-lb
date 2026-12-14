@@ -5,7 +5,14 @@ from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
 GeminiFailureKind = Literal[
-    "rate_limit", "quota", "auth", "terms_disabled", "validation_required", "invalid_request", "transient"
+    "rate_limit",
+    "quota",
+    "auth",
+    "terms_disabled",
+    "validation_required",
+    "model_ineligible",
+    "invalid_request",
+    "transient",
 ]
 
 

@@ -34,9 +34,21 @@ def _record(target: str) -> dict | None:
     return record
 
 
+def _binding(record: dict | None) -> dict:
+    if not isinstance(record, dict):
+        return {}
+    t3 = record.get("t3")
+    if isinstance(t3, dict) and (t3.get("thread_id") or t3.get("threadId") or t3.get("host")):
+        return t3
+    successor = record.get("successor")
+    if isinstance(successor, dict) and (successor.get("thread_id") or successor.get("threadId") or successor.get("host")):
+        return successor
+    return {}
+
+
 def _thread_id(target: str, record: dict | None) -> str:
     if record is not None:
-        binding = record.get("t3") or {}
+        binding = _binding(record)
         ident = binding.get("thread_id") or binding.get("threadId")
         if not ident:
             raise ValueError(f"{target} has no T3 thread binding")
@@ -51,7 +63,7 @@ def thread_id(target: str) -> str:
 
 
 def _on_agent_host(record: dict | None, command: list[str]) -> list[str]:
-    host = ((record or {}).get("t3") or {}).get("host")
+    host = _binding(record).get("host")
     local = "studio" if sys.platform == "darwin" else socket.gethostname().split(".")[0]
     if host and host != local:
         return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, shlex.join(command)]

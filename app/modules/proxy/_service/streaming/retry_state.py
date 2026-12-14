@@ -22,6 +22,7 @@ class RetryState:
     RetryableStreamError: Any = None
     StreamSettlement: Any = None
     TransientStreamError: Any = None
+    TerminalStreamError: Any = None
     WebSocketUpstreamControl: Any = None
     apply_error_metadata: Any = None
     normalize_error_code: Any = None

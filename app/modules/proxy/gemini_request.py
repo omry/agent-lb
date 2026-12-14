@@ -9,6 +9,7 @@ from app.core.providers.gemini_models import (
     GEMINI_HYDROGEN_SONAR,
     GEMINI_NEON_MODEL,
     GeminiModel,
+    is_gemini_image_model,
 )
 from app.core.providers.tool_call_sanitizer import sanitize_gemini_body
 
@@ -126,6 +127,11 @@ def is_antigravity_subagent_request(body: dict[str, Any]) -> bool:
     return "[effort:high]" not in head.lower() and "[effort:xhigh]" not in head.lower()
 
 
+def _has_zero_thinking_budget(thinking: dict[str, Any]) -> bool:
+    budget = thinking.get("thinkingBudget")
+    return isinstance(budget, int) and not isinstance(budget, bool) and budget == 0
+
+
 def apply_thinking_level(
     body: dict[str, Any],
     model: GeminiModel,
@@ -133,7 +139,12 @@ def apply_thinking_level(
     subagent: bool = False,
     subagent_default_effort: str | None = None,
 ) -> str:
-    if not model.supports_thinking and model.effort is None:
+    if is_gemini_image_model(model.canonical_model) or (not model.supports_thinking and model.effort is None):
+        config = body.get("generationConfig")
+        if isinstance(config, dict):
+            config.pop("thinkingConfig", None)
+            if not config:
+                body.pop("generationConfig", None)
         return ""
     config = body.get("generationConfig")
     if not isinstance(config, dict):
@@ -143,6 +154,9 @@ def apply_thinking_level(
     if not isinstance(thinking, dict):
         thinking = {}
         config["thinkingConfig"] = thinking
+    if model.auxiliary and _has_zero_thinking_budget(thinking):
+        thinking.pop("thinkingLevel", None)
+        return "none"
     if model.effort is not None:
         level = model.effort
         thinking.pop("thinkingBudget", None)

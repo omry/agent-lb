@@ -180,6 +180,7 @@ async def codex_control_request(
             ),
             settings=settings,
             account_id=account_id,
+            search="search" in normalized_path.split("/"),
         ) as resp:
             status_code = resp.status
             try:

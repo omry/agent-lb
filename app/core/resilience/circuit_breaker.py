@@ -136,6 +136,7 @@ def _normalize_provider(provider: str | None) -> str:
 
 _circuit_breaker: CircuitBreaker | None = None
 _account_circuit_breakers: dict[str, dict[str, CircuitBreaker]] = {}
+_search_circuit_breakers: dict[str, dict[str, CircuitBreaker]] = {}
 
 
 def get_circuit_breaker(settings: Settings | None = None) -> CircuitBreaker | None:
@@ -159,12 +160,14 @@ def get_circuit_breaker_for_account(
     settings: Settings,
     *,
     provider: str = "openai",
+    search: bool = False,
 ) -> CircuitBreaker | None:
     enabled = getattr(settings, "circuit_breaker_enabled", False)
     if not enabled:
         return None
 
-    provider_breakers = _account_circuit_breakers.setdefault(_normalize_provider(provider), {})
+    breakers = _search_circuit_breakers if search else _account_circuit_breakers
+    provider_breakers = breakers.setdefault(_normalize_provider(provider), {})
     breaker = provider_breakers.get(account_id)
     if breaker is None:
         breaker = CircuitBreaker(

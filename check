@@ -21,6 +21,11 @@ done
 PYTHON_BIN=python3
 if [ -x .venv/bin/python ]; then
   PYTHON_BIN=.venv/bin/python
+else
+  COMMON_DIR=$(git rev-parse --git-common-dir 2>/dev/null || true)
+  if [ -n "$COMMON_DIR" ] && [ -x "$COMMON_DIR/../.venv/bin/python" ]; then
+    PYTHON_BIN="$COMMON_DIR/../.venv/bin/python"
+  fi
 fi
 
 run_step() {
@@ -43,6 +48,7 @@ case "$mode" in
     run_step 'file size (staged)' "$PYTHON_BIN" scripts/check_file_size.py --staged
     run_step 'test policy (staged)' "$PYTHON_BIN" scripts/check_test_policy.py --staged
     run_step 'no comments (staged)' "$PYTHON_BIN" scripts/check_no_comments.py --staged
+    run_step 'quota policy' "$PYTHON_BIN" scripts/check_quota_policy.py
     if command -v gitleaks >/dev/null 2>&1; then
       run_step 'gitleaks (staged)' gitleaks git --staged --no-banner --redact
     fi
@@ -53,6 +59,7 @@ case "$mode" in
     run_step 'file size (changed)' "$PYTHON_BIN" scripts/check_file_size.py --changed
     run_step 'test policy' "$PYTHON_BIN" scripts/check_test_policy.py
     run_step 'no comments' "$PYTHON_BIN" scripts/check_no_comments.py
+    run_step 'quota policy' "$PYTHON_BIN" scripts/check_quota_policy.py
     if command -v gitleaks >/dev/null 2>&1 && git rev-parse --verify origin/main >/dev/null 2>&1; then
       run_step 'gitleaks (diff)' gitleaks git --log-opts="origin/main..HEAD" --no-banner --redact
     fi
@@ -63,6 +70,7 @@ case "$mode" in
     run_step 'file size (all)' "$PYTHON_BIN" scripts/check_file_size.py --all
     run_step 'test policy' "$PYTHON_BIN" scripts/check_test_policy.py
     run_step 'no comments' "$PYTHON_BIN" scripts/check_no_comments.py
+    run_step 'quota policy' "$PYTHON_BIN" scripts/check_quota_policy.py
     run_step 'architecture check' make architecture-check
     if command -v gitleaks >/dev/null 2>&1 && git rev-parse --verify origin/main >/dev/null 2>&1; then
       run_step 'gitleaks (diff)' gitleaks git --log-opts="origin/main..HEAD" --no-banner --redact
