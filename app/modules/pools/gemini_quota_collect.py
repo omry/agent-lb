@@ -4,6 +4,8 @@ import argparse
 import json
 import os
 import socket
+import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -13,7 +15,7 @@ from typing import Any
 from app.modules.pools import gemini_meter, gemini_vendor
 from app.modules.pools.gemini_quota import READING_SCHEMA, gemini_usage_path, load_reading
 from app.modules.pools.grok_weekly import write_reading
-from app.usage_export import push
+from app.usage_export_asked_by_records import SSH_TRANSPORT
 
 HOSTS = ("https://daily-cloudcode-pa.googleapis.com", "https://cloudcode-pa.googleapis.com")
 MODELS_PATH = "/v1internal:fetchAvailableModels"
@@ -157,7 +159,14 @@ def _meter(agy_dir: Path, meter_path: Path, now: datetime) -> dict[str, Any]:
         state = None
     try:
         state, _ = gemini_meter.scan(agy_dir, state, now)
-        write_reading(meter_path, state)
+        meter_path.parent.mkdir(parents=True, exist_ok=True)
+        handle, temp = tempfile.mkstemp(dir=meter_path.parent, prefix=f".{meter_path.name}.")
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                stream.write(json.dumps(state, separators=(",", ":")))
+            os.replace(temp, meter_path)
+        finally:
+            Path(temp).unlink(missing_ok=True)
     except (OSError, ValueError) as exc:
         return {"source": "agy_store", "scannedAt": _stamp(now), "ok": False, "error": type(exc).__name__}
     return gemini_meter.view(state, now, gemini_vendor.is_headline)
@@ -183,8 +192,23 @@ def collect(out: Path, *, pushing: bool, now: datetime | None = None) -> dict[st
     destination = os.environ.get("AGENT_LB_GEMINI_QUOTA_PUSH", "").strip()
     if pushing and destination:
         try:
-            push([out], destination)
-        except (OSError, RuntimeError) as exc:
+            subprocess.run(
+                [
+                    "rsync",
+                    "--compress",
+                    "--times",
+                    "--mkpath",
+                    "--timeout=60",
+                    "-e",
+                    SSH_TRANSPORT,
+                    str(out),
+                    destination.rstrip("/") + "/",
+                ],
+                capture_output=True,
+                timeout=180,
+                check=True,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
             print(f"push failed: {type(exc).__name__}")
     return reading
 
