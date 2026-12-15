@@ -9,6 +9,8 @@ import os
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,6 +25,15 @@ HAND_DEPLOY_GRACE_S = 30 * 60
 RETRY_AFTER_S = 30 * 60
 MAX_ATTEMPTS = 3
 LABEL = "follow"
+
+
+@contextmanager
+def timed(state: dict, stage: str) -> Iterator[None]:
+    start = time.monotonic()
+    try:
+        yield
+    finally:
+        state.setdefault("stage_ms", {})[stage] = round((time.monotonic() - start) * 1000, 1)
 
 
 def cli_only() -> bool:
@@ -107,15 +118,17 @@ def deploy(paths: Paths, state: dict, want: str, manage_static: bool, bin_todo: 
     entry["count"] += 1
     entry["last"] = utc()
     before = state.get("deployed") or "unknown"
-    saved = tree.backup(paths, LABEL)
-    runtime_bin.save(bin_todo, saved / "bin")
-    old_lock = tree.lock_sha(paths.runtime)
-    front_before = systemd_handoff.front_digest(paths.runtime)
+    with timed(state, "backup"):
+        saved = tree.backup(paths, LABEL)
+        runtime_bin.save(bin_todo, saved / "bin")
+        old_lock = tree.lock_sha(paths.runtime)
+        front_before = systemd_handoff.front_digest(paths.runtime)
     report = runtime_bin.BinReport()
     try:
-        tree.apply(paths, manage_static=manage_static)
-        tree.sync_venv(paths)
-        runtime_bin.install(bin_todo, report)
+        with timed(state, "install"):
+            tree.apply(paths, manage_static=manage_static)
+            tree.sync_venv(paths)
+            runtime_bin.install(bin_todo, report)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         return failed(paths, state, want, saved, old_lock, before, f"install step failed: {exc}")
     log_line(
@@ -123,25 +136,28 @@ def deploy(paths: Paths, state: dict, want: str, manage_static: bool, bin_todo: 
         f"sync ok {want[:10]} (runtime-follow{', bin ' + ','.join(report.refreshed) if report.refreshed else ''})",
     )
     units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
-    if cli_only():
-        rc, tail = 0, [""]
-        log_line(paths, f"runtime-follow: cli-only host, no local service to restart for {want[:10]}")
-    elif units:
-        front_after = systemd_handoff.front_digest(paths.runtime)
-        rc, tail = systemd_handoff.restart(systemd_handoff.units_to_restart(units, front_before, front_after), paths)
-    else:
-        cmd = [
-            str(paths.bin_dir / "lb-restart"),
-            "--reason",
-            f"runtime-follow: origin/main {want[:12]} ({why})",
-            "--backup",
-            str(saved),
-        ]
-        try:
-            done = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
-            rc, tail = done.returncode, (done.stderr or done.stdout or "").strip().splitlines()[-1:] or [""]
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            rc, tail = 1, [str(exc)]
+    with timed(state, "restart_and_health"):
+        if cli_only():
+            rc, tail = 0, [""]
+            log_line(paths, f"runtime-follow: cli-only host, no local service to restart for {want[:10]}")
+        elif units:
+            front_after = systemd_handoff.front_digest(paths.runtime)
+            rc, tail = systemd_handoff.restart(
+                systemd_handoff.units_to_restart(units, front_before, front_after), paths
+            )
+        else:
+            cmd = [
+                str(paths.bin_dir / "lb-restart"),
+                "--reason",
+                f"runtime-follow: origin/main {want[:12]} ({why})",
+                "--backup",
+                str(saved),
+            ]
+            try:
+                done = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
+                rc, tail = done.returncode, (done.stderr or done.stdout or "").strip().splitlines()[-1:] or [""]
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                rc, tail = 1, [str(exc)]
     if rc != 0:
         result = failed(paths, state, want, saved, old_lock, before, f"restart rc={rc}: {tail[0][:200]}")
         if units:
@@ -165,10 +181,11 @@ def deploy(paths: Paths, state: dict, want: str, manage_static: bool, bin_todo: 
 def failed(paths: Paths, state: dict, want: str, saved: Path, old_lock: str, before: str, why: str) -> bool:
     restored = "restored"
     try:
-        tree.restore(paths, saved)
-        runtime_bin.put_back(saved / "bin", paths.bin_dir)
-        if tree.lock_sha(paths.runtime) == old_lock:
-            tree.sync_venv(paths)
+        with timed(state, "restore"):
+            tree.restore(paths, saved)
+            runtime_bin.put_back(saved / "bin", paths.bin_dir)
+            if tree.lock_sha(paths.runtime) == old_lock:
+                tree.sync_venv(paths)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         restored = f"RESTORE FAILED ({exc}); backup {saved}"
     entry = state["attempts"][want]
@@ -202,14 +219,18 @@ def tick(paths: Paths, *, force: bool) -> int:
     state = load(paths)
     now = time.time()
     state["ticked_at"] = utc()
+    state["stage_ms"] = {}
     save(paths, state)
     try:
-        return step(paths, state, now, force=force)
+        with timed(state, "tick"):
+            return step(paths, state, now, force=force)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         state["error"] = str(exc)[:300]
         alert(paths, state, f"tick:{type(exc).__name__}", f"follower tick failed: {str(exc)[:200]}")
         return 1
     finally:
+        if "backup" in state["stage_ms"]:
+            state["last_attempt_ms"] = state["stage_ms"].copy()
         save(paths, state)
 
 
@@ -223,34 +244,40 @@ def step(paths: Paths, state: dict, now: float, *, force: bool) -> int:
         return 0
     if not (paths.runtime / "pyproject.toml").is_file():
         raise RuntimeError(f"{paths.runtime} is not an installed runtime")
-    fetch_error = tree.fetch_main(paths)
-    if fetch_error:
-        state["fetch_error"] = fetch_error
-    else:
-        state.pop("fetch_error", None)
-    want = tree.origin_main(paths)
+    with timed(state, "fetch"):
+        fetch_error = tree.fetch_main(paths)
+        if fetch_error:
+            state["fetch_error"] = fetch_error
+        else:
+            state.pop("fetch_error", None)
+        want = tree.origin_main(paths)
     if state.get("main") != want:
         state["main"] = want
         state["main_seen_at"] = utc()
-    manage_static = prepare_stage(paths, state, want)
-    changes = tree.diff(paths, manage_static=manage_static)
-    bin_todo, bin_report = runtime_bin.plan(paths, state.setdefault("bin_verdicts", {}))
-    state["bin_drift"] = bin_report.drift
-    state["drift_paths"] = len(changes)
-    state["drift_sample"] = changes[:5]
-    own = runtime_imports.closure(paths.stage)
-    live, need, held = runtime_plan.split(changes, own, state.get("restart_held", []))
-    if live:
-        deleted = [
-            runtime_plan.rel_of(line)
-            for line in changes
-            if line.startswith("*deleting") and runtime_plan.rel_of(line) in live
-        ]
-        tree.apply_live(paths, [rel for rel in live if rel not in deleted], deleted)
-        log_line(paths, f"runtime-follow: live sync {len(live)} path(s) to {want[:10]}")
-    if bin_todo and not need:
-        runtime_bin.install(bin_todo, bin_report)
-        log_line(paths, f"runtime-follow: refreshed bin {','.join(bin_report.refreshed)} to origin/main {want[:10]}")
+    with timed(state, "stage"):
+        manage_static = prepare_stage(paths, state, want)
+    with timed(state, "plan"):
+        changes = tree.diff(paths, manage_static=manage_static)
+        bin_todo, bin_report = runtime_bin.plan(paths, state.setdefault("bin_verdicts", {}))
+        state["bin_drift"] = bin_report.drift
+        state["drift_paths"] = len(changes)
+        state["drift_sample"] = changes[:5]
+        own = runtime_imports.closure(paths.stage)
+        live, need, held = runtime_plan.split(changes, own, state.get("restart_held", []))
+    with timed(state, "live_sync"):
+        if live:
+            deleted = [
+                runtime_plan.rel_of(line)
+                for line in changes
+                if line.startswith("*deleting") and runtime_plan.rel_of(line) in live
+            ]
+            tree.apply_live(paths, [rel for rel in live if rel not in deleted], deleted)
+            log_line(paths, f"runtime-follow: live sync {len(live)} path(s) to {want[:10]}")
+        if bin_todo and not need:
+            runtime_bin.install(bin_todo, bin_report)
+            log_line(
+                paths, f"runtime-follow: refreshed bin {','.join(bin_report.refreshed)} to origin/main {want[:10]}"
+            )
     if not need:
         if state.get("deployed") != want:
             state["deployed"] = want
