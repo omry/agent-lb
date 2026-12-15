@@ -1,10 +1,10 @@
 [Unit]
-Description=Run agent-lb-edge-follow every 600 s
+Description=Run agent-lb-edge-follow every 5 s while idle
 
 [Timer]
-OnBootSec=600
-OnUnitActiveSec=600
-Persistent=true
+OnBootSec=5s
+OnUnitInactiveSec=5s
+AccuracySec=100ms
 Unit=agent-lb-edge-follow.service
 
 [Install]

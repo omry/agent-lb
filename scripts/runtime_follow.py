@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.core.thread_delivery import send
-from scripts import runtime_bin, runtime_imports, runtime_plan, systemd_handoff
+from scripts import runtime_bin, runtime_checks, runtime_imports, runtime_plan, systemd_handoff
 from scripts import runtime_tree as tree
 from scripts.runtime_tree import Paths, log_line, utc
 
@@ -80,7 +80,7 @@ def restart_lock_busy(paths: Paths) -> bool:
     try:
         fh = lock.open("a")
     except OSError:
-        return False
+        return True
     try:
         fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
@@ -217,13 +217,12 @@ def tick(paths: Paths, *, force: bool) -> int:
     except BlockingIOError:
         return 0
     state = load(paths)
-    now = time.time()
     state["ticked_at"] = utc()
     state["stage_ms"] = {}
     save(paths, state)
     try:
         with timed(state, "tick"):
-            return step(paths, state, now, force=force)
+            return step(paths, state, force=force)
     except (RuntimeError, OSError, subprocess.TimeoutExpired) as exc:
         state["error"] = str(exc)[:300]
         alert(paths, state, f"tick:{type(exc).__name__}", f"follower tick failed: {str(exc)[:200]}")
@@ -234,7 +233,7 @@ def tick(paths: Paths, *, force: bool) -> int:
         save(paths, state)
 
 
-def step(paths: Paths, state: dict, now: float, *, force: bool) -> int:
+def step(paths: Paths, state: dict, *, force: bool) -> int:
     if (paths.root.parent / "follow.pause").exists() and not force:
         state["paused"] = True
         return 0
@@ -248,12 +247,28 @@ def step(paths: Paths, state: dict, now: float, *, force: bool) -> int:
         fetch_error = tree.fetch_main(paths)
         if fetch_error:
             state["fetch_error"] = fetch_error
-        else:
-            state.pop("fetch_error", None)
+            state.setdefault("fetch_failed_since", utc())
+            return 1
+        state.pop("fetch_error", None)
+        state.pop("fetch_failed_since", None)
         want = tree.origin_main(paths)
+    if (
+        not force
+        and state.get("deployed") == want
+        and state.get("in_sync")
+        and time.time() - state.get("last_scan", 0) < int(os.environ.get("AGENT_LB_FOLLOW_SCAN_S", "0"))
+    ):
+        return 0
     if state.get("main") != want:
         state["main"] = want
         state["main_seen_at"] = utc()
+    if state.get("deployed") != want and not cli_only():
+        state["in_sync"] = False
+        state["waiting_for_checks"] = want
+        with timed(state, "checks"):
+            if not runtime_checks.verified(paths, want, state):
+                return 0
+    state.pop("waiting_for_checks", None)
     with timed(state, "stage"):
         manage_static = prepare_stage(paths, state, want)
     with timed(state, "plan"):
@@ -264,6 +279,10 @@ def step(paths: Paths, state: dict, now: float, *, force: bool) -> int:
         state["drift_sample"] = changes[:5]
         own = runtime_imports.closure(paths.stage)
         live, need, held = runtime_plan.split(changes, own, state.get("restart_held", []))
+    if (paths.root / ".sync.lock").is_dir() or (not force and (paths.root.parent / "follow.pause").exists()):
+        return 0
+    if tree.origin_main(paths) != want or tree.staged_rev(paths) != want:
+        return 0
     with timed(state, "live_sync"):
         if live:
             deleted = [
@@ -288,6 +307,7 @@ def step(paths: Paths, state: dict, now: float, *, force: bool) -> int:
         state["drift_paths"] = 0
         state["drift_sample"] = []
         state["in_sync"] = True
+        state["last_scan"] = time.time()
         return 0
     state["in_sync"] = False
     if held:
@@ -296,19 +316,33 @@ def step(paths: Paths, state: dict, now: float, *, force: bool) -> int:
     state["restart_paths"] = need[:5]
     state["restart_count"] = len(need)
     state.setdefault("restart_pending_since", utc())
+    now = time.time()
+    hand_deploy = state.get("deployed") == want
+    if not hand_deploy:
+        runtime_plan.record_candidate(state, want, now)
     due, next_at, reason = runtime_plan.restart_due(state, now)
     state["next_restart_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(next_at))
     state["restart_wait_reason"] = reason
     if not due and not force and not cli_only():
         return 0
-    hand_deploy = state.get("deployed") == want
     if hand_deploy and not force and not cli_only():
         since = epoch(state["drift_since"]) or now
         if now - since < HAND_DEPLOY_GRACE_S:
+            state["restart_wait_reason"] = "manual edit"
             return 0
     if not force and not may_attempt(state, want, now):
+        state["restart_wait_reason"] = "failed attempt"
         return 0
-    if restart_lock_busy(paths):
+    if restart_lock_busy(paths) or (paths.root / ".sync.lock").is_dir():
+        state["restart_wait_reason"] = "lock"
+        return 0
+    units = os.environ.get("AGENT_LB_FOLLOW_SYSTEMD_UNITS", "").split()
+    if not cli_only() and systemd_handoff.standby_busy(units, paths):
+        state["restart_wait_reason"] = "standby draining"
+        return 0
+    if not force and (paths.root.parent / "follow.pause").exists():
+        return 0
+    if tree.origin_main(paths) != want:
         return 0
     why = "runtime edited by hand since the last deploy" if hand_deploy else f"{len(changes)} paths behind"
     return 0 if deploy(paths, state, want, manage_static, bin_todo, why) else 1
@@ -355,14 +389,20 @@ def summary(paths: Paths) -> tuple[str, bool]:
     if state.get("bin_drift"):
         text += f"; bin copies edited by hand: {','.join(state['bin_drift'])}"
     stale = tick_age is None or tick_age > DRIFT_ALERT_S // 60
-    text += runtime_plan.status_suffix(state, now)
+    if state.get("fetch_error"):
+        text += "; fetch failed"
+    if state.get("waiting_for_checks") == main:
+        text += "; awaiting successful main checks"
+    else:
+        text += runtime_plan.status_suffix(state, now)
     pending = epoch(state.get("restart_pending_since"))
     drift_bad = (
         now > pending + runtime_plan.CEILING_S + DRIFT_ALERT_S
         if pending is not None
         else drift_age * 60 >= DRIFT_ALERT_S
     )
-    bad = stale or (not in_sync and drift_bad)
+    failed_since = epoch(state.get("fetch_failed_since"))
+    bad = stale or (not in_sync and drift_bad) or (failed_since is not None and now - failed_since >= DRIFT_ALERT_S)
     return text, bad
 
 
