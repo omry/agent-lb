@@ -782,11 +782,10 @@ class LoadBalancer(LoadBalancerLeaseMixin, LoadBalancerStickyMixin):
                     _clone_selection_inputs(selection_inputs), key=cache_key, generation=load_generation
                 )
                 return selection_inputs
-            standard_latest_primary, standard_latest_secondary, latest_monthly = await asyncio.gather(
-                repos.usage.latest_by_account(),
-                repos.usage.latest_by_account(window="secondary"),
-                repos.usage.latest_by_account(window="monthly"),
-            )
+            latest = await repos.usage.latest_by_window(("primary", "secondary", "monthly"))
+            standard_latest_primary = latest["primary"]
+            standard_latest_secondary = latest["secondary"]
+            latest_monthly = latest["monthly"]
             if effective_limit_name:
                 registry = get_model_registry()
                 model_known = bool(model) and registry.has_model(model)

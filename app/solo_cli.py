@@ -48,6 +48,7 @@ def _serve(port: int) -> None:
     import uvicorn
 
     from app.core.runtime_logging import configure_runtime_logging
+    from app.core.startup import WEBSOCKET_BACKEND
 
     os.environ["PORT"] = str(port)
     configure_runtime_logging()
@@ -59,6 +60,7 @@ def _serve(port: int) -> None:
         ws_ping_interval=20.0,
         ws_ping_timeout=None,
         ws_per_message_deflate=False,
+        ws=WEBSOCKET_BACKEND,
         log_config=None,
         proxy_headers=False,
     )

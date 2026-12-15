@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import asyncio
 import time
 from collections.abc import Mapping
 from typing import Protocol, cast
@@ -85,11 +84,9 @@ class _RateLimitMixin:
                 return headers
 
             account_map = {account.id: account for account in selected_accounts}
-            primary_rows_raw, secondary_rows_raw = await asyncio.gather(
-                self._latest_usage_rows(repos, account_map, "primary"),
-                self._latest_usage_rows(repos, account_map, "secondary"),
+            primary_rows_raw, secondary_rows_raw, monthly_rows = await self._latest_usage_rows_by_window(
+                repos, account_map
             )
-            monthly_rows = await self._latest_usage_rows(repos, account_map, "monthly")
             primary_rows, secondary_rows = usage_core.normalize_weekly_only_rows(
                 primary_rows_raw,
                 secondary_rows_raw,
@@ -119,11 +116,9 @@ class _RateLimitMixin:
                 return RateLimitStatusPayloadData(plan_type="guest")
 
             account_map = {account.id: account for account in selected_accounts}
-            primary_rows_raw, secondary_rows_raw = await asyncio.gather(
-                self._latest_usage_rows(repos, account_map, "primary"),
-                self._latest_usage_rows(repos, account_map, "secondary"),
+            primary_rows_raw, secondary_rows_raw, monthly_rows = await self._latest_usage_rows_by_window(
+                repos, account_map
             )
-            monthly_rows = await self._latest_usage_rows(repos, account_map, "monthly")
             primary_rows, secondary_rows = usage_core.normalize_weekly_only_rows(
                 primary_rows_raw,
                 secondary_rows_raw,
@@ -165,16 +160,25 @@ class _RateLimitMixin:
             [account for account in accounts if account.provider != GEMINI_PROVIDER_NAME], latest_usage
         )
 
-    async def _latest_usage_rows(
+    async def _latest_usage_rows_by_window(
         self,
         repos: ProxyRepositories,
         account_map: dict[str, Account],
-        window: str,
-    ) -> list[UsageWindowRow]:
+    ) -> tuple[list[UsageWindowRow], list[UsageWindowRow], list[UsageWindowRow]]:
         if not account_map:
-            return []
-        latest = await repos.usage.latest_by_account(window=window)
-        return [usage_history_to_window_row(entry) for entry in latest.values() if entry.account_id in account_map]
+            return [], [], []
+        latest_by_window = await repos.usage.latest_by_window(
+            ("primary", "secondary", "monthly"), account_ids=account_map
+        )
+
+        def rows(window: str) -> list[UsageWindowRow]:
+            return [
+                usage_history_to_window_row(entry)
+                for entry in latest_by_window[window].values()
+                if entry.account_id in account_map
+            ]
+
+        return rows("primary"), rows("secondary"), rows("monthly")
 
     async def _latest_usage_entries(
         self,
