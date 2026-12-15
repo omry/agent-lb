@@ -1,10 +1,11 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 
 from app.core.auth.dependencies import set_dashboard_error_format, validate_dashboard_session
 from app.dependencies import FederationContext, UsageContext, get_federation_context, get_usage_context
 from app.modules.federation.schemas import FederationUsageInstancesResponse
+from app.modules.shared.dashboard_reads import DashboardRead
 from app.modules.usage.gemini_sources import gemini_usage
 from app.modules.usage.gemini_usage_repository import GeminiUsageRepository
 from app.modules.usage.schemas import (
@@ -14,6 +15,8 @@ from app.modules.usage.schemas import (
     UsageSummaryResponse,
     UsageWindowResponse,
 )
+
+_usage_summary = DashboardRead[UsageSummaryResponse]()
 
 router = APIRouter(
     prefix="/api/usage",
@@ -31,10 +34,11 @@ async def get_usage_instances(
 
 @router.get("/summary", response_model=UsageSummaryResponse)
 async def get_usage_summary(
+    request: Request,
     provider: str | None = Query(None, min_length=1, max_length=64),
     context: UsageContext = Depends(get_usage_context),
 ) -> UsageSummaryResponse:
-    return await context.service.get_usage_summary(provider)
+    return await _usage_summary.run(request, lambda: context.service.get_usage_summary(provider))
 
 
 @router.get("/gemini", response_model=GeminiUsageResponse)

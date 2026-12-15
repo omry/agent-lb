@@ -51,12 +51,10 @@ class UsageService:
             accounts = [account for account in accounts if account.provider.lower() == provider.lower()]
         account_ids = {account.id for account in accounts}
 
-        primary_rows_raw = _usage_rows_for_accounts(await self._latest_usage_rows("primary"), account_ids)
-        secondary_rows_raw = _usage_rows_for_accounts(await self._latest_usage_rows("secondary"), account_ids)
-        monthly_rows_raw = _usage_rows_for_accounts(await self._latest_usage_rows("monthly"), account_ids)
+        latest = await self._latest_usage_rows(("primary", "secondary", "monthly"), account_ids)
         primary_rows, secondary_rows = usage_core.normalize_weekly_only_rows(
-            primary_rows_raw,
-            secondary_rows_raw,
+            latest["primary"],
+            latest["secondary"],
         )
 
         secondary_minutes = usage_core.resolve_window_minutes("secondary", secondary_rows)
@@ -73,7 +71,7 @@ class UsageService:
             accounts=accounts,
             primary_rows=primary_rows,
             secondary_rows=secondary_rows,
-            monthly_rows=monthly_rows_raw,
+            monthly_rows=latest["monthly"],
             logs_secondary=[],
             metrics_override=metrics_override,
             cost_override=cost_override,
@@ -159,11 +157,10 @@ class UsageService:
             raise ValueError("window must be 'primary' or 'secondary'")
         accounts = subscription_usable_accounts(await self._accounts_repo.list_accounts())
         account_ids = {account.id for account in accounts}
-        primary_rows_raw = _usage_rows_for_accounts(await self._latest_usage_rows("primary"), account_ids)
-        secondary_rows_raw = _usage_rows_for_accounts(await self._latest_usage_rows("secondary"), account_ids)
+        latest = await self._latest_usage_rows(("primary", "secondary"), account_ids)
         primary_rows, secondary_rows = usage_core.normalize_weekly_only_rows(
-            primary_rows_raw,
-            secondary_rows_raw,
+            latest["primary"],
+            latest["secondary"],
         )
         usage_rows = primary_rows if window_key == "primary" else secondary_rows
         window_minutes = usage_core.resolve_window_minutes(window_key, usage_rows)
@@ -174,9 +171,14 @@ class UsageService:
             accounts=accounts,
         )
 
-    async def _latest_usage_rows(self, window: str) -> list[UsageWindowRow]:
-        latest = await self._usage_repo.latest_by_account(window=window)
-        return [usage_history_to_window_row(entry) for entry in latest.values()]
+    async def _latest_usage_rows(
+        self, windows: tuple[str, ...], account_ids: set[str]
+    ) -> dict[str, list[UsageWindowRow]]:
+        latest = await self._usage_repo.latest_by_window(windows)
+        return {
+            window: [usage_history_to_window_row(entry) for key, entry in entries.items() if key in account_ids]
+            for window, entries in latest.items()
+        }
 
 
 def _usage_rows_for_accounts(rows: list[UsageWindowRow], account_ids: set[str]) -> list[UsageWindowRow]:

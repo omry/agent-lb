@@ -27,6 +27,14 @@ type _Provider = Callable[[web.WebSocketResponse, dict], Awaitable[None]]
 async def _bridge_fixture(
     tmp_path: Path, provider: _Provider | None = None
 ) -> AsyncIterator[tuple[httpx.AsyncClient, _Creates]]:
+    async with _bridge_server(tmp_path, provider) as (client, creates, _):
+        yield client, creates
+
+
+@asynccontextmanager
+async def _bridge_server(
+    tmp_path: Path, provider: _Provider | None = None
+) -> AsyncIterator[tuple[httpx.AsyncClient, _Creates, int]]:
     creates: _Creates = asyncio.Queue()
 
     async def responses(request: web.Request) -> web.WebSocketResponse:
@@ -82,9 +90,7 @@ async def _bridge_fixture(
             [
                 sys.executable,
                 "-m",
-                "uvicorn",
-                "app.main:create_app",
-                "--factory",
+                "app.cli",
                 "--host",
                 "127.0.0.1",
                 "--port",
@@ -129,7 +135,7 @@ async def _bridge_fixture(
                     "/api/accounts/import", files={"auth_json": ("auth.json", json.dumps(auth), "application/json")}
                 )
                 assert imported.status_code == 200, imported.text
-                yield client, creates
+                yield client, creates, server.pid
         finally:
             server.terminate()
             try:

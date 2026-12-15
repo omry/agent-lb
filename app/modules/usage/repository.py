@@ -3,16 +3,13 @@ from __future__ import annotations
 from collections.abc import Collection
 from datetime import datetime
 
-from anyio import to_thread
 from sqlalchemy import Integer, String, and_, column, delete, func, insert, literal, select, true, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config.settings import get_settings
 from app.core.usage.types import UsageAggregateRow
 from app.core.utils.time import utcnow
 from app.db.models import Account, AdditionalUsageHistory, UsageHistory
 from app.db.session import sqlite_writer_section
-from app.db.sqlite_utils import sqlite_db_path_from_url
 from app.modules.usage.additional_quota_keys import (
     canonicalize_additional_quota_key,
 )
@@ -22,11 +19,7 @@ from app.modules.usage.additional_usage_reads import (
     _resolve_additional_quota_query_scope,
 )
 from app.modules.usage.history_trends import UsageHistoryTrends, _window_clause
-from app.modules.usage.sqlite_history import (
-    UsageHistorySnapshot,
-    _bulk_history_since_sqlite,
-    _latest_by_account_sqlite,
-)
+from app.modules.usage.sqlite_history import UsageHistorySnapshot
 
 BULK_HISTORY_MAX_ROWS_PER_ACCOUNT = 720
 
@@ -150,21 +143,24 @@ class UsageRepository(UsageHistoryTrends):
         *,
         account_ids: Collection[str] | None = None,
     ) -> dict[str, UsageHistory]:
-        conditions = _window_clause(window)
-        if account_ids is not None and not account_ids:
-            return {}
-        if account_ids is not None:
-            conditions = and_(conditions, UsageHistory.account_id.in_(account_ids))
+        key = window or "primary"
+        return (await self.latest_by_window((key,), account_ids=account_ids))[key]
+
+    async def latest_by_window(
+        self, windows: tuple[str, ...], *, account_ids: Collection[str] | None = None
+    ) -> dict[str, dict[str, UsageHistory]]:
+        if not windows or (account_ids is not None and not account_ids):
+            return {window: {} for window in windows}
         bind = self._session.get_bind()
         dialect = bind.dialect.name if bind else "sqlite"
-        sqlite_path = sqlite_db_path_from_url(get_settings().database_url) if dialect == "sqlite" else None
-        if sqlite_path is not None:
-            return await to_thread.run_sync(
-                _latest_by_account_sqlite,
-                str(sqlite_path),
-                window,
-                list(account_ids) if account_ids is not None else None,
-            )
+        return {window: await self._latest_for_window(window, account_ids, dialect) for window in windows}
+
+    async def _latest_for_window(
+        self, window: str, account_ids: Collection[str] | None, dialect: str
+    ) -> dict[str, UsageHistory]:
+        conditions = _window_clause(window)
+        if account_ids is not None:
+            conditions = and_(conditions, UsageHistory.account_id.in_(account_ids))
         if dialect == "postgresql":
             acct_stmt = select(Account.id)
             if account_ids is not None:
@@ -204,6 +200,10 @@ class UsageRepository(UsageHistoryTrends):
             .scalar_subquery()
         )
         id_rows = select(latest_id.label("usage_id")).select_from(acct_subq).subquery("latest_ids")
+        if dialect == "sqlite":
+            stmt = select(UsageHistory.__table__).join(id_rows, UsageHistory.id == id_rows.c.usage_id)
+            result = await self._session.execute(stmt)
+            return {row["account_id"]: UsageHistory(**row) for row in result.mappings()}
         stmt = select(UsageHistory).join(id_rows, UsageHistory.id == id_rows.c.usage_id)
         result = await self._session.execute(stmt)
         return {entry.account_id: entry for entry in result.scalars().all()}
@@ -237,50 +237,76 @@ class UsageRepository(UsageHistoryTrends):
             return {}
         bind = self._session.get_bind()
         dialect = bind.dialect.name if bind else "sqlite"
-        sqlite_path = sqlite_db_path_from_url(get_settings().database_url) if dialect == "sqlite" else None
-        if sqlite_path is not None:
-            return await to_thread.run_sync(
-                _bulk_history_since_sqlite,
-                str(sqlite_path),
-                list(account_ids),
-                window,
-                since,
+        if dialect == "sqlite":
+            stmt = (
+                select(
+                    UsageHistory.id,
+                    UsageHistory.account_id,
+                    UsageHistory.used_percent,
+                    UsageHistory.recorded_at,
+                    UsageHistory.reset_at,
+                    UsageHistory.window_minutes,
+                )
+                .where(
+                    UsageHistory.account_id.in_(account_ids),
+                    _window_clause(window),
+                    UsageHistory.recorded_at >= literal(since.isoformat(sep=" ")),
+                )
+                .order_by(UsageHistory.account_id, UsageHistory.recorded_at.asc(), UsageHistory.id.asc())
             )
-
-        requested = values(column("account_id", String), name="requested_accounts").data(
-            [(account_id,) for account_id in dict.fromkeys(account_ids)]
-        )
-        latest = (
-            select(
-                UsageHistory.id,
-                UsageHistory.account_id,
-                UsageHistory.used_percent,
-                UsageHistory.recorded_at,
-                UsageHistory.reset_at,
-                UsageHistory.window_minutes,
+            result = await self._session.stream(stmt.execution_options(yield_per=128))
+            grouped: dict[str, list[UsageHistorySnapshot]] = {}
+            try:
+                async for partition in result.partitions(128):
+                    for row in partition:
+                        row_id, row_account_id, used_percent, recorded_at, reset_at, window_minutes = row
+                        snapshot = UsageHistorySnapshot(
+                            id=int(row_id),
+                            account_id=row_account_id,
+                            used_percent=float(used_percent),
+                            recorded_at=recorded_at,
+                            reset_at=float(reset_at) if reset_at is not None else None,
+                            window_minutes=int(window_minutes) if window_minutes is not None else None,
+                        )
+                        grouped.setdefault(snapshot.account_id, []).append(snapshot)
+            finally:
+                await result.close()
+            return grouped
+        else:
+            requested = values(column("account_id", String), name="requested_accounts").data(
+                [(account_id,) for account_id in dict.fromkeys(account_ids)]
             )
-            .where(
-                UsageHistory.account_id == requested.c.account_id,
-                _window_clause(window),
-                UsageHistory.recorded_at >= since,
+            latest = (
+                select(
+                    UsageHistory.id,
+                    UsageHistory.account_id,
+                    UsageHistory.used_percent,
+                    UsageHistory.recorded_at,
+                    UsageHistory.reset_at,
+                    UsageHistory.window_minutes,
+                )
+                .where(
+                    UsageHistory.account_id == requested.c.account_id,
+                    _window_clause(window),
+                    UsageHistory.recorded_at >= since,
+                )
+                .order_by(UsageHistory.recorded_at.desc(), UsageHistory.id.desc())
+                .limit(BULK_HISTORY_MAX_ROWS_PER_ACCOUNT)
+                .lateral("latest_history")
             )
-            .order_by(UsageHistory.recorded_at.desc(), UsageHistory.id.desc())
-            .limit(BULK_HISTORY_MAX_ROWS_PER_ACCOUNT)
-            .lateral("latest_history")
-        )
-        stmt = (
-            select(
-                latest.c.id,
-                latest.c.account_id,
-                latest.c.used_percent,
-                latest.c.recorded_at,
-                latest.c.reset_at,
-                latest.c.window_minutes,
+            stmt = (
+                select(
+                    latest.c.id,
+                    latest.c.account_id,
+                    latest.c.used_percent,
+                    latest.c.recorded_at,
+                    latest.c.reset_at,
+                    latest.c.window_minutes,
+                )
+                .select_from(requested)
+                .join(latest, true())
+                .order_by(latest.c.account_id, latest.c.recorded_at.asc())
             )
-            .select_from(requested)
-            .join(latest, true())
-            .order_by(latest.c.account_id, latest.c.recorded_at.asc())
-        )
         result = await self._session.execute(stmt)
         grouped: dict[str, list[UsageHistorySnapshot]] = {}
         for row in result.all():

@@ -338,6 +338,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     if bool(args.ssl_certfile) ^ bool(args.ssl_keyfile):
         raise SystemExit("Both --ssl-certfile and --ssl-keyfile must be provided together.")
 
+    from app.core.startup import WEBSOCKET_BACKEND
+
     port = _parse_server_port(args.port)
     timeout_keep_alive = _parse_server_timeout_keep_alive(args.timeout_keep_alive)
     timeout_graceful_shutdown = _parse_server_timeout_graceful_shutdown(args.timeout_graceful_shutdown)
@@ -355,6 +357,7 @@ def main(argv: Sequence[str] | None = None) -> None:
         ws_ping_interval=20.0,
         ws_ping_timeout=None,
         ws_per_message_deflate=False,
+        ws=WEBSOCKET_BACKEND,
         log_config=None,
         proxy_headers=False,
     )
