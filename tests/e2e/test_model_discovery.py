@@ -229,7 +229,9 @@ async def test_codex_discovers_every_account_and_routes_by_account_eligibility(
         if auth == "Bearer tok-codex-a":
             return web.json_response({"models": [_model_entry("gpt-5.4")]})
         if auth == "Bearer tok-codex-b":
-            return web.json_response({"models": [_model_entry("gpt-5.4"), _model_entry("gpt-5.6-exclusive")]})
+            return web.json_response(
+                {"models": [_model_entry("gpt-5.4"), _model_entry("gpt-5.6-exclusive"), _model_entry("gpt-6.1-sol")]}
+            )
         return web.json_response({"error": {"message": "unauthorized"}}, status=401)
 
     async def handle_codex_responses(request: web.Request) -> web.StreamResponse:
@@ -291,20 +293,29 @@ async def test_codex_discovers_every_account_and_routes_by_account_eligibility(
         model_ids = {item["id"] for item in listed.json()["data"]}
         assert "gpt-5.4" in model_ids
         assert "gpt-5.6-exclusive" in model_ids
+        assert "gpt-6.1-sol" in model_ids
 
-        for _ in range(4):
+        for model in ("gpt-5.6-exclusive", "gpt-5.6-exclusive", "gpt-6.1-sol", "gpt-6.1-sol-high"):
             resp = await e2e_client.post(
                 "/v1/chat/completions",
                 headers=headers,
                 json={
-                    "model": "gpt-5.6-exclusive",
+                    "model": model,
                     "messages": [{"role": "user", "content": "ping"}],
                     "stream": False,
                 },
             )
             assert resp.status_code == 200, resp.text
-            assert resp.json()["choices"][0]["message"]["content"] == "ok:gpt-5.6-exclusive"
+            assert resp.json()["choices"][0]["message"]["content"] == f"ok:{model.removesuffix('-high')}"
 
+        restricted = await create_api_key(e2e_client, name="restricted", allowed_models=["gpt-5.4"])
+        denied = await e2e_client.post(
+            "/v1/responses",
+            headers={"Authorization": f"Bearer {restricted['key']}"},
+            json={"model": "gpt-6.1-sol", "input": "ping"},
+        )
+        assert denied.status_code == 403, denied.text
+        assert denied.json()["error"]["code"] == "model_not_allowed"
         assert routed_tokens == ["Bearer tok-codex-b"] * 4
     finally:
         await runner.cleanup()
