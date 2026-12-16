@@ -12,18 +12,14 @@ from app.core.config.settings import get_settings
 from app.core.model_payloads import rewrite_models
 
 requested_model_alias: ContextVar[str | None] = ContextVar("requested_model_alias", default=None)
-RETIRED_MODEL_PATTERNS: tuple[str, ...] = ("gpt-6.1-sol", "gpt-6.1-sol-*")
-
-
-def model_is_retired(model: str) -> bool:
-    normalized = model.strip().lower()
-    return any(fnmatchcase(normalized, pattern) for pattern in RETIRED_MODEL_PATTERNS)
 
 
 def model_is_excluded(model: str) -> bool:
-    return model_is_retired(model) or any(
-        fnmatchcase(model, pattern) for pattern in get_settings().excluded_model_patterns
-    )
+    patterns = get_settings().excluded_model_patterns
+    normalized = model.strip().lower()
+    if normalized != model and normalized.startswith("gpt-") and any(fnmatchcase(normalized, p) for p in patterns):
+        return True
+    return any(fnmatchcase(model, pattern) for pattern in patterns)
 
 
 def resolve_model(model: str) -> str:
@@ -35,9 +31,7 @@ def model_is_visible(model: str) -> bool:
 
 
 def model_error(model: str, anthropic: bool = False) -> JSONResponse:
-    retired = model_is_retired(model) or model_is_retired(resolve_model(model))
-    reason = "is retired and excluded by operator policy" if retired else "is excluded by operator policy"
-    error = {"type": "invalid_request_error", "message": f"Model '{model}' {reason}"}
+    error = {"type": "invalid_request_error", "message": f"Model '{model}' is excluded by operator policy"}
     if anthropic:
         return JSONResponse({"type": "error", "error": error}, status_code=400)
     return JSONResponse({"error": {**error, "code": "model_not_allowed", "param": "model"}}, status_code=400)
@@ -53,13 +47,11 @@ class Aliases:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         settings = get_settings()
-        if not settings.model_aliases and not settings.excluded_model_patterns and not RETIRED_MODEL_PATTERNS:
+        has_policy = bool(settings.model_aliases or settings.excluded_model_patterns)
+        if scope.get("method") != "POST" and not (scope["type"] == "websocket" and has_policy):
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "").rstrip("/")
-        if scope["type"] not in {"http", "websocket"}:
-            await self.app(scope, receive, send)
-            return
         route_scope = {**scope, "path": path}
         if not any(
             getattr(getattr(route, "endpoint", None), "__module__", "").startswith("app.modules.proxy.")
@@ -101,13 +93,8 @@ class Aliases:
 
                 await self.app(scope, receive_frame, send)
                 return
-            if scope.get("method") != "POST":
-                await self.app(scope, receive, send)
-                return
             chunks = bytearray()
-            limit = max(
-                get_settings().max_decompressed_body_bytes, get_settings().max_decompressed_responses_body_bytes
-            )
+            limit = max(settings.max_decompressed_body_bytes, settings.max_decompressed_responses_body_bytes)
             while True:
                 message = await receive()
                 if message["type"] == "http.disconnect":
@@ -133,7 +120,7 @@ class Aliases:
 
             content_type = next((v for k, v in scope["headers"] if k.lower() == b"content-type"), b"")
             try:
-                rewritten = rewrite_models(raw, content_type, rewrite)
+                rewritten = rewrite_models(raw, content_type, rewrite) if has_policy else raw
             except ModelExcluded as exc:
                 await model_error(str(exc), "/messages" in path)(scope, receive, send)
                 return
