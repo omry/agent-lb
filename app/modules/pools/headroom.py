@@ -14,9 +14,16 @@ from app.core.utils.time import utcnow
 from app.db.models import AccountStatus
 from app.dependencies import AccountsContext, get_accounts_context
 from app.modules.accounts.schemas import AccountSummary
-from app.modules.pools.account_rows import build_rows, headroom_usable, quota_windows
+from app.modules.pools.account_rows import (
+    build_rows,
+    codex_fallback_eligible,
+    codex_windows,
+    headroom_usable,
+    quota_windows,
+)
 from app.modules.pools.gemini_quota import gemini_pool
 from app.modules.pools.neon_pick import build_neon_pick
+from app.modules.pools.pace_curve import CODEX_WEEKLY_FLOOR
 from app.modules.pools.schemas import PoolSummary
 from app.modules.pools.service import is_owner_push_rejected, is_owner_stale, is_pool_usable
 
@@ -121,10 +128,20 @@ def provider_headroom(
         unhealthy_reason = "rate_limited"
     else:
         unhealthy_reason = "no_usable_accounts"
+    decision_share = weekly_share
+    codex_fields = {}
+    fallback_eligible = bool(usable)
     if provider == "openai":
-        fallback_eligible = len(usable) >= 2 and (five_hour_share is None or five_hour_share > 0.15)
-    else:
-        fallback_eligible = bool(usable)
+        readings = [r for s in usable if (r := codex_windows(s, now)) is not None]
+        best = max(readings, key=lambda r: r[0], default=None)
+        if best and best[0] < CODEX_WEEKLY_FLOOR and len(readings) != len(usable):
+            best = None
+        decision_share = best[0] / 100 if best else None
+        codex_fields = {
+            "best_usable_weekly_remaining_share": decision_share,
+            "best_usable_weekly_resets_at": best[1].isoformat().replace("+00:00", "Z") if best else None,
+        }
+        fallback_eligible = any(codex_fallback_eligible(week, five) for week, _, five in readings)
     return {
         "accounts": len(summaries),
         "usable": len(usable),
@@ -135,9 +152,12 @@ def provider_headroom(
         "auth_healthy": len(summaries) > 0
         and (bool(routable) or (reauth_required == 0 and owner_push_rejected == 0 and owner_stale == 0)),
         "unhealthy_reason": unhealthy_reason,
+        **codex_fields,
         "fallback_eligible": fallback_eligible,
         "exhausted": not usable,
-        "background_downgrade": (not usable) or (weekly_share is not None and weekly_share <= background_weekly_floor_share),
+        "background_downgrade": (not usable) or (
+            decision_share is not None and decision_share <= background_weekly_floor_share
+        ),
         "five_hour_remaining_share": five_hour_share,
         "weekly_remaining_share": weekly_share,
         "resets_at": resets_at.isoformat().replace("+00:00", "Z") if resets_at else None,

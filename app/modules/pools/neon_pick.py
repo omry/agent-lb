@@ -7,7 +7,7 @@ from app.core.config.settings import get_settings
 from app.core.providers import normalize_provider_name
 from app.db.models import AccountStatus
 from app.modules.accounts.schemas import AccountSummary
-from app.modules.pools.account_rows import account_label, safe_id
+from app.modules.pools.account_rows import account_label, codex_fallback_eligible, codex_windows, safe_id
 from app.modules.pools.gemini_logins import headroom_status, iso_z, neon_logins, serialize_seats, usable_why
 from app.modules.pools.gemini_quota import gemini_view, load_reading
 from app.modules.pools.neon_spillover import (
@@ -16,7 +16,7 @@ from app.modules.pools.neon_spillover import (
     effective_five_hour_remaining_pct,
     is_opus_allowed,
 )
-from app.modules.pools.service import is_owner_push_rejected, is_owner_stale, is_pool_usable
+from app.modules.pools.service import is_owner_push_rejected, is_owner_stale
 
 DEFAULT_SEED_CEILING: dict[str, Any] = {
     "schema": "neon-ceiling/1",
@@ -49,7 +49,6 @@ FALLBACK_ORDER: list[dict[str, Any]] = [
     },
 ]
 
-_FIVE_HOURS = 300
 _CODEX_SIGNED_OUT = frozenset({"reauth_required", "paused", "deactivated"})
 _CODEX_LIMITED = frozenset({"quota_exceeded", "rate_limited"})
 
@@ -64,32 +63,19 @@ def _used_percent(summary: AccountSummary, window: str) -> float | None:
     return round(max(0.0, min(100.0, 100.0 - float(remaining))), 2)
 
 
-def _codex_plans(summaries: list[AccountSummary]) -> list[dict[str, Any]]:
+def _codex_plans(summaries: list[AccountSummary], at: datetime) -> list[dict[str, Any]]:
     plans: list[dict[str, Any]] = []
     for summary in summaries:
         if normalize_provider_name(summary.provider) != "openai":
             continue
-        if summary.status != AccountStatus.ACTIVE.value or not is_pool_usable(summary):
+        reading = codex_windows(summary, at)
+        if reading is None:
             continue
-        five_hour_used = (
-            _used_percent(summary, "primary")
-            if summary.window_minutes_primary == _FIVE_HOURS
-            else _used_percent(summary, "secondary")
-            if summary.window_minutes_secondary == _FIVE_HOURS
-            else None
-        )
-        weekly_used = (
-            _used_percent(summary, "secondary")
-            if summary.window_minutes_secondary is not None and summary.window_minutes_secondary != _FIVE_HOURS
-            else _used_percent(summary, "primary")
-            if summary.window_minutes_primary is not None and summary.window_minutes_primary != _FIVE_HOURS
-            else None
-        )
-        if weekly_used is None or not (0.0 <= weekly_used < 90.0):
+        weekly, _, five = reading
+        if not codex_fallback_eligible(weekly, five):
             continue
-        plan = (summary.plan_type or "").lower()
-        if plan == "plus" and (five_hour_used is None or not (0.0 <= five_hour_used < 80.0)):
-            continue
+        weekly_used = round(100.0 - weekly, 2)
+        five_hour_used = round(100.0 - five, 2) if five is not None else None
         plans.append(
             {
                 "account": account_label(summary),
@@ -139,8 +125,6 @@ def _codex_health(summaries: list[AccountSummary], codex: list[dict[str, Any]]) 
     rejected = sum(1 for s in rows if is_owner_push_rejected(s))
     stale = sum(1 for s in rows if is_owner_stale(s) and not is_owner_push_rejected(s))
     limited = sum(1 for s in rows if str(s.status) in _CODEX_LIMITED)
-    five_h = [p["five_hour_used_pct"] for p in codex if p.get("five_hour_used_pct") is not None]
-    avg = round(sum(five_h) / len(five_h), 2) if five_h else None
     usable = len(codex)
     if usable == 0:
         reason = (
@@ -154,10 +138,6 @@ def _codex_health(summaries: list[AccountSummary], codex: list[dict[str, Any]]) 
             if limited
             else "no_usable_seats"
         )
-    elif usable < 2:
-        reason = "below_min_usable_seats"
-    elif avg is not None and avg >= 85.0:
-        reason = "five_hour_above_85_pct"
     else:
         reason = None
     return {
@@ -167,8 +147,8 @@ def _codex_health(summaries: list[AccountSummary], codex: list[dict[str, Any]]) 
         "rate_limited_seats": limited,
         "owner_push_rejected_seats": rejected,
         "owner_stale_seats": stale,
-        "auth_healthy": len(rows) > 0 and reauth == 0 and rejected == 0 and stale == 0,
-        "fallback_eligible": usable >= 2 and (avg is None or avg < 85.0),
+        "auth_healthy": bool(usable) or (len(rows) > 0 and reauth == 0 and rejected == 0 and stale == 0),
+        "fallback_eligible": bool(usable),
         "unhealthy_reason": reason,
     }
 
@@ -191,7 +171,7 @@ def build_neon_pick(
     if at.tzinfo is None:
         at = at.replace(tzinfo=timezone.utc)
     raw = reading if reading is not None else load_reading()
-    codex = _codex_plans(summaries)
+    codex = _codex_plans(summaries, at)
     codex_health = _codex_health(summaries, codex)
     anthropic = anthropic_health(summaries)
     logins = neon_logins(summaries, now=at)

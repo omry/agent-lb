@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -12,12 +12,12 @@ FRESH_SECONDS = 1800
 PERIOD_HOURS = 168.0
 PLAN_FACTORS = {
     "anthropic": {"claude": 1.0},
-    "openai": {"pro": 1.0, "plus": 1 / 18},
+    "openai": {"pro": 1.0, "promax": 1.0, "plus": 1 / 18},
     "gemini": {"gemini": 1.0},
     "kimi": {"kimi-coding": 1.0},
 }
 MONTHLY_PROVIDERS = frozenset({"kimi"})
-SINGLE_WINDOW_PROVIDERS = MONTHLY_PROVIDERS
+CODEX_WEEKLY_FLOOR = 15.0
 OUTPUT_POINTS_PER_MILLION = {"anthropic": 3.6, "openai": 8.26}
 UNUSABLE_STATUSES = frozenset({"paused", "deactivated", "reauth_required"})
 HELD_SUBSCRIPTIONS = frozenset({"canceled", "unpaid", "past_due"})
@@ -190,11 +190,14 @@ def pool_pace(
     tick: str | None = None,
     incomplete: bool = False,
     last_eligible: int = 1,
+    weekly_floor: float | None = None,
 ) -> dict:
     previous = previous or {}
     fresh = [a for a in accounts if 0 <= (now - a.observed).total_seconds() < FRESH_SECONDS]
     usable = [a for a in fresh if a.factor > 0 and a.reset > now]
     stale = incomplete or len(fresh) != len(accounts) or not usable
+    if weekly_floor is not None:
+        usable = [a if a.eligible else replace(a, remaining=0.0) for a in usable]
     simulated = sustainable(usable, now)
     b_star = simulated if capacity is None else min(simulated, capacity)
     eligible = [a for a in usable if a.eligible and a.remaining > reserve(hours(now, a.reset))]
@@ -214,9 +217,16 @@ def pool_pace(
     if known and fast == slow == 0 and eligible:
         candidate = len(TIERS) - 1
     next_refill = min((hours(now, a.reset) for a in usable), default=None)
-    critical = not stale and (
-        len(eligible) <= last_eligible or (bool(fast) and next_refill is not None and balance / fast < next_refill)
-    )
+    runway_shortfall = bool(fast and next_refill is not None and balance / fast < next_refill)
+    best = max((a.remaining for a in usable if a.eligible), default=None)
+    if weekly_floor is None:
+        critical = not stale and (len(eligible) <= last_eligible or runway_shortfall)
+    else:
+        critical = not stale and (best is None or best < weekly_floor)
+        if not critical:
+            candidate = max(1, candidate)
+            if previous.get("tier") == "critical":
+                previous = {**previous, "tier": "behind"}
     if critical:
         candidate = 0
     missing = stale or not known
@@ -234,6 +244,8 @@ def pool_pace(
         "floor": floor,
         "expiring": bool(usable) and b_star > 0 and floor >= 0.8 * b_star,
         "balance": balance,
+        "runway_shortfall": runway_shortfall,
+        **({"best_usable_weekly_remaining_pct": best} if weekly_floor is not None else {}),
         "accounts": len(accounts),
         "eligible_accounts": len(eligible),
         "next_refill_h": next_refill,
@@ -296,14 +308,21 @@ def account_input(summary: Any) -> Account | None:
     usage = summary.usage
     remaining = (usage.monthly_remaining_percent if monthly else usage.secondary_remaining_percent) if usage else None
     reset = timestamp(summary.reset_at_monthly if monthly else summary.reset_at_secondary)
+    if summary.provider == "openai" and getattr(summary, "window_minutes_primary", None) == 10080:
+        remaining = usage.primary_remaining_percent if usage else None
+        reset = timestamp(summary.reset_at_primary)
     factor = plan_factor(summary.provider, summary.plan_type)
     if remaining is None or reset is None or factor is None:
         return None
+    eligible = summary.status == "active" and not excluded(summary)
+    if summary.provider == "openai":
+        other = usage.secondary_remaining_percent if getattr(summary, "window_minutes_primary", None) == 10080 else getattr(usage, "primary_remaining_percent", None)
+        eligible = eligible and remaining > 0 and (other is None or other > 0)
     return Account(
         summary.account_id,
         float(remaining),
         reset,
         timestamp(summary.quota_observed_at) or datetime.min.replace(tzinfo=UTC),
         factor=factor,
-        eligible=summary.status == "active" and not excluded(summary),
+        eligible=eligible,
     )

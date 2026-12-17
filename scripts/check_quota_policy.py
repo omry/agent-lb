@@ -32,6 +32,7 @@ from app.modules.pools.schemas import PoolSummary
 from app.modules.proxy.gemini_background_policy import apply_gemini_background_breaker
 from app.modules.proxy.gemini_errors import GeminiGatewayError
 from app.modules.usage.repository import UsageHistorySnapshot
+from scripts.check_codex_pace import check_codex_pace
 
 _RAW_JARGON_RE = re.compile(r"(/[a-z]+/[a-z0-9._-]+/|gemini-\d|acct_|uuid|[0-9a-f]{12,})", re.IGNORECASE)
 
@@ -444,6 +445,7 @@ def check_per_account_missing_resets_and_mirror() -> None:
 def main() -> int:
     assert hasattr(app.main, "build_quota_warning_alert_scheduler"), "app.main must wire build_quota_warning_alert_scheduler"
     check_thresholds()
+    check_codex_pace()
     check_burn_rate_and_eta()
     check_early_warnings_and_dedupe()
     check_per_account_missing_resets_and_mirror()

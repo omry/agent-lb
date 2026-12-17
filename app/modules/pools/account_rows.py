@@ -9,6 +9,7 @@ from app.db.models import AccountStatus
 from app.modules.accounts.schemas import AccountSummary
 from app.modules.pools.cli_seats import read_seat_accounts
 from app.modules.pools.grok_weekly import grok_pool
+from app.modules.pools.pace_curve import CODEX_WEEKLY_FLOOR, excluded
 from app.modules.pools.schemas import PoolSummary
 from app.modules.pools.seat_schemas import SeatAccount, SeatAccountsResponse
 from app.modules.pools.service import is_pool_usable
@@ -87,6 +88,23 @@ def headroom_usable(summary: AccountSummary) -> bool:
     if summary.status != AccountStatus.ACTIVE.value or not is_pool_usable(summary):
         return False
     return all(remaining is None or remaining > 0 for _, remaining, _ in quota_windows(summary))
+
+
+def codex_windows(summary: AccountSummary, now: datetime) -> tuple[float, datetime, float | None] | None:
+    observed = _utc(summary.quota_observed_at)
+    if observed is None or not timedelta() <= now - observed < STALE_AFTER:
+        return None
+    if not headroom_usable(summary) or excluded(summary):
+        return None
+    windows = {name: (value, reset) for name, value, reset in quota_windows(summary)}
+    weekly, reset = windows.get("weekly", (None, None))
+    if weekly is None or reset is None or reset <= now:
+        return None
+    return weekly, reset, windows.get("5h", (None, None))[0]
+
+
+def codex_fallback_eligible(weekly: float, five_hour: float | None) -> bool:
+    return weekly >= CODEX_WEEKLY_FLOOR and (five_hour is None or five_hour > 15.0)
 
 
 def _window(kind: str, remaining: float | None, reset: datetime | None, now: datetime) -> dict:

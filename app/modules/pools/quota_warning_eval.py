@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from app.core.utils.time import EASTERN_TZ
+from app.modules.pools.pace_curve import CODEX_WEEKLY_FLOOR
 from app.modules.usage.repository import UsageHistorySnapshot
 
 EARLY_WARNING_TIERS_PCT: tuple[int, ...] = (25, 15, 10)
@@ -257,10 +258,11 @@ def evaluate_quota_warning_alerts(
         accounts_count = pool.get("accounts")
         if isinstance(accounts_count, int) and accounts_count <= 0:
             continue
-        weekly_share = pool.get("weekly_remaining_share")
+        codex = provider == "openai"
+        weekly_share = pool.get("best_usable_weekly_remaining_share" if codex else "weekly_remaining_share")
         exhausted = bool(pool.get("exhausted"))
         if not isinstance(weekly_share, (int, float)):
-            if provider == "gemini" and exhausted:
+            if exhausted and (provider == "gemini" or (codex and pool.get("usable") == 0)):
                 remaining_pct = 0.0
             else:
                 if provider in prev_pools and isinstance(prev_pools[provider], dict):
@@ -270,9 +272,13 @@ def evaluate_quota_warning_alerts(
         else:
             remaining_pct = round(max(0.0, min(100.0, float(weekly_share) * 100.0)), 2)
 
-        resets_at = parse_utc(pool.get("resets_at")) or parse_utc(pool.get("weekly_resets_at"))
+        resets_at = (
+            parse_utc(pool.get("best_usable_weekly_resets_at"))
+            if codex and not exhausted
+            else parse_utc(pool.get("resets_at")) or parse_utc(pool.get("weekly_resets_at"))
+        )
         resets_epoch = int(resets_at.timestamp()) if resets_at is not None else None
-        resets_in = pool.get("resets_in_seconds")
+        resets_in = None if codex else pool.get("resets_in_seconds")
         if isinstance(resets_in, (int, float)):
             resets_in_seconds = int(resets_in)
         elif resets_at is not None:
@@ -317,7 +323,7 @@ def evaluate_quota_warning_alerts(
             if remaining_pct > tier_val + hysteresis_pct:
                 del fired[tier_key]
 
-        db_rate = burn_rates_pct_per_hour.get(provider) if burn_rates_pct_per_hour else None
+        db_rate = burn_rates_pct_per_hour.get(provider) if burn_rates_pct_per_hour and not codex else None
         if db_rate is not None and db_rate >= _MIN_BURN_RATE_PCT_PER_HOUR:
             burn_rate = round(float(db_rate), 2)
         else:
@@ -362,7 +368,10 @@ def evaluate_quota_warning_alerts(
                     committed_fired.setdefault(str(early_tier), stamp)
                 committed_fired[downgrade_key] = stamp
         else:
-            crossed = [tier for tier in sorted_early if remaining_pct <= float(tier)]
+            crossed = [
+                tier for tier in sorted_early
+                if remaining_pct <= float(tier) and (not codex or remaining_pct < CODEX_WEEKLY_FLOOR)
+            ]
             unfired = [tier for tier in crossed if str(tier) not in fired]
             if unfired:
                 chosen_tier = min(unfired)

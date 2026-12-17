@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+from app.modules.pools.pace_curve import CODEX_WEEKLY_FLOOR
 from app.usage_export_sql import rows
 
 SCHEMA = "agent-lb-codex/1"
@@ -120,18 +121,19 @@ def _health(entries: list[dict[str, Any]]) -> dict[str, Any]:
         )
     )
     usable = [entry for entry in entries if entry["usable_now"]]
-    five_hour_vals = [entry["five_hour_used_pct"] for entry in usable if entry["five_hour_used_pct"] is not None]
-    five_hour_avg = round(sum(five_hour_vals) / len(five_hour_vals), 2) if five_hour_vals else None
-    fallback_eligible = len(usable) >= 2 and (five_hour_avg is None or five_hour_avg < 85.0)
+    enough_weekly = [entry for entry in usable if entry["weekly_used_pct"] <= 100 - CODEX_WEEKLY_FLOOR]
+    fallback_eligible = any(
+        entry["five_hour_used_pct"] is None or entry["five_hour_used_pct"] < 85.0 for entry in enough_weekly
+    )
     if not usable and reauth > 0:
         reason = "reauth_required"
     elif not usable and limited > 0:
         reason = "rate_limited"
     elif not usable:
         reason = "no_usable_seats"
-    elif len(usable) < 2:
-        reason = "below_min_usable_seats"
-    elif five_hour_avg is not None and five_hour_avg >= 85.0:
+    elif not enough_weekly:
+        reason = "weekly_headroom_low"
+    elif not fallback_eligible:
         reason = "five_hour_above_85_pct"
     else:
         reason = None
@@ -140,7 +142,7 @@ def _health(entries: list[dict[str, Any]]) -> dict[str, Any]:
         "usable_seats": len(usable),
         "reauth_required_seats": reauth,
         "rate_limited_seats": limited,
-        "auth_healthy": len(entries) > 0 and reauth == 0,
+        "auth_healthy": bool(usable) or (len(entries) > 0 and reauth == 0),
         "usable_now": bool(usable),
         "fallback_eligible": fallback_eligible,
         "unhealthy_reason": reason,
