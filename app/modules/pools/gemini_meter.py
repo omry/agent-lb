@@ -198,7 +198,7 @@ def _signature(path: str) -> list[int]:
     return [db.st_mtime_ns, db.st_size, wal.st_mtime_ns, wal.st_size]
 
 
-def _record(state: dict[str, Any], name: str, key: str, idx: int, parsed: Any, counts: list[int]) -> None:
+def _record(state: dict[str, Any], name: str, key: str, idx: int, parsed: Any) -> None:
     if parsed is None:
         state["layoutMisses"] += 1
         model, tokens_in, cached, tokens_out = UNKNOWN_MODEL, 0, 0, 0
@@ -206,64 +206,61 @@ def _record(state: dict[str, Any], name: str, key: str, idx: int, parsed: Any, c
         model, tokens_in, cached, tokens_out = parsed
     _add(state, key, model, requests=1, tokensIn=tokens_in, tokensCached=cached, tokensOut=tokens_out)
     state["stores"][name] = idx
-    counts[0] += 1
-    counts[1] += tokens_in
-    counts[2] += cached
-    counts[3] += tokens_out
 
 
 def _scan_store(path: str, name: str, state: dict[str, Any], now: datetime) -> bool:
     cursor = state["stores"].get(name)
     cache = state["storeCache"]
     previous = cache.get(name)
-    if previous and previous[1] != cursor:
+    if not isinstance(previous, list) or len(previous) != 3 or previous[1] != cursor:
         previous = None
     try:
         sig = _signature(path)
-        if previous and previous[0] == sig and previous[3] is None:
+        if previous and previous[0] == sig and previous[2] is None:
             return True
         written = datetime.fromtimestamp(max(sig[0], sig[2]) / 1e9, timezone.utc)
         settling = now - written < SETTLE
         key = _bucket_key(written if cursor is None else now)
         if previous and previous[0] == sig:
             if not settling:
-                idx, parsed = previous[3]
-                _record(state, name, key, idx, parsed, previous[2])
-                previous[1], previous[3] = idx, None
+                idx, parsed = previous[2]
+                _record(state, name, key, idx, parsed)
+                previous[1], previous[2] = idx, None
             return True
+        expired_new = cursor is None and written < now - KEEP
         with _reader(Path(path), sig[3]) as conn:
             if conn is None:
                 return False
             top = conn.execute("select max(idx) from gen_metadata").fetchone()[0]
             reset = top is not None and cursor is not None and top < cursor
-            start = cursor if previous and not reset else None
-            rows = conn.execute(
-                "select idx, data from gen_metadata where idx > ? order by idx",
-                (-1 if start is None else start,),
-            ).fetchall()
+            caught_up = top is None or reset or expired_new or (cursor is not None and top <= cursor)
+            rows = (
+                []
+                if caught_up
+                else conn.execute(
+                    "select idx, data from gen_metadata where idx > ? order by idx",
+                    (-1 if cursor is None else cursor,),
+                ).fetchall()
+            )
         if sig != _signature(path):
             return False
     except (OSError, sqlite3.Error):
         return False
-    counts = previous[2] if start is not None else [0, 0, 0, 0]
     pending = None
     if top is None:
         state["stores"].setdefault(name, -1)
-    if reset:
+    elif reset:
         state["stores"][name] = top
         state["gaps"] += 1
+    elif expired_new:
+        state["stores"][name] = top
     for idx, data in rows:
         parsed = read_row(bytes(data)) if isinstance(data, (bytes, bytearray, memoryview)) else None
-        if cursor is not None and idx <= cursor:
-            counts[0] += 1
-            if parsed is not None:
-                for i, value in enumerate(parsed[1:], 1):
-                    counts[i] += value
-        elif idx == top and settling:
+        if idx == top and settling:
             pending = [idx, parsed]
         else:
-            _record(state, name, key, idx, parsed, counts)
-    cache[name] = [sig, state["stores"].get(name), counts, pending]
+            _record(state, name, key, idx, parsed)
+    cache[name] = [sig, state["stores"].get(name), pending]
     return True
 
 
@@ -285,6 +282,10 @@ def _scan_log(path: str, name: str, state: dict[str, Any], now: datetime) -> Non
         stat = os.stat(path)
         if stat.st_size == offset:
             return
+        modified = datetime.fromtimestamp(stat.st_mtime, timezone.utc)
+        if offset is None and modified < now - KEEP:
+            state["logs"][name] = stat.st_size
+            return
         start = 0 if offset is None or stat.st_size < offset else offset
         with open(path, "rb") as handle:
             handle.seek(start)
@@ -292,7 +293,7 @@ def _scan_log(path: str, name: str, state: dict[str, Any], now: datetime) -> Non
     except OSError:
         return
     end = chunk.rfind(b"\n") + 1
-    key = _bucket_key(datetime.fromtimestamp(stat.st_mtime, timezone.utc) if offset is None else now)
+    key = _bucket_key(modified if offset is None else now)
     for raw in chunk[:end].splitlines():
         line = raw.decode("utf-8", "replace")
         kind = _line_class(line)
