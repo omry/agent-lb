@@ -318,6 +318,7 @@ async def test_session_route_api_key_scope_and_non_model_403_404_guards(
     try:
         monkeypatch.setenv("AGENT_LB_ANTHROPIC_UPSTREAM_BASE_URL", base_url)
         monkeypatch.setenv("AGENT_LB_GEMINI_CODE_ASSIST_BASE_URL", base_url)
+        monkeypatch.setenv("AGENT_LB_POOL_RESERVE_ACCOUNT_IDS", "acc_gem_b")
         get_settings.cache_clear()
         reset_anthropic_model_discovery_state()
         reset_gemini_model_discovery_state()
@@ -426,6 +427,7 @@ async def test_session_route_api_key_scope_and_non_model_403_404_guards(
             json={"contents": [{"role": "user", "parts": [{"text": "hi"}]}]},
         )
         assert resp_gem_404.status_code == 200, resp_gem_404.text
+        assert [auth for auth, _ in gem_routed] == ["Bearer tok-gem-a", "Bearer tok-gem-b"]
         assert resp_gem_404.json()["candidates"][0]["content"]["parts"][0]["text"] == "ok:Bearer tok-gem-b"
         assert not get_gemini_model_registry().is_account_eligible_for_model("acc_gem_a", "gemini-4-neon")
 
