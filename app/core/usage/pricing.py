@@ -371,6 +371,16 @@ DEFAULT_PRICING_MODELS: dict[str, ModelPrice] = {
         cached_input_per_1m=0.05,
         output_per_1m=2.5,
     ),
+    "gemini-3.5-flash-lite": ModelPrice(
+        input_per_1m=0.1,
+        cached_input_per_1m=0.025,
+        output_per_1m=0.4,
+    ),
+    "gemini-3.1-flash-lite": ModelPrice(
+        input_per_1m=0.1,
+        cached_input_per_1m=0.025,
+        output_per_1m=0.4,
+    ),
 }
 
 DEFAULT_MODEL_ALIASES: dict[str, str] = {
@@ -383,7 +393,7 @@ DEFAULT_MODEL_ALIASES: dict[str, str] = {
     },
     **{
         f"{model}-{suffix}": model
-        for model in ("gemini-4-neon", "gemini-4-hydrogen")
+        for model in ("gemini-4-neon", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
         for suffix in ("low", "medium", "high", "xhigh")
     },
     "gpt-5.6-sol*": "gpt-5.6-sol",
