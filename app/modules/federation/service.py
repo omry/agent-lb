@@ -102,7 +102,7 @@ class FederationService:
         local_id = self._settings.local_instance_id
         accounts = await self._repo.list_federation_accounts()
         stale_before_ms = naive_utc_to_epoch(utcnow() - OWNER_STALE_AFTER) * 1000
-        mirror_accounts = []
+        eligible: list[tuple[Account, bool]] = []
         for account in accounts:
             foreign = account.owner_instance not in (None, local_id)
             if (
@@ -111,6 +111,12 @@ class FederationService:
                 or (foreign and not self._settings.federation_mirror_include_pushed)
             ):
                 continue
+            eligible.append((account, foreign))
+        usage_by_account, additional_by_account = await self._repo.load_mirror_quota_snapshots(
+            [account.id for account, _ in eligible]
+        )
+        mirror_accounts = []
+        for account, foreign in eligible:
             try:
                 access_token = self._encryptor.decrypt(account.access_token_encrypted)
             except Exception:
@@ -131,6 +137,10 @@ class FederationService:
                     owner_stale=foreign and expires_at_ms is not None and expires_at_ms < stale_before_ms,
                     subscription_status=account.subscription_status,
                     deactivation_reason=account.deactivation_reason,
+                    reset_at=account.reset_at,
+                    blocked_at=account.blocked_at,
+                    usage_windows=usage_by_account.get(account.id, []),
+                    additional_usage_windows=additional_by_account.get(account.id, []),
                 )
             )
         return FederationMirrorResponse(
