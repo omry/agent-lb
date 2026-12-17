@@ -259,6 +259,13 @@ The protected proxy routes covered by this setting are:
 Environment variables with `AGENT_LB_` prefix or `.env.local`. See [`.env.example`](.env.example).
 SQLite is the default database backend; PostgreSQL is optional via `AGENT_LB_DATABASE_URL` (for example `postgresql+asyncpg://...`).
 
+To keep accounts in reserve, set `AGENT_LB_POOL_RESERVE_ACCOUNT_IDS` in the private environment of each
+proxy to a comma-separated list of exact local account IDs. Leave it empty for normal routing.
+The load balancer prefers healthy, eligible accounts outside the list, including when a sticky session
+returns from reserve. When all other eligible accounts are unavailable or draining (by default at
+85% short-window or 90% long-window usage), healthy reserves can take the full load. If neither group
+is healthy, normal fallback rules apply. Caller restrictions and explicit single-account scopes still apply.
+
 The Docker Compose `postgres` profile uses the Postgres 18 image and mounts the named data volume at
 `/var/lib/postgresql`, the parent of the image's versioned `PGDATA` directory.
 

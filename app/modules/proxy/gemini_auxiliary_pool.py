@@ -4,6 +4,7 @@ import time
 
 from app.core.balancer.exclusions import drop_excluded
 from app.core.balancer.state import DRAIN_PRIMARY_THRESHOLD_PCT, DRAIN_SECONDARY_THRESHOLD_PCT
+from app.core.balancer.tiers import reserve_account_ids
 from app.core.config.settings import get_settings
 from app.core.providers.gemini import GEMINI_PROVIDER_NAME
 from app.db.models import Account, UsageHistory
@@ -87,12 +88,14 @@ class GeminiAuxiliaryPool:
                 quota_by_id[account.id] = (_quota_tier(pri_used, sec_used), sec_used, pri_used)
                 repos.accounts.session.expunge(account)
         self._holds = {key: hold for key, hold in self._holds.items() if hold[0] > now}
-        has_healthy = any(
-            account.id not in excluded
-            and (model, account.id) not in self._holds
-            and quota_by_id[account.id][0] == 0
+        reserve = reserve_account_ids()
+        healthy = {
+            account.id
             for account in accounts
-        )
+            if account.id not in excluded and (model, account.id) not in self._holds and quota_by_id[account.id][0] == 0
+        }
+        if reserve and healthy - reserve:
+            accounts = [account for account in accounts if account.id not in reserve]
         if sticky_key:
             pinned = self._sticky.get((model, sticky_key))
             if pinned is not None:
@@ -105,7 +108,7 @@ class GeminiAuxiliaryPool:
                     for account in accounts:
                         if account.id == pinned_id:
                             tier = quota_by_id[account.id][0]
-                            if tier == 0 or (tier == 1 and not has_healthy):
+                            if tier == 0 or (tier == 1 and not healthy):
                                 self._sticky[(model, sticky_key)] = (account.id, now)
                                 self._last_used[(model, account.id)] = now
                                 return account

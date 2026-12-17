@@ -13,6 +13,11 @@ class _HasAccountId(Protocol):
 T = TypeVar("T", bound=_HasAccountId)
 
 
+def reserve_account_ids() -> frozenset[str]:
+    raw = get_settings().pool_reserve_account_ids
+    return frozenset(part.strip() for part in raw.split(",") if part.strip())
+
+
 def personal_prefixes() -> tuple[str, ...]:
     raw = get_settings().pool_personal_account_ids
     return tuple(part.strip() for part in raw.split(",") if part.strip())

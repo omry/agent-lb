@@ -4,6 +4,7 @@ import time
 from datetime import datetime, timezone
 from typing import Collection, Iterable
 
+from app.core.balancer.eligibility import eligible_accounts, prefer_regular_accounts
 from app.core.balancer.failures import _format_retry_hint
 from app.core.balancer.opportunistic import _filter_opportunistic_candidates, _routing_policy
 from app.core.balancer.ranking import (
@@ -180,68 +181,22 @@ def select_account(
 ) -> SelectionResult:
 
     current = now or time.time()
-    available: list[AccountState] = []
-    in_error_backoff: list[AccountState] = []
-    cooled: list[AccountState] = []
     all_states = list(states)
-    bypass_account_ids = None if bypass_quota_exceeded_account_ids is None else set(bypass_quota_exceeded_account_ids)
-
-    for state in all_states:
-        bypass_standard_quota = (
-            ignore_standard_quota
-            or state.ignore_standard_quota
-            or bypass_quota_exceeded
-            or (bypass_account_ids is not None and state.account_id in bypass_account_ids)
-        )
-        if state.status in (AccountStatus.REAUTH_REQUIRED, AccountStatus.EXCHANGE_UNCERTAIN, AccountStatus.DEACTIVATED):
-            continue
-        if state.status == AccountStatus.PAUSED:
-            continue
-        if state.status == AccountStatus.RATE_LIMITED:
-            if state.reset_at and current >= state.reset_at:
-                state.status = AccountStatus.ACTIVE
-                state.reset_at = None
-            elif not bypass_standard_quota:
-                continue
-        if state.status == AccountStatus.QUOTA_EXCEEDED:
-            if state.reset_at and current >= state.reset_at:
-                state.status = AccountStatus.ACTIVE
-                state.reset_at = None
-            elif not bypass_standard_quota:
-                continue
-        if state.error_rule_cooldown_until is not None:
-            if current < state.error_rule_cooldown_until:
-                continue
-            state.error_rule_cooldown_until = None
-        if state.cooldown_until and current >= state.cooldown_until:
-            state.cooldown_until = None
-            state.last_error_at = None
-            if state.blocked_at is None:
-                state.error_count = 0
-        if state.cooldown_until and current < state.cooldown_until:
-            cooled.append(state)
-            continue
-        if state.error_count >= 3 and state.blocked_at is None:
-            backoff = min(300, 30 * (2 ** (state.error_count - 3)))
-            if state.last_error_at and current - state.last_error_at < backoff:
-                in_error_backoff.append(state)
-                continue
-
-            state.error_count = 0
-            state.last_error_at = None
-        available.append(state)
-
-    personal_isolated = False
-    if not allow_personal_fallback and available:
-        available = shared_first(available, allow_personal_fallback=False)
-        personal_isolated = not available
-
-    if traffic_class == TRAFFIC_CLASS_OPPORTUNISTIC and available:
-        opportunistic_available, reason = _filter_opportunistic_candidates(available, current)
-        if not opportunistic_available:
-            return SelectionResult(None, f"opportunistic burn window closed: {reason}")
-        available = opportunistic_available
-
+    pool = eligible_accounts(
+        all_states,
+        current=current,
+        traffic_class=traffic_class,
+        allow_personal_fallback=allow_personal_fallback,
+        ignore_standard_quota=ignore_standard_quota,
+        bypass_quota_exceeded=bypass_quota_exceeded,
+        bypass_quota_exceeded_account_ids=bypass_quota_exceeded_account_ids,
+    )
+    if pool.opportunistic_block:
+        return SelectionResult(None, f"opportunistic burn window closed: {pool.opportunistic_block}")
+    available = prefer_regular_accounts(pool.available)
+    in_error_backoff = pool.in_error_backoff
+    cooled = pool.cooled
+    personal_isolated = pool.personal_isolated
     if not available:
         backoff_pool = shared_first(
             in_error_backoff + cooled,

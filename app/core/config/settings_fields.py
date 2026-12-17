@@ -272,6 +272,7 @@ class SettingsFields(GeminiSettingsFields):
     proxy_unauthenticated_post_reset_concurrency_limit: int = Field(default=2, ge=0)
     proxy_unauthenticated_post_reset_window_seconds: int = Field(default=3600, ge=0)
     pool_personal_account_ids: str = ""
+    pool_reserve_account_ids: str = ""
     pool_headroom_workers_per_account: int = Field(default=4, ge=1)
 
     identity_enabled: bool = True

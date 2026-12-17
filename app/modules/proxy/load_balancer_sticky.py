@@ -18,6 +18,7 @@ from app.core.balancer import (
     TrafficClass,
     select_account,
 )
+from app.core.balancer.eligibility import prefer_regular_accounts
 from app.core.utils.request_id import get_request_id
 from app.db.models import Account, AccountStatus, StickySessionKind
 from app.modules.proxy.budget_selection import (
@@ -85,6 +86,12 @@ class LoadBalancerStickyMixin:
             )
         if sticky_kind is None:
             raise ValueError("sticky_kind is required when sticky_key is provided")
+        states = prefer_regular_accounts(
+            states,
+            traffic_class=traffic_class,
+            allow_personal_fallback=allow_personal_fallback,
+            ignore_standard_quota=ignore_standard_quota,
+        )
         sticky_put = getattr(sticky_repo, "put", sticky_repo.upsert)
         if sticky_existing_account_id is _STICKY_EXISTING_UNSET:
             existing = await sticky_repo.get_account_id(

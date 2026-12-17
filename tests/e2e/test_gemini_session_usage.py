@@ -107,3 +107,20 @@ async def test_gemini_auxiliary_and_background_usage_attached_session(
         assert bg_response.status_code == 200, bg_response.text
     finally:
         get_settings.cache_clear()
+
+
+@pytest.mark.asyncio
+async def test_auxiliary_reserve_returns_to_healthy_pool(db_setup, monkeypatch):
+    monkeypatch.setenv("AGENT_LB_POOL_RESERVE_ACCOUNT_IDS", "seat-reserve")
+    get_settings.cache_clear()
+    try:
+        for name, usage in (("seat-normal-a", 40), ("seat-normal-b", 95), ("seat-reserve", 0)):
+            await _seed_gemini_account(
+                account_id=name, email=f"{name}@example.invalid", primary_used=usage, secondary_used=0
+            )
+        pool = GeminiAuxiliaryPool()
+        model = "gemini-3.5-flash-lite"
+        assert (await pool.select(None, model, {"seat-normal-a"}, None, "thread")).id == "seat-reserve"
+        assert (await pool.select(None, model, set(), None, "thread")).id == "seat-normal-a"
+    finally:
+        get_settings.cache_clear()
