@@ -12,15 +12,9 @@ from app.db.account_state_models import AccountExchangeIntent
 from app.db.federation_models import AccountTransfer, AccountTransferDirection, AccountTransferState
 from app.db.models import Account, AccountStatus
 from app.modules.federation.mirror_quota import (
-    coerce_account_status as _coerce_account_status,
-)
-from app.modules.federation.mirror_quota import (
-    expiry_from_ms as _expiry_from_ms,
-)
-from app.modules.federation.mirror_quota import (
-    has_empty_refresh as _has_empty_refresh,
-)
-from app.modules.federation.mirror_quota import (
+    coerce_account_status,
+    expiry_from_ms,
+    has_empty_refresh,
     load_mirror_quota_snapshots,
     sync_mirror_quota_snapshots,
 )
@@ -181,14 +175,14 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
                     provider=auth.provider,
                     email=auth.email,
                     alias=auth.alias,
-                    status=_coerce_account_status(auth.status),
+                    status=coerce_account_status(auth.status),
                     plan_type=auth.plan_type,
                     chatgpt_account_id=auth.chatgpt_account_id,
                     access_token_encrypted=encryptor.encrypt(auth.access_token),
                     refresh_token_encrypted=encryptor.encrypt(auth.refresh_token),
                     id_token_encrypted=encryptor.encrypt(auth.id_token) if auth.id_token else None,
                     last_refresh=utcnow(),
-                    access_expires_at=_expiry_from_ms(auth.expires_at_ms),
+                    access_expires_at=expiry_from_ms(auth.expires_at_ms),
                     owner_instance=local_instance_id,
                 )
                 self._session.add(account)
@@ -198,14 +192,14 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
                 account.provider = auth.provider
                 account.email = auth.email
                 account.alias = auth.alias
-                account.status = _coerce_account_status(auth.status)
+                account.status = coerce_account_status(auth.status)
                 account.plan_type = auth.plan_type
                 account.chatgpt_account_id = auth.chatgpt_account_id
                 account.access_token_encrypted = encryptor.encrypt(auth.access_token)
                 account.refresh_token_encrypted = encryptor.encrypt(auth.refresh_token)
                 account.id_token_encrypted = encryptor.encrypt(auth.id_token) if auth.id_token else None
                 account.last_refresh = utcnow()
-                account.access_expires_at = _expiry_from_ms(auth.expires_at_ms)
+                account.access_expires_at = expiry_from_ms(auth.expires_at_ms)
                 account.owner_instance = local_instance_id
             await self._session.commit()
         except BaseException:
@@ -235,10 +229,11 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
         additional_usage_windows: list[FederationMirrorAdditionalUsageWindow] | None = None,
     ) -> bool:
         subscription = {} if subscription_status is None else {"subscription_status": subscription_status}
+        clean_alias = (alias or "").strip() or None
 
         existing = await self._session.get(Account, account_id, with_for_update=True, populate_existing=True)
         if existing is not None:
-            if existing.owner_instance in (None, local_instance_id) or not _has_empty_refresh(existing, encryptor):
+            if existing.owner_instance in (None, local_instance_id) or not has_empty_refresh(existing, encryptor):
                 await self._session.rollback()
                 return False
             result = await self._session.execute(
@@ -252,8 +247,8 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
                 .values(
                     provider=provider,
                     email=email,
-                    alias=alias,
-                    status=_coerce_account_status(status),
+                    alias=clean_alias or existing.alias,
+                    status=coerce_account_status(status),
                     plan_type=plan_type,
                     chatgpt_account_id=chatgpt_account_id,
                     access_token_encrypted=encryptor.encrypt(access_token),
@@ -263,7 +258,7 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
                     reset_at=reset_at,
                     blocked_at=blocked_at,
                     last_refresh=utcnow(),
-                    access_expires_at=_expiry_from_ms(expires_at_ms),
+                    access_expires_at=expiry_from_ms(expires_at_ms),
                     **subscription,
                 )
                 .returning(Account.id)
@@ -277,15 +272,15 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
                     id=account_id,
                     provider=provider,
                     email=email,
-                    alias=alias,
-                    status=_coerce_account_status(status),
+                    alias=clean_alias,
+                    status=coerce_account_status(status),
                     plan_type=plan_type,
                     chatgpt_account_id=chatgpt_account_id,
                     access_token_encrypted=encryptor.encrypt(access_token),
                     refresh_token_encrypted=encryptor.encrypt(""),
                     id_token_encrypted=None,
                     last_refresh=utcnow(),
-                    access_expires_at=_expiry_from_ms(expires_at_ms),
+                    access_expires_at=expiry_from_ms(expires_at_ms),
                     owner_instance=owner_instance_id,
                     deactivation_reason=deactivation_reason,
                     reset_at=reset_at,
@@ -326,7 +321,7 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
         candidates = await self._session.scalars(select(Account).where(*missing, *unleased).with_for_update())
         removed = False
         for account in candidates:
-            if not _has_empty_refresh(account, encryptor):
+            if not has_empty_refresh(account, encryptor):
                 continue
             result = await self._session.execute(
                 delete(Account)
@@ -425,7 +420,7 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
             account.refresh_token_encrypted = encryptor.encrypt(auth.refresh_token)
             account.id_token_encrypted = encryptor.encrypt(auth.id_token) if auth.id_token else None
             account.last_refresh = utcnow()
-            account.access_expires_at = _expiry_from_ms(auth.expires_at_ms)
+            account.access_expires_at = expiry_from_ms(auth.expires_at_ms)
             account.owner_instance = None
             transfer.state = AccountTransferState.SETTLED
             transfer.settled_at = utcnow()

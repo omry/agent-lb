@@ -21,7 +21,7 @@ from app.db.session import get_background_session
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.accounts.service import AccountsService
 from app.modules.limit_warmup.repository import LimitWarmupRepository
-from app.modules.pools.account_rows import account_row, safe_id
+from app.modules.pools.account_rows import account_labels, account_row, safe_id
 from app.modules.pools.headroom import headroom_body
 from app.modules.pools.quota_warning_accounts import evaluate_account_quota_warnings
 from app.modules.pools.quota_warning_eval import (
@@ -175,7 +175,8 @@ class QuotaWarningAlertScheduler:
             )
             summaries = await service.list_accounts()
             body = headroom_body(summaries, now_utc)
-            account_rows = [account_row(summary, now_utc) for summary in summaries]
+            labels = account_labels(summaries)
+            account_rows = [account_row(summary, now_utc, label=labels[summary.account_id]) for summary in summaries]
             routable_by_provider: dict[str, list[str]] = {}
             for summary in summaries:
                 if is_pool_usable(summary):

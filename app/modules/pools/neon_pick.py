@@ -7,7 +7,7 @@ from app.core.config.settings import get_settings
 from app.core.providers import normalize_provider_name
 from app.db.models import AccountStatus
 from app.modules.accounts.schemas import AccountSummary
-from app.modules.pools.account_rows import account_label, codex_fallback_eligible, codex_windows, safe_id
+from app.modules.pools.account_rows import account_labels, codex_fallback_eligible, codex_windows, safe_id
 from app.modules.pools.gemini_logins import headroom_status, iso_z, neon_logins, serialize_seats, usable_why
 from app.modules.pools.gemini_quota import gemini_view, load_reading
 from app.modules.pools.neon_spillover import (
@@ -64,6 +64,7 @@ def _used_percent(summary: AccountSummary, window: str) -> float | None:
 
 
 def _codex_plans(summaries: list[AccountSummary], at: datetime) -> list[dict[str, Any]]:
+    labels = account_labels(summaries)
     plans: list[dict[str, Any]] = []
     for summary in summaries:
         if normalize_provider_name(summary.provider) != "openai":
@@ -78,7 +79,7 @@ def _codex_plans(summaries: list[AccountSummary], at: datetime) -> list[dict[str
         five_hour_used = round(100.0 - five, 2) if five is not None else None
         plans.append(
             {
-                "account": account_label(summary),
+                "account": labels[summary.account_id],
                 "plan": summary.plan_type,
                 "status": summary.status,
                 "state": "fresh",

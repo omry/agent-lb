@@ -6,7 +6,7 @@ from typing import Any
 from app.core.balancer.state import DRAIN_PRIMARY_THRESHOLD_PCT, DRAIN_SECONDARY_THRESHOLD_PCT
 from app.core.providers import normalize_provider_name
 from app.modules.accounts.schemas import AccountSummary
-from app.modules.pools.account_rows import account_label
+from app.modules.pools.account_rows import account_labels
 from app.modules.pools.gemini_quota import LOW_HEADROOM, GeminiLogins, GeminiSeatQuota, VendorWindow
 from app.modules.pools.service import is_pool_usable
 
@@ -50,6 +50,7 @@ def neon_logins(summaries: list[AccountSummary], *, now: datetime | None = None)
     weekly_resets: list[datetime] = []
     usable_short_remaining: list[float] = []
     usable_weekly_remaining: list[float] = []
+    labels = account_labels(summaries)
     seats: list[GeminiSeatQuota] = []
 
     for summary in summaries:
@@ -118,7 +119,7 @@ def neon_logins(summaries: list[AccountSummary], *, now: datetime | None = None)
                 weekly_used_values.append(100.0)
         seats.append(
             GeminiSeatQuota(
-                account=account_label(summary),
+                account=labels[summary.account_id],
                 status=status,
                 usable=can_route and not seat_exhausted,
                 draining=seat_draining,

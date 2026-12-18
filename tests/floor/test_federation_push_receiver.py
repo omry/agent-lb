@@ -57,6 +57,19 @@ async def test_new_accounts_become_mirrored_rows_owned_by_sender(
         assert _decrypt(row.access_token_encrypted) == f"pushed-access-{account_id}"
         assert _decrypt(row.refresh_token_encrypted) == ""
 
+    blank_alias_push = await _push(
+        app_instance,
+        _push_body(
+            {**_account("x"), "alias": None},
+            {**_account("y"), "alias": "   "},
+        ),
+    )
+    assert blank_alias_push.status_code == 200, blank_alias_push.text
+    for account_id in ("x", "y"):
+        row = await _get_account(account_id)
+        assert row is not None
+        assert row.alias == f"{account_id}-alias"
+
 
 @pytest.mark.asyncio
 async def test_locally_owned_and_foreign_owned_ids_are_not_overwritten(
