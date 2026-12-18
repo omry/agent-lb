@@ -6,6 +6,7 @@ from app.core.providers.gemini_models import (
     GEMINI_DEFAULT_EFFORT,
     GEMINI_EFFORT_LEVELS,
     GEMINI_FLASH_LITE,
+    GEMINI_HELIUM_MODEL,
     GEMINI_HYDROGEN_SONAR,
     GEMINI_NEON_MODEL,
     GeminiModel,
@@ -154,19 +155,25 @@ def apply_thinking_level(
     if not isinstance(thinking, dict):
         thinking = {}
         config["thinkingConfig"] = thinking
-    if model.auxiliary and _has_zero_thinking_budget(thinking):
+    if (
+        model.auxiliary
+        and not model.canonical_model.startswith(GEMINI_HELIUM_MODEL)
+        and _has_zero_thinking_budget(thinking)
+    ):
         thinking.pop("thinkingLevel", None)
         return "none"
     if model.effort is not None:
         level = model.effort
-        thinking.pop("thinkingBudget", None)
     else:
         sent = thinking.get("thinkingLevel")
         if isinstance(sent, str) and sent.strip().lower() in GEMINI_EFFORT_LEVELS:
             level = sent.strip().lower()
         else:
-            thinking.pop("thinkingBudget", None)
-            level = GEMINI_DEFAULT_EFFORT
+            suffix = model.canonical_model.rsplit("-", 1)[-1]
+            if model.canonical_model.startswith(GEMINI_HELIUM_MODEL) and suffix in GEMINI_EFFORT_LEVELS:
+                level = suffix
+            else:
+                level = GEMINI_DEFAULT_EFFORT
     if (
         subagent
         and model.canonical_model == GEMINI_NEON_MODEL
@@ -174,6 +181,6 @@ def apply_thinking_level(
         and subagent_default_effort in GEMINI_EFFORT_LEVELS
     ):
         level = subagent_default_effort
-        thinking.pop("thinkingBudget", None)
+    thinking.pop("thinkingBudget", None)
     thinking["thinkingLevel"] = level
     return level

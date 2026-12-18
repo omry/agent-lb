@@ -18,7 +18,7 @@ from app.core.clients.code_assist import (
 from app.core.clients.failure_observation import observe_text
 from app.core.clients.http import lease_http_session
 from app.core.config.settings import get_settings
-from app.core.providers.gemini_models import GEMINI_HYDROGEN_MODEL, GEMINI_NEON_MODEL
+from app.core.providers.gemini_models import GEMINI_HELIUM_MODEL, GEMINI_HYDROGEN_MODEL, GEMINI_NEON_MODEL
 from app.modules.accounts.gemini_project import remember_gemini_project
 from app.modules.proxy.gemini_code_assist_errors import upstream_error
 from app.modules.proxy.gemini_code_assist_wire import code_assist_request, gemini_chunk
@@ -83,6 +83,8 @@ def _raise_stream_error(item: object, *, model: str | None = None) -> None:
 def resolve_upstream_model(call_model: str, effort: str, default_neon_model: str) -> str:
     if call_model == GEMINI_NEON_MODEL:
         return f"{default_neon_model}-{effort}"
+    if call_model == GEMINI_HELIUM_MODEL:
+        return f"{GEMINI_HELIUM_MODEL}-{effort}"
     if call_model == GEMINI_HYDROGEN_MODEL:
         return f"{GEMINI_HYDROGEN_MODEL}-{effort}"
     return call_model
