@@ -35,7 +35,7 @@ VERIFICATION_CMD_RE = re.compile(
 )
 SHELL_WRAPPER_RE = re.compile(r"^(?:/usr/bin/env\s+)?(?:/bin/|/usr/bin/)?(?:ba|z|da)?sh\s+-(?:[a-z]*c)\s+(.*)\Z", re.DOTALL)
 HARD_FLOOR_DENIAL_RE = re.compile(
-    r"(?:BLOCKED\s*\([^)\n]*\bfloor\b[^)\n]*\)"
+    r"(?:BLOCKED\s*\((?![^)\n]*\bshared stash\b)[^)\n]*\bfloor\b[^)\n]*\)"
     r"|BLOCKED:\s*kept floor\b"
     r"|BLOCKED:\s*direct send to a real person\b"
     r"|BLOCKED:\s*Dangerous command\b"
@@ -52,13 +52,12 @@ RAILS_GATE_HYGIENE_RE = re.compile(
     r"(?:tool call denied by pre-tool hook:\s*rails-gate\b"
     r"|PreToolUse:\w+\s+hook error:[^\n]{0,240}(?:rails-gate|BLOCKED\b|guard)"
     r"|(?:^|\n)\s*rails-gate\b[^\n]{0,160}\b(?:BLOCKED|denied|refused)\b"
-    r"|BLOCKED:\s*(?:stop by name|merge-gate|user-manager|bridge-restart|rails-path|own_worktree|t3-db|agent-lb-bootout|plutil))",
+    r"|BLOCKED:\s*(?:stop by name|merge-gate|user-manager|bridge-restart|rails-path|own_worktree|t3-db|agent-lb-bootout|plutil)"
+    r"|BLOCKED\s*\([^)\n]*\bfloor:\s*data loss,\s*a shared stash[^)\n]*\)"
+    r"|BLOCKED:\s*git stash is one stack shared\b)",
     re.IGNORECASE,
 )
 TASK_CLASS_ALIASES = {
-    "implementation": "daily_coord_exec",
-    "general": "daily_coord_exec",
-    "research": "daily_coord_exec",
     "review_judge": "review_eval_judge",
     "visual_ui": "visual_docs_ui",
     "visual": "visual_docs_ui",

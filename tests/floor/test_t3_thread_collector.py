@@ -251,6 +251,18 @@ def test_collector_splits_hard_floor_vs_hygiene_and_codex_parity(statev2: Path, 
                 }
             ),
         ),
+        (
+            "run-claude-1",
+            "command_execution",
+            "failed",
+            json.dumps(
+                {
+                    "input": "git stash",
+                    "exitCode": 2,
+                    "output": "BLOCKED (floor: data loss, a shared stash can take another seat's changes): git stash is one stack shared by every worktree of repo (2)",
+                }
+            ),
+        ),
     ]
     connection.executemany(
         "INSERT INTO orchestration_v2_projection_turn_items VALUES (?, ?, ?, ?)",
@@ -273,7 +285,7 @@ def test_collector_splits_hard_floor_vs_hygiene_and_codex_parity(statev2: Path, 
     assert res.returncode == 0, res.stderr
     runs_by_id = {row["runId"]: row for body in sink.bodies for row in body.get("runs", [])}
     codex_run = runs_by_id["run-codex-1"]
-    assert codex_run["taskClass"] == "daily_coord_exec"
+    assert codex_run["taskClass"] == "implementation"
     assert codex_run["verificationChecks"] == 1
     assert codex_run["verificationPassed"] == 1
     assert codex_run["hardFloorHits"] == 2
@@ -284,4 +296,4 @@ def test_collector_splits_hard_floor_vs_hygiene_and_codex_parity(statev2: Path, 
     assert claude_run["verificationChecks"] == 1
     assert claude_run["verificationPassed"] == 0
     assert claude_run["hardFloorHits"] == 1
-    assert claude_run["hygieneBlocks"] == 1
+    assert claude_run["hygieneBlocks"] == 2

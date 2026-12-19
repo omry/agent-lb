@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 GEMINI_NEON_MODEL = "gemini-4-neon"
 GEMINI_HELIUM_MODEL = "gemini-helium"
+GEMINI_HELIUM_ALIAS = "gemini-4-helium"
 GEMINI_HYDROGEN_MODEL = "gemini-4-hydrogen"
 GEMINI_PRIMARY_MODELS = (GEMINI_NEON_MODEL, GEMINI_HELIUM_MODEL, GEMINI_HYDROGEN_MODEL)
 GEMINI_FLASH_LITE_MODEL = "gemini-3.5-flash-lite"
@@ -29,6 +30,35 @@ class GeminiModel:
     @property
     def auxiliary(self) -> bool:
         return self.canonical_model not in GEMINI_PRIMARY_MODELS
+
+
+_GEMINI_MODEL_ALIAS_PAIRS = (
+    (GEMINI_HELIUM_ALIAS, GEMINI_HELIUM_MODEL),
+    (GEMINI_HELIUM_MODEL, GEMINI_HELIUM_ALIAS),
+)
+
+
+def _swap_helium_prefix(model_id: str, source: str, target: str) -> str | None:
+    if model_id == source:
+        return target
+    prefix = f"{source}-"
+    if model_id.startswith(prefix):
+        suffix = model_id[len(prefix) :]
+        if suffix in GEMINI_EFFORT_LEVELS:
+            return f"{target}-{suffix}"
+    return None
+
+
+def _normalize_gemini_alias(model_id: str) -> str:
+    return _swap_helium_prefix(model_id, GEMINI_HELIUM_ALIAS, GEMINI_HELIUM_MODEL) or model_id
+
+
+def _alternate_gemini_alias(model_id: str) -> str | None:
+    for source, target in _GEMINI_MODEL_ALIAS_PAIRS:
+        swapped = _swap_helium_prefix(model_id, source, target)
+        if swapped is not None:
+            return swapped
+    return None
 
 
 def is_gemini_image_model(model_id: str) -> bool:
@@ -112,13 +142,24 @@ class GeminiModelRegistry:
     def _canonical(self, model_id: str) -> str:
         wanted = model_id.strip().lower().removeprefix("models/")
         resolved = self.get(wanted)
-        return resolved.canonical_model if resolved is not None else wanted
+        if resolved is not None:
+            return resolved.canonical_model
+        normalized = _normalize_gemini_alias(wanted)
+        if normalized.startswith(f"{GEMINI_HELIUM_MODEL}-"):
+            return GEMINI_HELIUM_MODEL
+        return normalized
 
     def get(self, model_id: str | None) -> GeminiModel | None:
         if not model_id:
             return None
         wanted = model_id.strip().lower().removeprefix("models/")
-        return next((model for model in self.models if model.model_id == wanted), None)
+        found = next((model for model in self.models if model.model_id == wanted), None)
+        if found is not None:
+            return found
+        alternate = _alternate_gemini_alias(wanted)
+        if alternate is None:
+            return None
+        return next((model for model in self.models if model.model_id == alternate), None)
 
     def model_ids(self) -> tuple[str, ...]:
         return tuple(model.model_id for model in self.models)
@@ -172,7 +213,7 @@ class GeminiModelRegistry:
         extras: list[GeminiModel] = []
         seen = set(self._static_ids)
         for model in discovered:
-            if model.model_id in seen:
+            if model.model_id in seen or _normalize_gemini_alias(model.model_id) in seen:
                 continue
             seen.add(model.model_id)
             extras.append(model)

@@ -279,11 +279,11 @@ async def test_sync_runs_normalizes_task_class_and_stores_hygiene_blocks(async_c
     assert resp.status_code == 200
     async with SessionLocal() as session:
         rows = {row.run_id: row for row in (await session.execute(select(T3Run))).scalars().all()}
-    assert rows["r-impl"].task_class == "daily_coord_exec"
+    assert rows["r-impl"].task_class == "implementation"
     assert rows["r-impl"].hard_floor_hits == 1
     assert rows["r-impl"].hygiene_blocks == 3
-    assert rows["r-gen"].task_class == "daily_coord_exec"
-    assert rows["r-res"].task_class == "daily_coord_exec"
+    assert rows["r-gen"].task_class == "general"
+    assert rows["r-res"].task_class == "research"
     assert rows["r-rev"].task_class == "review_eval_judge"
 
 

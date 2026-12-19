@@ -9,6 +9,8 @@ CASE
     WHEN lower(%(m)s) = 'opus-latest' THEN 'claude-opus-5-5'
     WHEN lower(%(m)s) = 'haiku-latest' THEN 'claude-haiku-5-5'
     WHEN lower(%(m)s) = 'fable-latest' THEN 'claude-fable-5-2'
+    WHEN lower(%(m)s) ~ '^gemini-(?:4-)?helium(?:-(?:minimal|low|medium|high|xhigh|max))?$'
+        THEN 'gemini-helium'
     WHEN %(m)s ~ '^(gemini|claude|gpt|o[134])-.+-(minimal|low|medium|high|xhigh|max)$'
         THEN regexp_replace(%(m)s, '-(minimal|low|medium|high|xhigh|max)$', '')
     ELSE coalesce(nullif(%(m)s, ''), 'unknown')
@@ -44,9 +46,6 @@ END
 _TASK_CLASS_SQL = """
 CASE lower(trim(coalesce(%(c)s, '')))
     WHEN '' THEN 'unspecified'
-    WHEN 'implementation' THEN 'daily_coord_exec'
-    WHEN 'general' THEN 'daily_coord_exec'
-    WHEN 'research' THEN 'daily_coord_exec'
     WHEN 'review_judge' THEN 'review_eval_judge'
     WHEN 'visual_ui' THEN 'visual_docs_ui'
     WHEN 'visual' THEN 'visual_docs_ui'

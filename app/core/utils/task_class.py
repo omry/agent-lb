@@ -14,13 +14,13 @@ CANONICAL_TASK_CLASSES = frozenset(
         "lightweight_meta",
         "e2e_browser_cua",
         "quota_fallback",
+        "implementation",
+        "general",
+        "research",
     }
 )
 
 TASK_CLASS_ALIASES: dict[str, str] = {
-    "implementation": "daily_coord_exec",
-    "general": "daily_coord_exec",
-    "research": "daily_coord_exec",
     "review_judge": "review_eval_judge",
     "visual_ui": "visual_docs_ui",
     "visual": "visual_docs_ui",
