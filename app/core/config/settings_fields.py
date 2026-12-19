@@ -252,7 +252,7 @@ class SettingsFields(GeminiSettingsFields):
     image_inline_fetch_enabled: bool = True
     image_inline_allowed_hosts: Annotated[list[str], NoDecode] = Field(default_factory=list)
 
-    images_host_model: str = "gpt-5.5"
+    images_host_model: str = "gpt-6.2-sol"
     images_default_model: str = "gpt-image-2"
     images_max_partial_images: int = Field(default=3, ge=0, le=3)
 

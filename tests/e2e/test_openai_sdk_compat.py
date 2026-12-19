@@ -28,6 +28,7 @@ from tests.e2e.sdk_response_events import (
 pytestmark = pytest.mark.e2e
 
 DEFAULT_MODEL = "gpt-5.5"
+IMAGE_HOST_MODEL = "gpt-6.2-sol"
 IMAGE_MODEL = "gpt-image-2"
 
 
@@ -75,6 +76,7 @@ async def sdk_client(
     snapshot = {
         "plus": [
             _make_upstream_model(DEFAULT_MODEL),
+            _make_upstream_model(IMAGE_HOST_MODEL),
             _make_upstream_model(
                 IMAGE_MODEL,
                 modalities=("text", "image"),
@@ -86,6 +88,7 @@ async def sdk_client(
         ],
         "pro": [
             _make_upstream_model(DEFAULT_MODEL),
+            _make_upstream_model(IMAGE_HOST_MODEL),
             _make_upstream_model(
                 IMAGE_MODEL,
                 modalities=("text", "image"),
@@ -353,7 +356,7 @@ class TestImages:
 
         assert result.data[0].revised_prompt == "a clean red circle"
 
-        assert captured["model"] not in {None, ""}
+        assert captured["model"] == IMAGE_HOST_MODEL
         tools = captured["tools"]
         assert tools, "image_generation tool must be forwarded to upstream"
         assert tools[0]["type"] == "image_generation"
@@ -362,10 +365,12 @@ class TestImages:
     @pytest.mark.asyncio
     async def test_edit_returns_b64_image(self, sdk_client, monkeypatch):
 
+        captured: dict[str, Any] = {}
         _patch_images_upstream(
             monkeypatch,
             result_b64="EDITED_B64",
             revised_prompt="edited",
+            captured=captured,
         )
 
         result = await sdk_client.images.edit(
@@ -378,3 +383,5 @@ class TestImages:
 
         assert result.data
         assert result.data[0].b64_json == "EDITED_B64"
+        assert captured["model"] == IMAGE_HOST_MODEL
+        assert captured["tools"][0]["model"] == "gpt-image-1"
