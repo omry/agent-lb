@@ -1,18 +1,21 @@
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Mapping
 
 from fastapi import Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ValidationError
 
 from app.core.clients.proxy import ProxyResponseError
+from app.core.errors import openai_error
 from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.images import V1ImageResponse, V1ImagesEditsForm, V1ImagesGenerationsRequest
+from app.core.openai.requests import ResponsesRequest
 from app.dependencies import ProxyContext
-from app.modules.api_keys.service_data import ApiKeyData
+from app.modules.api_keys.service_data import ApiKeyData, ApiKeyUsageReservationData
 from app.modules.proxy import images_service as images_service_module
 from app.modules.proxy import service as proxy_service_module
+from app.modules.proxy.image_hosts import first_event_rejects_host, host_rejected, image_hosts
 from app.modules.proxy.request_admission import enforce_request_limits
 from app.modules.proxy.request_policy import openai_client_payload_error, openai_validation_error, validate_model_access
 from app.modules.proxy.reservations import effective_model_for_api_key, finalize_image_reservation, release_reservation
@@ -21,34 +24,60 @@ from app.modules.proxy.response_errors import logged_error_json_response, status
 
 async def prime_upstream_stream(
     request: Request,
-    upstream: AsyncIterator[str],
+    context: ProxyContext,
+    payload: ResponsesRequest,
+    hosts: list[str],
+    api_key: ApiKeyData | None,
     rate_limit_headers: Mapping[str, str],
-    *,
-    on_error: Callable[[], Awaitable[None]] | None = None,
+    reservation: ApiKeyUsageReservationData | None,
 ) -> tuple[AsyncIterator[str] | None, Response | None]:
 
-    iterator = upstream.__aiter__()
-    try:
-        first_chunk = await iterator.__anext__()
-    except StopAsyncIteration:
-        first_chunk = None
-    except ProxyResponseError as exc:
-        if on_error is not None:
-            await on_error()
-        return None, logged_error_json_response(
-            request,
-            exc.status_code,
-            exc.payload,
-            headers=dict(rate_limit_headers),
+    for index, host in enumerate(hosts):
+        first_chunk = next_chunk = None
+        iterator = context.service.stream_responses(
+            payload.model_copy(update={"model": host}),
+            request.headers,
+            codex_session_affinity=False,
+            propagate_http_errors=True,
+            openai_cache_affinity=True,
+            api_key=api_key,
+            api_key_reservation=None,
         )
+        has_fallback = index + 1 < len(hosts)
+        try:
+            first_chunk = await anext(iterator, None)
+            if has_fallback and first_event_rejects_host(first_chunk):
+                next_chunk = await anext(iterator, None)
+                if next_chunk is None:
+                    continue
+        except ProxyResponseError as exc:
+            error = exc.payload.get("error")
+            if (
+                has_fallback
+                and first_chunk is None
+                and exc.status_code in (400, 404)
+                and isinstance(error, dict)
+                and host_rejected(error)
+            ):
+                continue
+            await release_reservation(reservation)
+            return None, logged_error_json_response(
+                request,
+                exc.status_code,
+                exc.payload,
+                headers=dict(rate_limit_headers),
+            )
+        return _replay(iterator, first_chunk, next_chunk), None
 
-    async def _replay() -> AsyncIterator[str]:
-        if first_chunk is not None:
-            yield first_chunk
-        async for chunk in iterator:
+    raise ValueError("At least one image host is required")
+
+
+async def _replay(iterator: AsyncIterator[str], *chunks: str | None) -> AsyncIterator[str]:
+    for chunk in chunks:
+        if chunk is not None:
             yield chunk
-
-    return _replay(), None
+    async for chunk in iterator:
+        yield chunk
 
 
 async def proxy_images_generation_request(
@@ -86,12 +115,13 @@ async def proxy_images_generation_request(
 
     public_model = payload.model
     assert public_model is not None
-    host_model = settings.images_host_model
+    validate_model_access(api_key, effective_model)
+    hosts = await image_hosts(request.headers, api_key, edit=False)
 
-    try:
-        validate_model_access(api_key, effective_model)
-    except Exception:
-        raise
+    if not hosts:
+        return logged_error_json_response(
+            request, 503, openai_error("image_host_unavailable", "No eligible image host model is available.")
+        )
 
     rate_limit_headers = await context.service.rate_limit_headers()
     reservation = await enforce_request_limits(
@@ -101,7 +131,7 @@ async def proxy_images_generation_request(
     )
 
     try:
-        responses_payload = images_service_module.images_generation_to_responses_request(payload, host_model=host_model)
+        responses_payload = images_service_module.images_generation_to_responses_request(payload, host_model=hosts[0])
     except ValidationError as exc:
         await release_reservation(reservation)
         return logged_error_json_response(
@@ -111,23 +141,16 @@ async def proxy_images_generation_request(
             headers=rate_limit_headers,
         )
 
-    upstream = context.service.stream_responses(
-        responses_payload,
-        request.headers,
-        codex_session_affinity=False,
-        propagate_http_errors=True,
-        openai_cache_affinity=True,
-        api_key=api_key,
-        api_key_reservation=None,
-    )
-
     captured: dict[str, object] = {}
 
     primed_upstream, prime_error = await prime_upstream_stream(
         request,
-        upstream,
+        context,
+        responses_payload,
+        hosts,
+        api_key,
         rate_limit_headers,
-        on_error=lambda: release_reservation(reservation),
+        reservation,
     )
     if prime_error is not None:
         return prime_error
@@ -251,9 +274,13 @@ async def proxy_images_edit_request(
 
     public_model = payload.model
     assert public_model is not None
-    host_model = settings.images_host_model
-
     validate_model_access(api_key, effective_model)
+    hosts = await image_hosts(request.headers, api_key, edit=True)
+
+    if not hosts:
+        return logged_error_json_response(
+            request, 503, openai_error("image_host_unavailable", "No eligible image host model is available.")
+        )
 
     rate_limit_headers = await context.service.rate_limit_headers()
     reservation = await enforce_request_limits(
@@ -265,7 +292,7 @@ async def proxy_images_edit_request(
     try:
         responses_payload = images_service_module.images_edit_to_responses_request(
             payload,
-            host_model=host_model,
+            host_model=hosts[0],
             images=images,
             mask=mask,
         )
@@ -285,23 +312,16 @@ async def proxy_images_edit_request(
             headers=rate_limit_headers,
         )
 
-    upstream = context.service.stream_responses(
-        responses_payload,
-        request.headers,
-        codex_session_affinity=False,
-        propagate_http_errors=True,
-        openai_cache_affinity=True,
-        api_key=api_key,
-        api_key_reservation=None,
-    )
-
     captured: dict[str, object] = {}
 
     primed_upstream, prime_error = await prime_upstream_stream(
         request,
-        upstream,
+        context,
+        responses_payload,
+        hosts,
+        api_key,
         rate_limit_headers,
-        on_error=lambda: release_reservation(reservation),
+        reservation,
     )
     if prime_error is not None:
         return prime_error
