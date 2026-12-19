@@ -65,9 +65,7 @@ async def sdk_client(
     enable_api_key_auth,
     create_api_key,
     import_test_account,
-    monkeypatch,
 ):
-    monkeypatch.setattr(get_settings(), "images_host_model", None)
 
     await setup_dashboard_password(e2e_client)
     await enable_api_key_auth(e2e_client)
@@ -424,17 +422,18 @@ class TestImages:
         assert captured["attempts"] == [IMAGE_HOST_MODEL]
 
     @pytest.mark.asyncio
-    async def test_host_override_is_pinned(self, sdk_client, monkeypatch):
-        monkeypatch.setattr(get_settings(), "images_host_model", IMAGE_HOST_MODEL)
+    async def test_legacy_host_setting_cannot_override_client_or_discovery(self, sdk_client, monkeypatch):
+        monkeypatch.setenv("AGENT_LB_IMAGES_HOST_MODEL", "gpt-retired")
+        get_settings.cache_clear()
         captured = {}
-        _patch_images_upstream(monkeypatch, captured=captured, rejection="model_not_found")
-        with pytest.raises(openai.BadRequestError):
-            await sdk_client.images.generate(
-                model=IMAGE_MODEL,
-                prompt="a circle",
-                extra_headers={"x-codex-turn-metadata": json.dumps({"model": DEFAULT_MODEL})},
-            )
-        assert captured["attempts"] == [IMAGE_HOST_MODEL]
+        _patch_images_upstream(monkeypatch, captured=captured)
+        await sdk_client.images.generate(
+            model=IMAGE_MODEL,
+            prompt="a circle",
+            extra_headers={"x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL})},
+        )
+        await sdk_client.images.generate(model=IMAGE_MODEL, prompt="a square")
+        assert captured["attempts"] == [IMAGE_HOST_MODEL, DEFAULT_MODEL]
 
     @pytest.mark.asyncio
     async def test_codex_host_respects_account_scope(self, sdk_client, e2e_client, monkeypatch):
