@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 
-from app.core.config.settings import get_settings
 from app.core.config.settings_cache import get_settings_cache
 from app.core.exceptions import TeamModelNotAllowedError
 from app.core.model_aliases import model_is_visible, resolve_model
@@ -48,10 +47,6 @@ def _can_host(model: UpstreamModel, *, edit: bool) -> bool:
 
 
 async def image_hosts(headers: Mapping[str, str], api_key: ApiKeyData | None, *, edit: bool) -> list[str]:
-    override = (get_settings().images_host_model or "").strip()
-    if override:
-        return [override] if model_is_visible(override) else []
-
     snapshot = get_model_registry().get_snapshot()
     if snapshot is None:
         return []
