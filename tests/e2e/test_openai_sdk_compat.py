@@ -269,6 +269,7 @@ def _patch_images_upstream(
             captured["model"] = payload.model
             captured["account_id"] = account_id
             captured["tools"] = list(payload.tools)
+            captured["input"] = payload.input
         if rejection and payload.model == IMAGE_HOST_MODEL:
             if rejection in ("late", "early"):
                 if rejection == "late":
