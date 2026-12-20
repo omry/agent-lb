@@ -1,20 +1,23 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 from app.core.config.settings_cache import get_settings_cache
-from app.core.exceptions import TeamModelNotAllowedError
 from app.core.model_aliases import model_is_visible, resolve_model
 from app.core.openai.images import is_supported_image_model
 from app.core.openai.model_registry import UpstreamModel, get_model_registry
+from app.core.providers.openai import OPENAI_PROVIDER_NAME
 from app.core.utils.sse import parse_sse_data_json
+from app.db.session import get_background_session
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.caller_policy import resolve_caller_selection_policy
 from app.modules.proxy.load_balancer_policy import NO_PLAN_SUPPORT_FOR_MODEL
-from app.modules.proxy.model_metadata import allowed_models_for_api_key, model_visibility
+from app.modules.proxy.model_metadata import allowed_models_for_api_key, canonical_model_set, model_visibility
 from app.modules.proxy.request_policy import resolve_model_alias
-from app.modules.team.gate import check_member_gate
+from app.modules.team.member_policy import deserialize_allowed_models, model_is_allowed
+from app.modules.team.provider_pool_share import resolve_provider_for_model
+from app.modules.team.repository import TeamRepository
 
 
 def _turn_model(headers: Mapping[str, str]) -> str | None:
@@ -46,6 +49,14 @@ def _can_host(model: UpstreamModel, *, edit: bool) -> bool:
     )
 
 
+def _host_restrictions(models: Iterable[str]) -> list[str]:
+    return [
+        slug
+        for slug in models
+        if not is_supported_image_model(slug) and resolve_provider_for_model(slug) == OPENAI_PROVIDER_NAME
+    ]
+
+
 async def image_hosts(headers: Mapping[str, str], api_key: ApiKeyData | None, *, edit: bool) -> list[str]:
     snapshot = get_model_registry().get_snapshot()
     if snapshot is None:
@@ -60,13 +71,25 @@ async def image_hosts(headers: Mapping[str, str], api_key: ApiKeyData | None, *,
 
     preferred = _turn_model(headers)
     allowed = allowed_models_for_api_key(api_key)
-    allowed_hosts = {slug for slug in allowed or () if not is_supported_image_model(slug)}
-    if allowed is not None and preferred not in allowed_hosts:
+    configured_allowed = (
+        canonical_model_set(api_key.allowed_models) if api_key and api_key.allowed_models else allowed
+    )
+    allowed_hosts = _host_restrictions(configured_allowed or ())
+    member_hosts: list[str] = []
+    if api_key and api_key.member_id:
+        async with get_background_session() as session:
+            member = await TeamRepository(session).get_by_id(api_key.member_id)
+            member_models = deserialize_allowed_models(member.allowed_models) if member else None
+        member_hosts = _host_restrictions(member_models or ())
+        if member_models and not member_hosts:
+            preferred = None
+    if allowed is not None and not allowed_hosts:
         preferred = None
     candidates = [
         model
         for model in snapshot.models.values()
         if (not allowed_hosts or model.slug in allowed_hosts)
+        and (not member_hosts or model_is_allowed(model.slug, member_hosts))
         and _can_host(model, edit=edit)
         and (
             scope is None
@@ -74,11 +97,6 @@ async def image_hosts(headers: Mapping[str, str], api_key: ApiKeyData | None, *,
             or not scope.isdisjoint(snapshot.model_accounts.get(model.slug, ()))
         )
     ]
-    if preferred and any(model.slug == preferred for model in candidates):
-        try:
-            await check_member_gate(api_key, model=preferred)
-        except TeamModelNotAllowedError:
-            preferred = None
     candidates.sort(key=lambda model: (model.slug != preferred, model.priority, model.slug))
     return [model.slug for model in candidates[:2]]
 
