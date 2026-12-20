@@ -259,7 +259,7 @@ def _patch_images_upstream(
     input_tokens: int = 11,
     output_tokens: int = 17,
     captured: dict[str, Any] | None = None,
-    rejection: str | None = None,
+    rejection: str | dict[str, str] | None = None,
 ) -> None:
 
     async def fake_stream(payload, headers, access_token, account_id, base_url=None, raise_for_status=False, **kwargs):
@@ -271,6 +271,9 @@ def _patch_images_upstream(
             captured["tools"] = list(payload.tools)
             captured["input"] = payload.input
         if rejection and payload.model == IMAGE_HOST_MODEL:
+            if isinstance(rejection, dict):
+                yield sse({"type": "error", "sequence_number": 0, "message": "image request rejected", **rejection})
+                return
             if rejection in ("late", "early"):
                 if rejection == "late":
                     yield response_created(resp_id, 0)
@@ -392,7 +395,10 @@ class TestImages:
         assert captured["attempts"] == [DEFAULT_MODEL]
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("rejection", ["model_not_found", "early", "unsupported_tool"])
+    @pytest.mark.parametrize(
+        "rejection",
+        ["model_not_found", "early", "unsupported_tool", {"code": "model_not_found", "param": "model"}],
+    )
     async def test_codex_alias_falls_back_once(self, sdk_client, e2e_client, monkeypatch, rejection):
         captured = {}
         _patch_images_upstream(monkeypatch, captured=captured, rejection=rejection)
@@ -410,7 +416,15 @@ class TestImages:
         assert captured["tools"][0]["model"] == IMAGE_MODEL
 
     @pytest.mark.asyncio
-    @pytest.mark.parametrize("rejection", ["invalid_request_error", "late"])
+    @pytest.mark.parametrize(
+        "rejection",
+        [
+            "invalid_request_error",
+            "late",
+            {"code": "invalid_request_error", "param": "prompt"},
+            {"code": "model_not_found", "param": "tools[0].model"},
+        ],
+    )
     async def test_no_replay_on_other_errors_or_after_stream_start(self, sdk_client, monkeypatch, rejection):
         captured = {}
         _patch_images_upstream(monkeypatch, captured=captured, rejection=rejection)

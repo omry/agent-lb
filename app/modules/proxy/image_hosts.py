@@ -114,6 +114,8 @@ def first_event_rejects_host(chunk: str | None) -> bool:
     event = parse_sse_data_json(chunk)
     if not event or event.get("type") not in ("response.failed", "error"):
         return False
+    if event["type"] == "error" and "error" not in event and "response" not in event:
+        return host_rejected(event)
     response = event.get("response", event)
     error = response.get("error") if isinstance(response, dict) else None
     return isinstance(error, dict) and host_rejected(error)
