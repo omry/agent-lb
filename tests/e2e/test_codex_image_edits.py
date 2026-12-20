@@ -5,6 +5,7 @@ from dataclasses import replace
 
 import pytest
 
+from app.core.auth.dependencies import validate_proxy_api_key, validate_proxy_api_key_authorization
 from app.core.openai.model_registry import get_model_registry
 from tests.e2e.test_openai_sdk_compat import (
     _PNG_1X1_B64,
@@ -191,6 +192,36 @@ async def test_image_only_key_chooses_host_without_steering(sdk_client, e2e_clie
     assert captured["attempts"] == [DEFAULT_MODEL]
 
 
+async def _issue_member_key(client, allowed):
+    member = await client.post("/api/team/members", json={"name": "Editor", "allowedModels": allowed})
+    assert member.status_code == 200
+    account = (await client.get("/api/accounts")).json()["accounts"][0]
+    issued = await client.post(
+        f"/api/team/members/{member.json()['id']}/keys", json={"assignedAccountIds": [account["accountId"]]}
+    )
+    assert issued.status_code == 200
+    return issued.json()
+
+
+@pytest.mark.parametrize("path", ["/backend-api/codex/images/generations", CODEX_EDITS])
+async def test_member_deleted_after_auth_never_reaches_upstream(sdk_client, e2e_client, monkeypatch, path):
+    key = await _issue_member_key(e2e_client, [IMAGE_MODEL, IMAGE_HOST_MODEL])
+    authenticated = await validate_proxy_api_key_authorization(f"Bearer {key['key']}")
+    assert authenticated is not None and authenticated.member_id
+    deleted = await e2e_client.delete(f"/api/team/members/{authenticated.member_id}")
+    assert deleted.status_code == 204
+    monkeypatch.setitem(e2e_client._transport.app.dependency_overrides, validate_proxy_api_key, lambda: authenticated)
+    captured = {}
+    _patch_images_upstream(monkeypatch, captured=captured)
+    body: dict[str, object] = {"model": IMAGE_MODEL, "prompt": "A circle"}
+    if path == CODEX_EDITS:
+        body["images"] = [{"image_url": PNG}]
+    response = await e2e_client.post(path, json=body)
+    assert not captured
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "image_host_unavailable"
+
+
 @pytest.mark.parametrize(
     ("scope", "extra", "hint", "rejection", "status", "attempts"),
     [
@@ -208,14 +239,7 @@ async def test_edit_host_permissions(
 ):
     allowed = [IMAGE_MODEL, *extra]
     if scope == "member":
-        member = await e2e_client.post("/api/team/members", json={"name": "Editor", "allowedModels": allowed})
-        assert member.status_code == 200
-        account = (await e2e_client.get("/api/accounts")).json()["accounts"][0]
-        issued = await e2e_client.post(
-            f"/api/team/members/{member.json()['id']}/keys", json={"assignedAccountIds": [account["accountId"]]}
-        )
-        assert issued.status_code == 200
-        key = issued.json()
+        key = await _issue_member_key(e2e_client, allowed)
     else:
         key = await create_api_key(e2e_client, name="editor", allowed_models=allowed)
     captured = {}

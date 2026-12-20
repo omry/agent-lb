@@ -76,10 +76,12 @@ async def image_hosts(headers: Mapping[str, str], api_key: ApiKeyData | None, *,
     )
     allowed_hosts = _host_restrictions(configured_allowed or ())
     member_hosts: list[str] = []
-    if api_key and api_key.member_id:
+    if api_key and api_key.member_id is not None:
         async with get_background_session() as session:
             member = await TeamRepository(session).get_by_id(api_key.member_id)
-            member_models = deserialize_allowed_models(member.allowed_models) if member else None
+            if member is None:
+                return []
+            member_models = deserialize_allowed_models(member.allowed_models)
         member_hosts = _host_restrictions(member_models or ())
         if member_models and not member_hosts:
             preferred = None
