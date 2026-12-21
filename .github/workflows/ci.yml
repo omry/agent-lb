@@ -21,6 +21,7 @@ jobs:
       guards: ${{ steps.plan.outputs.guards }}
       python: ${{ steps.plan.outputs.python }}
       frontend: ${{ steps.plan.outputs.frontend }}
+      package: ${{ steps.plan.outputs.package }}
       macos_menubar: ${{ steps.plan.outputs.macos_menubar }}
       base: ${{ steps.plan.outputs.base }}
     steps:
@@ -65,8 +66,10 @@ jobs:
               else:
                   base = ""
 
-          changed = git("diff", "--name-only", base, "HEAD").splitlines() if base else []
-          changed = [p for p in changed if p]
+          changed = []
+          if base:
+              paths = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"])
+              changed = [os.fsdecode(path) for path in paths.split(b"\0") if path]
 
           def matches(prefixes: tuple[str, ...], exact: set[str] = set()) -> bool:
               return any(p in exact or p.startswith(prefixes) for p in changed)
@@ -80,7 +83,8 @@ jobs:
           else:
               workflow_or_root = matches(
                   (),
-                  {".github/workflows/ci.yml", "Makefile", "check", "pyproject.toml", "uv.lock", "Dockerfile"},
+                  {".github/workflows/ci.yml", ".github/workflows/publish.yml",
+                   "Makefile", "check", "pyproject.toml", "uv.lock", "Dockerfile"},
               )
               python_changed = workflow_or_root or matches(
                   ("app/", "tests/", "scripts/", "alembic/", "migrations/"),
@@ -93,10 +97,14 @@ jobs:
               frontend_job = "run" if frontend_changed else "skip"
               macos_job = "run" if macos_changed else "skip"
 
+          package_changed = python_job == "run" or frontend_job == "run" or matches(
+              ("config/",), {"README.md", "LICENSE", ".gitignore"}
+          )
           outputs = {
               "guards": "run",
               "python": python_job,
               "frontend": frontend_job,
+              "package": "run" if package_changed else "skip",
               "macos_menubar": macos_job,
               "base": base,
           }
@@ -150,7 +158,7 @@ jobs:
           fi
 
   python:
-    name: Python lint, architecture, migrations, floor, e2e & package
+    name: Python lint, architecture, migrations, floor & e2e
     needs: plan
     if: ${{ !cancelled() && needs.plan.outputs.python != 'skip' }}
     runs-on: ubuntu-latest
@@ -178,7 +186,25 @@ jobs:
         run: make test-floor
       - name: E2E tests
         run: make test-e2e
-      - name: Package wheel & verify assets
+
+  package:
+    name: Build and test clean wheel install
+    needs: plan
+    if: ${{ !cancelled() && needs.plan.outputs.package != 'skip' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build distributions and test installed entry points
         run: make package
 
   frontend:
@@ -222,7 +248,7 @@ jobs:
 
   passed:
     name: CI passed
-    needs: [plan, guards, python, frontend, macos-menubar]
+    needs: [plan, guards, python, frontend, package, macos-menubar]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2

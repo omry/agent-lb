@@ -92,6 +92,29 @@ dev = [
     "ruff>=0.15.0",
 ]
 
+[tool.bumpversion]
+parse = '''
+    ^(?P<major>0|[1-9][0-9]*)\.(?P<minor>0|[1-9][0-9]*)\.(?P<patch>0|[1-9][0-9]*)
+    (?:-?(?P<stage>alpha|beta|rc)\.?(?P<number>0|[1-9][0-9]*))?$
+'''
+serialize = ["{major}.{minor}.{patch}-{stage}.{number}", "{major}.{minor}.{patch}"]
+commit = false
+tag = false
+
+[tool.bumpversion.parts.stage]
+values = ["final", "alpha", "beta", "rc"]
+optional_value = "final"
+
+[[tool.bumpversion.files]]
+filename = "app/__init__.py"
+search = '__version__ = "{current_version}"'
+replace = '__version__ = "{new_version}"'
+
+[[tool.bumpversion.files]]
+filename = "frontend/package.json"
+search = '"version": "{current_version}"'
+replace = '"version": "{new_version}"'
+
 [tool.pytest.ini_options]
 addopts = "-ra"
 asyncio_mode = "auto"

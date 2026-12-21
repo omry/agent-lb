@@ -60,8 +60,24 @@ Individual targets:
 | `make migration-check` | Clean-room SQLite Alembic `upgrade head` and drift check |
 | `make test-floor` | Floor test suite (`tests/floor`) |
 | `make test-e2e` | Frontend build + end-to-end tests (`tests/e2e`) |
-| `make package` | Frontend build + `uv build` + wheel asset check |
+| `make package` | Build the dashboard, sdist and wheel, then test a clean wheel installation |
 | `make ci-doctor` | Verify local CI prerequisites (Linux- and macOS-aware) |
+
+## Packaging
+
+See [Publishing Agent LB](docs/publishing.md) for dry runs, approval and release recovery.
+
+Run `make package` to produce the source distribution and wheel in `dist/`.
+The build creates the wheel from the source distribution and checks the bundled
+dashboard and configuration files in the wheel archive. The install check uses a
+fresh Python 3.13 environment outside the checkout. It resolves dependencies
+from the wheel metadata without the development environment or lockfile, so it
+needs access to a package index or a populated uv cache.
+
+The check runs `agent-lb --help`, upgrades and checks a temporary SQLite
+database with `agent-lb-db`, and uses `agent-lb-startup` to check readiness
+through HTTP on a temporary loopback service. It does not fetch `/` or exercise
+the dashboard UI. It needs no provider accounts.
 
 ## Linux vs. macOS Scope
 
