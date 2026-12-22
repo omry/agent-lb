@@ -8,7 +8,7 @@ import socket
 import subprocess
 import sys
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -20,10 +20,13 @@ pytestmark = [pytest.mark.e2e, pytest.mark.asyncio]
 
 _MODEL = "gpt-5.2"
 type _Creates = asyncio.Queue[tuple[web.WebSocketResponse, asyncio.Event]]
+type _Provider = Callable[[web.WebSocketResponse, dict], Awaitable[None]]
 
 
 @asynccontextmanager
-async def _bridge_fixture(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClient, _Creates]]:
+async def _bridge_fixture(
+    tmp_path: Path, provider: _Provider | None = None
+) -> AsyncIterator[tuple[httpx.AsyncClient, _Creates]]:
     creates: _Creates = asyncio.Queue()
 
     async def responses(request: web.Request) -> web.WebSocketResponse:
@@ -34,6 +37,8 @@ async def _bridge_fixture(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClie
             async for message in upstream:
                 assert message.type == web.WSMsgType.TEXT and message.json()["type"] == "response.create"
                 creates.put_nowait((upstream, closed))
+                if provider is not None:
+                    await provider(upstream, message.json())
         finally:
             closed.set()
         return upstream
@@ -67,6 +72,7 @@ async def _bridge_fixture(tmp_path: Path) -> AsyncIterator[tuple[httpx.AsyncClie
         AGENT_LB_RESET_CREDIT_AUTO_REDEEM_ENABLED="false",
         AGENT_LB_HTTP_RESPONSES_SESSION_BRIDGE_ENABLED="true",
         AGENT_LB_HTTP_BRIDGE_FIRST_EVENT_TIMEOUT_SECONDS="4",
+        AGENT_LB_PROXY_UNAUTHENTICATED_PLUS_CONCURRENCY_LIMIT="0",
         AGENT_LB_SSE_KEEPALIVE_INTERVAL_SECONDS="0.1",
         AGENT_LB_CONVERSATION_ARCHIVE_DIR=str(tmp_path / "archive"),
     )
@@ -249,3 +255,100 @@ async def test_peer_normal_close_before_created_preserves_rejected_input(tmp_pat
         rows = await _receipts(client, "upstream_rejected_input")
         assert rows["upstream_rejected_input"]["upstreamStatusCode"] == 101
         assert rows["upstream_rejected_input"]["upstreamErrorCode"] is None
+
+
+def _call(call_id: str, command: str = "touch report", **extra: int) -> dict:
+    arguments = json.dumps({"cmd": command, **extra})
+    return {"type": "function_call", "call_id": call_id, "name": "exec_command", "arguments": arguments}
+
+
+def _answer(call_id: str) -> dict:
+    return {"type": "function_call_output", "call_id": call_id, "output": f"answer {call_id}"}
+
+
+_A, _B, _C = _call("a"), _call("b"), _call("c")
+_REPEATED_CALLS = {
+    "two identical": ([_A, _B], [_A, _B, _answer("a"), _answer("b")], ["a", "b"]),
+    "answered in the other order": ([_A, _B], [_A, _B, _answer("b"), _answer("a")], ["a", "b"]),
+    "answered in turn": ([_A, _B], [_A, _answer("a"), _B, _answer("b")], ["a", "b"]),
+    "identical but for the wait": (
+        [_A, _call("b", yield_time_ms=9)],
+        [_A, _call("b", yield_time_ms=9), _answer("a"), _answer("b")],
+        ["a", "b"],
+    ),
+    "identical but for the output limit": (
+        [_A, _call("b", max_output_tokens=9)],
+        [_A, _call("b", max_output_tokens=9), _answer("a"), _answer("b")],
+        ["a", "b"],
+    ),
+    "three identical": ([_A, _B, _C], [_A, _B, _C, _answer("a"), _answer("b"), _answer("c")], ["a", "b", "c"]),
+    "identical and different": (
+        [_A, _B, _call("d", "date")],
+        [_A, _B, _call("d", "date"), _answer("a"), _answer("b"), _answer("d")],
+        ["a", "b", "d"],
+    ),
+    "replay with the same id": ([_A], [_A, _answer("a"), _A, _answer("a")], ["a"]),
+    "replay of both twins": (
+        [_A, _B],
+        [_A, _B, _answer("a"), _answer("b"), _A, _B, _answer("a"), _answer("b")],
+        ["a", "b"],
+    ),
+    "replay with a new id and an answer": ([_A], [_A, _answer("a"), _B, _answer("b")], ["a", "b"]),
+    "replay with a new id and no answer": ([_A], [_A, _B, _answer("a")], ["a"]),
+    "only the repeat is answered": ([_B], [_A, _B, _answer("b")], ["b"]),
+}
+
+
+async def test_repeated_tool_calls_reach_the_provider_with_their_answers(tmp_path: Path) -> None:
+    issued: dict[str, list[str]] = {}
+    received: dict[str, object] = {}
+
+    async def provider(upstream: web.WebSocketResponse, request: dict) -> None:
+        name = request["instructions"]
+        previous = request.get("previous_response_id")
+        response_id = f"resp_{len(issued)}"
+        items = request["input"]
+        calls = [item["call_id"] for item in items if item.get("type") == "function_call"]
+        answers = [item["call_id"] for item in items if item.get("type") == "function_call_output"]
+        known = {*calls, *issued.get(previous, [])}
+        for problem, call_ids in (
+            ("No tool output found for function call", known - set(answers)),
+            ("No tool call found for function call output with call_id", set(answers) - known),
+        ):
+            if call_ids:
+                error = {"type": "invalid_request_error", "param": "input", "message": f"{problem} {min(call_ids)}."}
+                await upstream.send_json({"type": "error", "status": 400, "error": error})
+                return
+        output = _REPEATED_CALLS[name][0] if previous is None else []
+        issued[response_id] = [item["call_id"] for item in output]
+        if previous is not None:
+            received[name] = (sorted(calls), sorted(answers))
+        await _event(upstream, response_id, "in_progress")
+        for index, item in enumerate(output):
+            await upstream.send_json(
+                {
+                    "type": "response.output_item.done",
+                    "response_id": response_id,
+                    "output_index": index,
+                    "item": item,
+                }
+            )
+        await _event(upstream, response_id, "completed")
+
+    async with _bridge_fixture(tmp_path, provider) as (client, _):
+        delivered: dict[str, list[str]] = {}
+        for name, (_, history, _) in _REPEATED_CALLS.items():
+            user = {"role": "user", "content": [{"type": "input_text", "text": "Synthetic turn"}]}
+            for items in ([user], [user, *history]):
+                response = await client.post(
+                    "/backend-api/codex/responses",
+                    headers={"session_id": name, "User-Agent": "codex_cli_rs/0.101.0"},
+                    json={"model": _MODEL, "instructions": name, "input": items, "stream": True, "store": False},
+                )
+                if len(items) == 1:
+                    events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: {")]
+                    delivered[name] = [event["item"]["call_id"] for event in events if "item" in event]
+                elif "response.completed" not in response.text:
+                    received[name] = response.text
+    assert delivered == {name: [item["call_id"] for item in calls] for name, (calls, _, _) in _REPEATED_CALLS.items()}
+    assert received == {name: (kept, kept) for name, (_, _, kept) in _REPEATED_CALLS.items()}
