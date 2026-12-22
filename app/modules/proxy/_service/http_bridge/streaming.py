@@ -26,9 +26,6 @@ from app.core.clients.proxy import (
     filter_inbound_headers,
     push_stream_timeout_overrides,  # noqa: F401
 )
-from app.core.clients.proxy import codex_control_request as core_codex_control_request  # noqa: F401
-from app.core.clients.proxy import compact_responses as core_compact_responses  # noqa: F401
-from app.core.clients.proxy import transcribe_audio as core_transcribe_audio  # noqa: F401
 from app.core.errors import (
     openai_error,
     response_failed_event,
@@ -70,6 +67,7 @@ from app.modules.proxy._service.http_bridge.helpers import (
     _record_bridge_reattach,
     _trim_http_bridge_previous_response_input_items,
 )
+from app.modules.proxy._service.http_bridge.lane_order import is_notice_event, lane_is_busy
 from app.modules.proxy._service.http_bridge.service_stubs import (
     _build_rewritten_stream_response_failed_event,
     _codex_keepalive_frame,
@@ -1234,7 +1232,7 @@ class _HTTPBridgeStreamingMixin:
             if downstream_turn_state is not None:
                 await self._register_http_bridge_turn_state(session, downstream_turn_state)
             yielded_any = False
-            upstream_yielded = False
+            upstream_yielded = answer_started = False
             keepalive_sent = False
             keepalive_count = 0
             first_event_timeout = max(
@@ -1273,8 +1271,10 @@ class _HTTPBridgeStreamingMixin:
                     except asyncio.TimeoutError:
                         keepalive_count += 1
                         downstream_response_id = _websocket_downstream_response_id(request_state)
+                        if upstream_yielded and lane_is_busy(session.pending_requests, request_state):
+                            first_event_deadline = _service_time().monotonic() + first_event_timeout
                         has_first_event = (
-                            upstream_yielded
+                            answer_started
                             or request_state.response_id is not None
                             or request_state.response_event_count > 0
                         )
@@ -1330,8 +1330,6 @@ class _HTTPBridgeStreamingMixin:
                                 and request_state.previous_response_id is None
                                 and request_state.preferred_account_id is None
                                 and request_state.request_text
-                                and request_state.response_event_count == 0
-                                and not upstream_yielded
                             ):
                                 failed_account_id = session.account.id
                                 failover_retried = True
@@ -1524,6 +1522,7 @@ class _HTTPBridgeStreamingMixin:
                 yield event_block
                 yielded_any = True
                 upstream_yielded = True
+                answer_started = answer_started or not is_notice_event(block_event_type)
         finally:
             with anyio.CancelScope(shield=True):
                 await self._detach_http_bridge_request(session, request_state=request_state)
