@@ -9,7 +9,7 @@ from datetime import datetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.anthropic.pricing import DEFAULT_PRICING_MODELS
-from app.core.exceptions import TeamMemberOverCapError
+from app.core.exceptions import TeamMemberOverCapError, TeamModelNotAllowedError
 from app.core.openai.model_registry import get_model_registry
 from app.core.providers.anthropic import ANTHROPIC_PROVIDER_NAME
 from app.core.providers.anthropic_compat import ANTHROPIC_COMPAT_PROFILES, provider_name_for_anthropic_model
@@ -223,7 +223,16 @@ async def enforce_pool_share_gate(
     provider: str | None,
     contact_line: str,
 ) -> None:
+    target_provider = (provider.strip().lower() or None) if provider is not None else resolve_provider_for_model(model)
     windows = await member_pool_share_windows(session, member, now=now, model=model, provider=provider)
+    if target_provider is not None and not windows:
+        limit = effective_pool_share_percent(member, target_provider)
+        if limit is not None and limit < 100:
+            raise TeamModelNotAllowedError(
+                f"Shared-account quota tracking isn't available for {target_provider} yet, "
+                f"so your {limit:g}% share can't be enforced on it. {contact_line}",
+                code="team_pool_share_unmeasurable",
+            )
     for pool_window in windows:
         if pool_window.used_percent >= pool_window.limit_percent:
             reset_text = pool_window.reset_at.strftime("%a %H:%M UTC")
