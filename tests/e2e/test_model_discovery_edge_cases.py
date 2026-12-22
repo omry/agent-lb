@@ -24,6 +24,12 @@ from tests.e2e.test_model_discovery_guards import (
 pytestmark = pytest.mark.e2e
 
 
+@pytest.fixture(autouse=True)
+def _disable_account_pulse(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("AGENT_LB_ACCOUNT_PULSE_ENABLED", "false")
+    get_settings.cache_clear()
+
+
 @pytest.mark.asyncio
 async def test_gemini_invalid_key_skips_discovery_while_valid_key_discovers_and_generates(
     e2e_client: AsyncClient,
