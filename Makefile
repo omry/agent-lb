@@ -18,7 +18,7 @@ help:
 	  '  make guards                  OSS hygiene, 20 KB file-size cap, and test policy checks' \
 	  '  make architecture-check      proxy architecture fitness ratchets' \
 	  '  make test-floor              kept-floor pytest guards, same as CI' \
-	  '  make package                 build and verify sdist/wheel' \
+	  '  make package                 build sdist/wheel and test a clean install' \
 	  '  make startup-benchmark       record 5 isolated startup/ready samples' \
 	  '  make ci-fast                 lint/type/floor/package' \
 	  '  make ci                      full local CI gate'
@@ -76,6 +76,7 @@ package: frontend-build
 	rm -rf build dist *.egg-info
 	uv build
 	$(PYTHON_BIN) scripts/verify-wheel-assets.py
+	$(PYTHON_BIN) scripts/verify-wheel-install.py dist/*.whl
 
 .PHONY: docker
 docker:

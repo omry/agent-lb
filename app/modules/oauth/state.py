@@ -32,6 +32,7 @@ class OAuthState:
     probe_status_code: int | None = None
     state_token: str | None = None
     code_verifier: str | None = None
+    redirect_uri: str | None = None
     device_auth_id: str | None = None
     user_code: str | None = None
     interval_seconds: int | None = None

@@ -7,6 +7,7 @@ from app.core.providers import ANTHROPIC_PROVIDER_NAME, OPENAI_PROVIDER_NAME, no
 from app.core.routing_table import read_routing_table
 from app.core.utils.time import utcnow
 from app.db.models import AccountStatus
+from app.modules.accounts.health import OWNER_STALE_PROBLEM_CODES
 from app.modules.accounts.schemas import AccountSummary
 from app.modules.accounts.service import AccountsService
 from app.modules.accounts.subscription_status import CANCELED_SUBSCRIPTION_STATUS, normalize_subscription_status
@@ -50,9 +51,16 @@ class _Candidate:
     reset_at: datetime | None
 
 
-def is_pool_usable(summary: AccountSummary) -> bool:
+def is_owner_push_rejected(summary: AccountSummary) -> bool:
+    return any(problem.code == "owner_push_rejected" for problem in summary.problems)
 
-    if any(problem.code == "owner_stale" for problem in summary.problems):
+
+def is_owner_stale(summary: AccountSummary) -> bool:
+    return summary.owner_stale or any(problem.code in OWNER_STALE_PROBLEM_CODES for problem in summary.problems)
+
+
+def is_pool_usable(summary: AccountSummary) -> bool:
+    if is_owner_stale(summary):
         return False
     if normalize_subscription_status(summary.subscription.status if summary.subscription else None) == (
         CANCELED_SUBSCRIPTION_STATUS
@@ -125,17 +133,24 @@ def _auth_health(
     existing_reason: str | None = None,
 ) -> dict[str, object]:
     reauth_required = sum(1 for summary in summaries if summary.status == AccountStatus.REAUTH_REQUIRED.value)
+    owner_push_rejected = sum(1 for summary in summaries if is_owner_push_rejected(summary))
+    owner_stale = sum(1 for summary in summaries if is_owner_stale(summary) and not is_owner_push_rejected(summary))
     rate_limited = sum(1 for summary in summaries if summary.status in _LIMITED_STATUSES)
     reason = existing_reason
     if reason is None and eligible_accounts == 0 and summaries:
         if reauth_required > 0:
             reason = "reauth_required"
+        elif owner_push_rejected > 0:
+            reason = "owner_push_rejected"
+        elif owner_stale > 0:
+            reason = "owner_stale"
         elif rate_limited > 0:
             reason = "rate_limited"
     return {
         "reauth_required_accounts": reauth_required,
         "rate_limited_accounts": rate_limited,
-        "auth_healthy": len(summaries) > 0 and reauth_required == 0,
+        "auth_healthy": len(summaries) > 0
+        and (eligible_accounts > 0 or (reauth_required == 0 and owner_push_rejected == 0 and owner_stale == 0)),
         "unavailable_reason": reason,
     }
 

@@ -94,10 +94,11 @@ async def _service_circuit_breaker_context(
     *,
     settings: Settings | None = None,
     account_id: str | None = None,
+    search: bool = False,
 ) -> AsyncIterator[aiohttp.ClientResponse]:
 
     effective_settings = settings or get_settings()
-    cb = get_circuit_breaker_for_account(account_id, effective_settings) if account_id else None
+    cb = get_circuit_breaker_for_account(account_id, effective_settings, search=search) if account_id else None
     is_probe = False
     if cb is not None:
         try:

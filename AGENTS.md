@@ -15,6 +15,11 @@ Multi-provider AI account load balancer and proxy (Claude, Codex/ChatGPT, Gemini
 - `make migration-check` — SQLite Alembic upgrade/check (`make migration-check-postgres` for PostgreSQL)
 - `make test-e2e` — end-to-end suite with built frontend
 
+## Packaging and publishing
+- Run `make package` to build and test the wheel locally.
+- Follow [Publishing Agent LB](docs/publishing.md) for GitHub Actions dry runs, releases and recovery.
+- For a dry run, leave `publish` unchecked and report the run URL, version, commit and SHA-256 hashes. Only request a live release when explicitly authorized.
+
 ## Architecture
 - `app/main.py` — FastAPI entrypoint, lifespan, middleware, static dashboard mount
 - `app/core/` — load balancer (`balancer/`), upstream clients (`clients/`), auth, config, errors

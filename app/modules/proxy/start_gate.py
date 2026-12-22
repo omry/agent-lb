@@ -4,11 +4,11 @@ import logging
 import time
 from collections import OrderedDict
 from collections.abc import Mapping
-from datetime import datetime, timezone
 
 from app.core.anthropic.models import AnthropicMessageRequest
 from app.core.config.settings import get_settings
 from app.core.utils.client_session import CHILD_THREAD_PREFIX, get_caller_seat, get_client_session_id, get_thread_id
+from app.core.utils.time import format_reset_time
 from app.db.models import AccountStatus
 from app.db.session import get_background_session
 from app.modules.accounts.repository import AccountsRepository
@@ -56,7 +56,7 @@ async def held_start(headers: Mapping[str, str], payload: AnthropicMessageReques
         return None
     now = int(time.time())
     retry_at = retry_at if retry_at is not None and retry_at > now else now + _FALLBACK_WAIT_SECONDS
-    until = datetime.fromtimestamp(retry_at, tz=timezone.utc).strftime("%H:%MZ")
+    until = format_reset_time(retry_at)
     logger.info(
         "start_gate_held session=%s thread=%s seat=%s room=%.2f retry_at=%s",
         (session or "-")[:80],

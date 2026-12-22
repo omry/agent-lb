@@ -8,7 +8,8 @@ def _code_assist_generation_config(config: dict[str, Any]) -> dict[str, Any]:
     level = thinking.get("thinkingLevel") if isinstance(thinking, dict) else None
     if not isinstance(thinking, dict) or not isinstance(level, str):
         return config
-    return {**config, "thinkingConfig": {**thinking, "thinkingLevel": level.strip().upper()}}
+    cleaned = {key: value for key, value in thinking.items() if key != "thinkingBudget"}
+    return {**config, "thinkingConfig": {**cleaned, "thinkingLevel": level.strip().upper()}}
 
 
 def code_assist_request(request: dict[str, Any], *, model: str, project: str, user_prompt_id: str) -> dict[str, Any]:

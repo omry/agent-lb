@@ -18,6 +18,7 @@ from app.core.clients.oauth import (
 )
 from app.core.config.settings import get_settings
 from app.core.crypto import TokenEncryptor
+from app.core.exceptions import DashboardBadRequestError
 from app.core.providers import (
     GEMINI_PROVIDER_NAME,
     OPENAI_PROVIDER_NAME,
@@ -154,12 +155,14 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
             provider = get_provider(request.provider)
         except ProviderLookupError as exc:
             raise OAuthError("unsupported_provider", str(exc), 400) from exc
+        if request.callback_url is not None and (provider.name != OPENAI_PROVIDER_NAME or force_method == "device"):
+            raise DashboardBadRequestError("Callback URL overrides are only supported for OpenAI browser login.")
         expected = (
             await load_expected_account(self._accounts_repo, request.expected_account_id, provider.name)
             if request.expected_account_id is not None
             else None
         )
-        if not force_method and expected is None:
+        if not force_method and expected is None and request.callback_url is None:
             accounts = await self._accounts_repo.list_accounts()
             has_openai_account = any(
                 getattr(account, "provider", OPENAI_PROVIDER_NAME) == OPENAI_PROVIDER_NAME for account in accounts
@@ -233,6 +236,7 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
         flow = PROVIDER_OAUTH_FLOWS.get(provider.name)
         state_token = secrets.token_urlsafe(flow.state_token_bytes if flow is not None else 16)
         oauth_config = provider.oauth_config()
+        redirect_uri = request.callback_url or oauth_config.redirect_uri
         if flow is not None:
             authorization_url = flow.authorization_url(oauth_config, state=state_token, code_challenge=code_challenge)
         else:
@@ -242,7 +246,7 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
                 base_url=oauth_config.auth_base_url,
                 client_id=oauth_config.client_id,
                 originator=oauth_config.originator,
-                redirect_uri=oauth_config.redirect_uri,
+                redirect_uri=redirect_uri,
                 scope=oauth_config.scope,
                 extra_params=oauth_config.authorization_extra_params,
             )
@@ -253,6 +257,7 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
             provider=provider.name,
             state_token=state_token,
             code_verifier=code_verifier,
+            redirect_uri=redirect_uri,
             started_at=started,
             expires_at=started + OAUTH_FLOW_TTL_SECONDS,
             warmup_hours=request.warmup_hours,
@@ -274,7 +279,8 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
             flow_id=flow_id,
             method="browser",
             authorization_url=authorization_url,
-            callback_url=oauth_config.redirect_uri,
+            callback_url=redirect_uri,
+            interval_seconds=2,
             expected_account_id=request.expected_account_id,
         )
 
@@ -341,6 +347,7 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
         code: str,
         code_verifier: str,
         state: str | None = None,
+        redirect_uri: str | None = None,
     ) -> OAuthTokens:
         provider = get_provider(provider_name)
         oauth_config = provider.oauth_config()
@@ -351,7 +358,7 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
         return await exchange_authorization_code(
             code=code,
             code_verifier=code_verifier,
-            redirect_uri=oauth_config.redirect_uri,
+            redirect_uri=redirect_uri or oauth_config.redirect_uri,
             base_url=oauth_config.auth_base_url,
             client_id=oauth_config.client_id,
             route=route,

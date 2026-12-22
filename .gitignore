@@ -4,6 +4,7 @@ poc/
 
 # Python
 .venv/
+.nox/
 __pycache__/
 *.py[cod]
 .pytest_cache/

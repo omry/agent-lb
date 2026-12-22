@@ -5,6 +5,7 @@ from hashlib import sha256
 from typing import Any
 
 from app.core.utils.client_session import get_thread_id
+from app.modules.proxy.gemini_system_prefix import stabilize_system_text
 
 _TITLE_PREFIX = "You are a conversation title generator."
 _RATER_PREFIX = "You are a safety and security rater overseeing Jetski, an AI agent."
@@ -62,7 +63,7 @@ def _rater_anchor(text: str) -> str:
 
 
 def _auxiliary_key(model: str, body: dict[str, Any]) -> str | None:
-    system = _text(body.get("systemInstruction", body.get("system_instruction")))
+    system = stabilize_system_text(_text(body.get("systemInstruction", body.get("system_instruction"))))
     if system.startswith(_TITLE_PREFIX):
         return f"gemini:{model}:title:{_digest(system)}"
     contents = body.get("contents")
@@ -74,7 +75,7 @@ def _auxiliary_key(model: str, body: dict[str, Any]) -> str | None:
 
 
 def _first_turn(body: dict[str, Any]) -> str | None:
-    system = _text(body.get("systemInstruction", body.get("system_instruction")))
+    system = stabilize_system_text(_text(body.get("systemInstruction", body.get("system_instruction"))))
     contents = body.get("contents")
     turns = contents if isinstance(contents, list) else []
     first_user = next(
@@ -104,11 +105,11 @@ def _cascade_id(body: dict[str, Any]) -> str | None:
     return None
 
 
-def gemini_sticky_key(model: str, body: dict[str, Any]) -> str | None:
+def gemini_sticky_key(model: str, body: dict[str, Any], *, cascade_id: str | None = None) -> str | None:
     thread = get_thread_id()
     if thread:
         return f"gemini:{model}:thread:{_digest(thread)}"
-    cascade = _cascade_id(body)
+    cascade = (cascade_id.strip() if isinstance(cascade_id, str) and cascade_id.strip() else None) or _cascade_id(body)
     if cascade:
         return f"gemini:{model}:cascade:{_digest(cascade)}"
     session = body.get("sessionId", body.get("session_id"))

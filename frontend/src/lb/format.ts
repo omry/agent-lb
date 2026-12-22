@@ -11,15 +11,19 @@ export function duration(milliseconds: number) {
   return `${hours}h${mins ? ` ${mins}m` : ""}`;
 }
 export const clock = (value: string | number | Date) =>
-  new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false }).format(
-    date(value),
-  );
+  new Intl.DateTimeFormat("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+    timeZoneName: "short",
+  }).format(date(value));
 export const dayTime = (value: string | number | Date) =>
   new Intl.DateTimeFormat("en-GB", {
     weekday: "short",
     hour: "2-digit",
     minute: "2-digit",
     hour12: false,
+    timeZoneName: "short",
   }).format(date(value));
 export function compact(value: number) {
   const abs = Math.abs(value);

@@ -20,4 +20,13 @@ with zipfile.ZipFile(wheel) as zf:
 if not (has_index and has_js and has_css):
     raise SystemExit(f"frontend assets missing in wheel: index={has_index} js={has_js} css={has_css}")
 
-print(f"frontend assets verified in wheel: {wheel}")
+required_config = {
+    "config/additional_quota_registry.json",
+    "config/audit/openai_quota_weights.toml",
+    "config/audit/purpose_rules.toml",
+    "config/openrouter_wire_profile.json",
+}
+if missing := required_config - names:
+    raise SystemExit(f"configuration missing in wheel: {', '.join(sorted(missing))}")
+
+print(f"frontend assets and configuration verified in wheel: {wheel}")

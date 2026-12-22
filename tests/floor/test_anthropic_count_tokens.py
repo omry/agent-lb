@@ -243,3 +243,103 @@ async def test_glm_messages_selects_glm_account_and_upstream(async_client, monke
     assert log.provider == "glm"
     assert log.account_id == "glm-account"
     assert log.status == "success"
+
+
+@pytest.mark.asyncio
+async def test_fable_and_opus_strip_none_and_normalize_xhigh_effort(async_client, monkeypatch):
+    await _insert_account(
+        account_id="anthropic-account",
+        provider="anthropic",
+        access_token="anthropic-access",
+        email="claude@example.com",
+    )
+
+    captured_bodies: list[dict[str, Any]] = []
+
+    def fake_open_upstream_response(self, session, *, provider_name, headers, json_body):
+        del self, session, headers
+        assert provider_name == "anthropic"
+        captured_bodies.append(dict(json_body))
+        return _FakeResponseContext(_FakeResponse(200, ANTHROPIC_JSON_BYTES))
+
+    monkeypatch.setattr(
+        anthropic_proxy_module.AnthropicProxyService,
+        "_open_upstream_response",
+        fake_open_upstream_response,
+    )
+
+    cases = [
+        (
+            {
+                "model": "claude-fable-5-2",
+                "max_tokens": 32,
+                "messages": [{"role": "user", "content": "hi"}],
+                "output_config": {"effort": "none"},
+            },
+            None,
+            "none",
+        ),
+        (
+            {
+                "model": "claude-opus-5-5",
+                "max_tokens": 32,
+                "messages": [{"role": "user", "content": "hi"}],
+                "output_config": {"effort": "none", "format": {"type": "json_schema"}},
+            },
+            {"format": {"type": "json_schema"}},
+            "none",
+        ),
+        (
+            {
+                "model": "claude-fable-5-2",
+                "max_tokens": 32,
+                "messages": [{"role": "user", "content": "hi"}],
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": "xhigh"},
+            },
+            {"effort": "high"},
+            "high",
+        ),
+        (
+            {
+                "model": "claude-opus-5-5",
+                "max_tokens": 32,
+                "messages": [{"role": "user", "content": "hi"}],
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": "xhigh"},
+            },
+            {"effort": "high"},
+            "high",
+        ),
+        (
+            {
+                "model": "claude-sonnet-5-5",
+                "max_tokens": 32,
+                "messages": [{"role": "user", "content": "hi"}],
+                "thinking": {"type": "adaptive"},
+                "output_config": {"effort": "xhigh"},
+            },
+            {"effort": "xhigh"},
+            "xhigh",
+        ),
+    ]
+
+    for payload, expected_output_config, _ in cases:
+        response = await async_client.post(
+            "/v1/messages",
+            json=payload,
+            headers={
+                "anthropic-beta": "oauth-2025-04-20",
+                "user-agent": "claude-cli/2.1.210 (external, sdk-cli)",
+            },
+        )
+        assert response.status_code == 200
+
+    assert len(captured_bodies) == len(cases)
+    for body, (_, expected_output_config, _) in zip(captured_bodies, cases, strict=True):
+        assert body.get("output_config") == expected_output_config
+
+    async with SessionLocal() as session:
+        logs = list((await session.execute(select(RequestLog).order_by(RequestLog.id.asc()))).scalars())
+
+    assert [log.reasoning_effort for log in logs] == [expected for _, _, expected in cases]

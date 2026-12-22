@@ -10,7 +10,12 @@ import anyio
 
 from app.core.clients.failure_observation import UpstreamObservation
 from app.core.identity import RequestIdentity, attach_member, get_request_identity
-from app.core.utils.client_session import FACTORY_ATTRIBUTION, FactoryAttribution
+from app.core.utils.client_session import (
+    FACTORY_ATTRIBUTION,
+    FactoryAttribution,
+    RequestAttribution,
+    get_request_attribution,
+)
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.repo_bundle import ProxyRepoFactory
 from app.modules.request_logs.pending import track_request_log_task, wait_for_request_log
@@ -38,6 +43,7 @@ class WebSocketRequestLogState(Protocol):
     client_session_id: str | None
     factory_attribution: FactoryAttribution
     identity: RequestIdentity | None
+    request_attribution: RequestAttribution
     latency_first_token_ms: int | None
     model: str | None
     reasoning_effort: str | None
@@ -131,6 +137,7 @@ class _RequestLogMixin:
         useragent_group: str | None = None,
         identity: RequestIdentity | None = None,
         factory_attribution: FactoryAttribution | None = None,
+        request_attribution: RequestAttribution | None = None,
         response_model: str | None = None,
         stop_reason: str | None = None,
         stop_details_category: str | None = None,
@@ -142,6 +149,9 @@ class _RequestLogMixin:
                 factory_attribution=factory_attribution
                 if factory_attribution is not None
                 else FACTORY_ATTRIBUTION.get(),
+                request_attribution=request_attribution
+                if request_attribution is not None
+                else get_request_attribution(),
                 api_key_member_id=api_key.member_id if api_key else None,
                 account_id=account_id,
                 api_key_id=api_key.id if api_key else None,
@@ -229,6 +239,7 @@ class _RequestLogMixin:
         *,
         identity: RequestIdentity | None = None,
         factory_attribution: FactoryAttribution | None = None,
+        request_attribution: RequestAttribution | None = None,
         api_key_member_id: str | None = None,
         account_id: str | None,
         api_key_id: str | None,
@@ -276,6 +287,7 @@ class _RequestLogMixin:
                 await repos.request_logs.add_log(
                     identity=identity,
                     factory_attribution=factory_attribution,
+                    request_attribution=request_attribution,
                     account_id=account_id,
                     api_key_id=api_key_id,
                     session_id=_normalize_session_id(session_id),
@@ -341,6 +353,7 @@ class _RequestLogMixin:
         await self._write_request_log(
             identity=request_state.identity,
             factory_attribution=request_state.factory_attribution,
+            request_attribution=request_state.request_attribution,
             account_id=account_id,
             api_key=api_key,
             request_id=(request_state.response_id if terminal else None)

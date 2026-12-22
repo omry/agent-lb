@@ -32,6 +32,21 @@ def shape_strict_params(model: str, body: dict[str, Any]) -> dict[str, Any]:
         if field in shaped:
             shaped.pop(field)
             changes.append(f"dropped {field}")
+    if _DISABLED_THINKING_MODEL.match(name):
+        output_config = shaped.get("output_config")
+        if isinstance(output_config, dict):
+            raw_effort = output_config.get("effort")
+            effort_value = raw_effort.strip().lower() if isinstance(raw_effort, str) else None
+            if effort_value == "none":
+                cleaned_config = {key: value for key, value in output_config.items() if key != "effort"}
+                if cleaned_config:
+                    shaped["output_config"] = cleaned_config
+                else:
+                    shaped.pop("output_config", None)
+                changes.append("dropped effort=none")
+            elif effort_value == "xhigh":
+                shaped["output_config"] = {**output_config, "effort": "high"}
+                changes.append("effort xhigh to high")
     thinking = shaped.get("thinking")
     if isinstance(thinking, dict):
         if thinking.get("type") == "disabled" and _DISABLED_THINKING_MODEL.match(name):

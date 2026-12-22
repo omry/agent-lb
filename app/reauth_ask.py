@@ -13,7 +13,6 @@ from app.core.thread_delivery import send
 
 ASKER = "factory"
 ASK_GAP_S = 24 * 3600
-DASHBOARD = os.getenv("AGENT_LB_DASHBOARD_URL", "http://127.0.0.1:2455").rstrip("/")
 
 WHY = {
     "stuck:password": "it stopped at a password prompt",
@@ -35,15 +34,44 @@ WHY = {
 }
 
 
-def question(email: str, account_id: str, kind: str, profile: BrowserProfile) -> tuple[str, list[str]]:
+def _dashboard_url() -> str:
+    for var in ("AGENT_LB_REAUTH_ORIGIN", "AGENT_LB_DASHBOARD_URL"):
+        value = os.getenv(var, "").strip().rstrip("/")
+        if value.startswith("https://"):
+            return value
+    return os.getenv("AGENT_LB_DASHBOARD_URL", "http://127.0.0.1:2455").strip().rstrip("/")
+
+
+def _card_title(email: str) -> str:
+    title = f"Renew Claude session for {email}"
+    if len(title) <= 64:
+        return title
+    return f"Renew Claude: {email}"[:64]
+
+
+def owner_card(email: str, account_id: str, kind: str, profile: BrowserProfile) -> dict:
     window = profile_name(user_data_dir(profile)) or profile.label or email
-    lines = [
-        f"Sign in to Claude as {email}",
-        f"agent-lb could not renew this sign-in by itself: {WHY.get(kind, 'it stopped')}.",
-        f'Open {DASHBOARD}/reauth/{quote(account_id, safe="")} to sign in using the isolated server profile "{window}".',
-        "If Claude blocks the server IP, use the private sign-in instructions on that page.",
-    ]
-    return "\n".join(lines), ["Signed in on the server", "Used private sign-in"]
+    url = f"{_dashboard_url()}/reauth/{quote(account_id, safe='')}"
+    reason = WHY.get(kind, "it stopped")
+    return {
+        "title": _card_title(email),
+        "floor": "account",
+        "context": {
+            "why": f"Automatic Claude renewal stopped for {email}: {reason}.",
+            "blocks": f"Claude capacity for {email} stays paused until this session is renewed.",
+            "on_tap": f'Opens the isolated "{window}" profile page so you can renew the Claude session.',
+        },
+        "payload": {
+            "kind": "physical_step",
+            "physical_only": "account_settings",
+            "instruction": (
+                f'Open the isolated server profile "{window}" for {email} and complete the Claude account renewal. '
+                "If Claude blocks the server IP, follow the private renewal instructions on that page."
+            ),
+            "launch": {"label": "Open renewal page", "href": url},
+            "confirm_label": "Session renewed",
+        },
+    }
 
 
 def signin_lane() -> str | None:
@@ -64,13 +92,13 @@ def file_ask(entry: dict, email: str, account_id: str, kind: str, profile: Brows
     now = time.time()
     if hold := ask_hold(entry, kind, now):
         return hold
-    text, options = question(email, account_id, kind, profile)
+    card = owner_card(email, account_id, kind, profile)
     if dry_run:
         entry["askId"] = "dry-run"
         entry["askKind"] = kind
         where = f"floor account; lane {signin_lane() or 'none'}"
-        return "would file ask: " + text.splitlines()[0] + f" ({WHY.get(kind, kind)}; {where})"
-    landed = rails_ask.ask_owner(ASKER, text, options, floor="account", lane=signin_lane())
+        return f"would file ask: {card['title']} ({WHY.get(kind, kind)}; {where})"
+    landed = rails_ask.ask_owner(ASKER, floor="account", lane=signin_lane(), card=card)
     if not landed.get("landed"):
         return f"ask not filed: {landed.get('detail')}"
     entry["askId"] = landed["askId"]

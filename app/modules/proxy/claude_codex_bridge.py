@@ -16,8 +16,8 @@ from app.core.utils.sse import format_sse_event, parse_sse_data_json
 from app.modules.proxy.claude_codex_response import ClaudeStreamState, anthropic_error_payload
 from app.modules.proxy.claude_model_identity import correct_generated_model_identity, route_model_identity
 
-CCGPT_MODEL = "gpt-6.1-sol"
-CCGPT_WORKER_MODEL = "gpt-6.1-sol"
+CCGPT_MODEL = "gpt-6.2-sol"
+CCGPT_WORKER_MODEL = "gpt-6.2-sol"
 CCGPT_REASONING_EFFORT = "high"
 CCGPT_REASONING_EFFORTS = frozenset({"low", "medium", "high", "xhigh"})
 CCGPT_SERVICE_TIER = "priority"

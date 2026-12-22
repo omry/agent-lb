@@ -478,8 +478,16 @@ def _append_no_proxy(hosts: tuple[str, ...]) -> None:
 
 
 def _factory_header_overrides(argv: list[str]) -> list[str]:
-    tags = [(name, header) for name, header in (("FACTORY_PROJECT", "x-factory-project"),
-            ("FACTORY_JOB", "x-factory-job")) if os.environ.get(name)]
+    header_env_map = (
+        ("FACTORY_PROJECT", "x-factory-project"),
+        ("FACTORY_JOB", "x-factory-job"),
+        ("AGENT_LB_THREAD", "x-agent-lb-thread"),
+        ("AGENT_LB_INTENT", "x-agent-lb-intent"),
+        ("AGENT_LB_LANE", "x-agent-lb-lane"),
+        ("AGENT_LB_SEAT", "x-agent-lb-seat"),
+        ("AGENT_LB_JOB", "x-agent-lb-job"),
+    )
+    tags = [(name, header) for name, header in header_env_map if os.environ.get(name)]
     if not tags:
         return []
     config_path = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "config.toml"

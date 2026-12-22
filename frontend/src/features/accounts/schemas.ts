@@ -287,6 +287,11 @@ export const OauthStartRequestSchema = z.object({
   provider: AccountProviderSchema.default("openai"),
   forceMethod: z.string().optional(),
   expectedAccountId: z.string().min(1).max(200).optional(),
+  callbackUrl: z.string().max(2048).optional(),
+});
+
+export const OauthConfigResponseSchema = z.object({
+  callbackUrl: z.string(),
 });
 
 export const OauthStartResponseSchema = z.object({

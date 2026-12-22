@@ -4,20 +4,22 @@ import os
 import secrets
 import select
 import shutil
+import socket
 import struct
 import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 
 from app.core.browser_profiles import BrowserProfile, load_profiles
-from app.core.cdp_page import CdpError, CdpPage, devtools, page_targets
+from app.core.cdp_page import CdpError, CdpPage, close_browser, devtools, page_targets
 
 _START_PAGE = "data:text/html,<title>Account%20sign-in</title>"
+_SINGLETON_FILES = ("SingletonLock", "SingletonSocket", "SingletonCookie")
 
 
 class LaunchError(OSError):
@@ -32,6 +34,41 @@ class IsolatedBrowser:
 
 def _overlaps(path: Path, other: Path) -> bool:
     return path.is_relative_to(other) or other.is_relative_to(path)
+
+
+def _stale_singleton_pid(lock: Path) -> int | None:
+    if not lock.is_symlink():
+        return None
+    try:
+        target = os.readlink(lock)
+    except OSError:
+        return None
+    host, sep, pid_text = target.rpartition("-")
+    if sep != "-" or host != socket.gethostname() or not pid_text.isdigit():
+        return None
+    pid = int(pid_text)
+    if pid <= 0:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return pid
+    except OSError:
+        return None
+    return None
+
+
+def _cleanup_stale_singleton_locks(directory: Path) -> bool:
+    if _stale_singleton_pid(directory / "SingletonLock") is None:
+        return False
+    for name in _SINGLETON_FILES:
+        path = directory / name
+        if path.is_symlink() or path.exists():
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
+    return True
 
 
 def _reject_profile_aliases(directory: Path) -> None:
@@ -129,18 +166,40 @@ def chrome_argv(profile: BrowserProfile, url: str) -> list[str]:
 
 
 @contextmanager
-def managed_process(args: list[str], **options) -> Iterator[subprocess.Popen]:
+def managed_process(
+    args: list[str],
+    *,
+    before_terminate: Callable[[], None] | None = None,
+    after_exit: Callable[[], None] | None = None,
+    graceful_timeout: float = 3,
+    terminate_timeout: float = 5,
+    **options,
+) -> Iterator[subprocess.Popen]:
     process = subprocess.Popen(args, start_new_session=True, stderr=subprocess.DEVNULL, **options)
     try:
         yield process
     finally:
+        if process.poll() is None and before_terminate is not None:
+            try:
+                before_terminate()
+            except Exception:
+                pass
+            try:
+                process.wait(timeout=graceful_timeout)
+            except subprocess.TimeoutExpired:
+                pass
         if process.poll() is None:
             process.terminate()
             try:
-                process.wait(timeout=5)
+                process.wait(timeout=terminate_timeout)
             except subprocess.TimeoutExpired:
                 process.kill()
                 process.wait()
+        if after_exit is not None:
+            try:
+                after_exit()
+            except Exception:
+                pass
 
 
 def _xauthority(path: Path) -> None:
@@ -209,20 +268,34 @@ def isolated_browser(
     directory = registered_profile_dir(profile, provider)
     if expected_directory is not None and directory != expected_directory:
         raise LaunchError("registered profile changed before browser launch")
+    _cleanup_stale_singleton_locks(directory)
     if (directory / "SingletonLock").is_symlink() or (directory / "SingletonLock").exists():
         raise LaunchError("registered Chrome profile is already in use or has a lingering lock")
     _reject_profile_aliases(directory)
     port_file = directory / "DevToolsActivePort"
     previous = _cdp_identity(port_file)
+    active_cdp: list[tuple[int, str]] = []
+
+    def graceful_close() -> None:
+        identity = active_cdp[-1] if active_cdp else _cdp_identity(port_file)
+        if identity is not None and identity != previous:
+            close_browser(identity[0], identity[1])
+
+    def verify_lock_cleanup() -> None:
+        _cleanup_stale_singleton_locks(directory)
+
     with ExitStack() as stack:
         folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="agent-lb-reauth-")))
         env = _display(stack, folder)
         if registered_profile_dir(profile, provider) != directory:
             raise LaunchError("registered profile changed before browser launch")
+        _cleanup_stale_singleton_locks(directory)
         _reject_profile_aliases(directory)
         process = stack.enter_context(
             managed_process(
                 _chrome_argv(directory, _START_PAGE),
+                before_terminate=graceful_close,
+                after_exit=verify_lock_cleanup,
                 env=env,
                 stdout=subprocess.DEVNULL,
             )
@@ -237,6 +310,7 @@ def isolated_browser(
                 except CdpError:
                     actual = None
                 if actual == f"ws://127.0.0.1:{port}{endpoint}":
+                    active_cdp.append((port, endpoint))
                     yield IsolatedBrowser(port=port, env=env)
                     return
             time.sleep(0.1)

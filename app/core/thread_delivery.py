@@ -1,12 +1,37 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
 from pathlib import Path
+
+
+def _local_host() -> str:
+    return "studio" if sys.platform == "darwin" else socket.gethostname().split(".")[0]
+
+
+def _remote_record(host: str, agent: str) -> dict | None:
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", host):
+        return None
+    if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", agent):
+        return None
+    result = subprocess.run(
+        ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host,
+         f"cat ~/.agent-rails/agents/{agent}/agent.json"],
+        capture_output=True, text=True, timeout=15,
+    )
+    if result.returncode != 0 or not result.stdout.strip():
+        return None
+    try:
+        parsed = json.loads(result.stdout)
+    except ValueError:
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def _record(target: str) -> dict | None:
@@ -14,19 +39,12 @@ def _record(target: str) -> dict | None:
     record = json.loads(path.read_text()) if path.is_file() else None
     if target == "factory-office":
         binding = (record or {}).get("t3") or {}
-        office = binding.get("office")
-        if not office:
-            host = binding.get("host", "")
-            if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.-]*", host):
-                raise ValueError("factory has no valid main host for office lookup")
-            result = subprocess.run(
-                ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", host,
-                 'PATH="$HOME/.local/bin:$PATH" t3 agent list --json'],
-                capture_output=True, text=True, timeout=15, check=True,
-            )
-            office = next((home.get("office") for home in json.loads(result.stdout)["homes"]
-                           if home.get("handle") == "factory"), None)
-        office = office or {}
+        host = binding.get("host", "")
+        if host and host != _local_host():
+            remote = _remote_record(host, "factory")
+            if isinstance(remote, dict) and isinstance(remote.get("t3"), dict):
+                binding = remote["t3"]
+        office = binding.get("office") or {}
         thread = office.get("thread_id") or office.get("threadId")
         if not thread or not office.get("host") or thread == binding.get("thread_id"):
             raise ValueError("factory has no valid office binding")
@@ -34,9 +52,21 @@ def _record(target: str) -> dict | None:
     return record
 
 
+def _binding(record: dict | None) -> dict:
+    if not isinstance(record, dict):
+        return {}
+    t3 = record.get("t3")
+    if isinstance(t3, dict) and (t3.get("thread_id") or t3.get("threadId") or t3.get("host")):
+        return t3
+    successor = record.get("successor")
+    if isinstance(successor, dict) and (successor.get("thread_id") or successor.get("threadId") or successor.get("host")):
+        return successor
+    return {}
+
+
 def _thread_id(target: str, record: dict | None) -> str:
     if record is not None:
-        binding = record.get("t3") or {}
+        binding = _binding(record)
         ident = binding.get("thread_id") or binding.get("threadId")
         if not ident:
             raise ValueError(f"{target} has no T3 thread binding")
@@ -50,11 +80,32 @@ def thread_id(target: str) -> str:
     return _thread_id(target, _record(target))
 
 
+def _resolve_local_executable(executable: str) -> str:
+    if os.path.sep in executable or (os.path.altsep and os.path.altsep in executable):
+        return executable
+    found = shutil.which(executable)
+    if found:
+        return found
+    candidate = Path.home() / ".local/bin" / executable
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return str(candidate)
+    return executable
+
+
 def _on_agent_host(record: dict | None, command: list[str]) -> list[str]:
-    host = ((record or {}).get("t3") or {}).get("host")
-    local = "studio" if sys.platform == "darwin" else socket.gethostname().split(".")[0]
-    if host and host != local:
-        return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host, shlex.join(command)]
+    host = _binding(record).get("host")
+    if host and host != _local_host():
+        return [
+            "ssh",
+            "-o",
+            "BatchMode=yes",
+            "-o",
+            "ConnectTimeout=10",
+            host,
+            f'PATH="$HOME/.local/bin:$PATH" {shlex.join(command)}',
+        ]
+    if command:
+        return [_resolve_local_executable(command[0]), *command[1:]]
     return command
 
 
@@ -63,6 +114,7 @@ def on_agent_host(target: str, command: list[str]) -> list[str]:
 
 
 def send(target: str, message: str, timeout: int = 30, *, mode: str = "queue") -> subprocess.CompletedProcess:
+    _ = mode
     record = _record(target)
-    command = _on_agent_host(record, ["t3", "thread", "send", _thread_id(target, record), message, "--mode", mode])
+    command = _on_agent_host(record, ["t3", "thread", "send", _thread_id(target, record), message])
     return subprocess.run(command, capture_output=True, text=True, timeout=timeout)

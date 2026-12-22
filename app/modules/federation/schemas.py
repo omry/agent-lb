@@ -7,6 +7,28 @@ from pydantic import BaseModel, Field
 from app.modules.shared.schemas import DashboardModel
 
 
+class FederationMirrorUsageWindow(BaseModel):
+    window: str
+    used_percent: float
+    reset_at: int | None = None
+    window_minutes: int | None = None
+    recorded_at: datetime
+    credits_has: bool | None = None
+    credits_unlimited: bool | None = None
+    credits_balance: float | None = None
+
+
+class FederationMirrorAdditionalUsageWindow(BaseModel):
+    limit_name: str
+    metered_feature: str
+    quota_key: str | None = None
+    window: str
+    used_percent: float
+    reset_at: int | None = None
+    window_minutes: int | None = None
+    recorded_at: datetime
+
+
 class FederationMirrorAccount(BaseModel):
     account_id: str
     provider: str
@@ -20,6 +42,10 @@ class FederationMirrorAccount(BaseModel):
     owner_stale: bool = False
     subscription_status: str | None = None
     deactivation_reason: str | None = None
+    reset_at: int | None = None
+    blocked_at: int | None = None
+    usage_windows: list[FederationMirrorUsageWindow] = Field(default_factory=list)
+    additional_usage_windows: list[FederationMirrorAdditionalUsageWindow] = Field(default_factory=list)
 
 
 class FederationMirrorResponse(BaseModel):
@@ -127,12 +153,23 @@ class FederationAccountCounts(DashboardModel):
     owner_stale: int
 
 
+class FederationPushReceiverStatus(DashboardModel):
+    sync_state: str = "absent"
+    last_accepted_at: datetime | None = None
+    last_rejected_at: datetime | None = None
+    last_rejected_status: int | None = None
+    last_rejected_reason: str | None = None
+    last_rejected_detail: str | None = None
+    rejection_count: int = 0
+
+
 class FederationStatusResponse(DashboardModel):
     local_instance_id: str
     token_configured: bool
     peer_url: str | None = None
     mirror: FederationMirrorStatus
     usage_push: FederationUsagePushStatus
+    push_receiver: FederationPushReceiverStatus = Field(default_factory=FederationPushReceiverStatus)
     accounts: FederationAccountCounts
 
 

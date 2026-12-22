@@ -1,9 +1,8 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 
-from cryptography.fernet import InvalidToken
 from sqlalchemy import ColumnElement, delete, func, or_, select, update
 
 from app.core.crypto import TokenEncryptor
@@ -12,10 +11,21 @@ from app.core.utils.time import utcnow
 from app.db.account_state_models import AccountExchangeIntent
 from app.db.federation_models import AccountTransfer, AccountTransferDirection, AccountTransferState
 from app.db.models import Account, AccountStatus
+from app.modules.federation.mirror_quota import (
+    coerce_account_status,
+    expiry_from_ms,
+    has_empty_refresh,
+    load_mirror_quota_snapshots,
+    sync_mirror_quota_snapshots,
+)
 from app.modules.federation.owner_health import OWNER_STALE_AFTER
 from app.modules.federation.repository_transfers import FederationTransferRepository
 from app.modules.federation.repository_usage import FederationUsageRepository
-from app.modules.federation.schemas import FederationAuthPayload
+from app.modules.federation.schemas import (
+    FederationAuthPayload,
+    FederationMirrorAdditionalUsageWindow,
+    FederationMirrorUsageWindow,
+)
 
 LOCAL_ONLY_PROVIDERS = frozenset({GEMINI_PROVIDER_NAME})
 
@@ -42,6 +52,11 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
 
     async def list_federation_accounts(self) -> list[Account]:
         return list(await self._session.scalars(select(Account)))
+
+    async def load_mirror_quota_snapshots(
+        self, account_ids: list[str]
+    ) -> tuple[dict[str, list[FederationMirrorUsageWindow]], dict[str, list[FederationMirrorAdditionalUsageWindow]]]:
+        return await load_mirror_quota_snapshots(self._session, account_ids)
 
     async def release_for_checkout(
         self, account_id: str, taker_instance_id: str, *, local_instance_id: str, nonce: str
@@ -160,14 +175,14 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
                     provider=auth.provider,
                     email=auth.email,
                     alias=auth.alias,
-                    status=_coerce_account_status(auth.status),
+                    status=coerce_account_status(auth.status),
                     plan_type=auth.plan_type,
                     chatgpt_account_id=auth.chatgpt_account_id,
                     access_token_encrypted=encryptor.encrypt(auth.access_token),
                     refresh_token_encrypted=encryptor.encrypt(auth.refresh_token),
                     id_token_encrypted=encryptor.encrypt(auth.id_token) if auth.id_token else None,
                     last_refresh=utcnow(),
-                    access_expires_at=_expiry_from_ms(auth.expires_at_ms),
+                    access_expires_at=expiry_from_ms(auth.expires_at_ms),
                     owner_instance=local_instance_id,
                 )
                 self._session.add(account)
@@ -177,14 +192,14 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
                 account.provider = auth.provider
                 account.email = auth.email
                 account.alias = auth.alias
-                account.status = _coerce_account_status(auth.status)
+                account.status = coerce_account_status(auth.status)
                 account.plan_type = auth.plan_type
                 account.chatgpt_account_id = auth.chatgpt_account_id
                 account.access_token_encrypted = encryptor.encrypt(auth.access_token)
                 account.refresh_token_encrypted = encryptor.encrypt(auth.refresh_token)
                 account.id_token_encrypted = encryptor.encrypt(auth.id_token) if auth.id_token else None
                 account.last_refresh = utcnow()
-                account.access_expires_at = _expiry_from_ms(auth.expires_at_ms)
+                account.access_expires_at = expiry_from_ms(auth.expires_at_ms)
                 account.owner_instance = local_instance_id
             await self._session.commit()
         except BaseException:
@@ -208,12 +223,17 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
         expires_at_ms: int | None = None,
         subscription_status: str | None = None,
         deactivation_reason: str | None = None,
+        reset_at: int | None = None,
+        blocked_at: int | None = None,
+        usage_windows: list[FederationMirrorUsageWindow] | None = None,
+        additional_usage_windows: list[FederationMirrorAdditionalUsageWindow] | None = None,
     ) -> bool:
         subscription = {} if subscription_status is None else {"subscription_status": subscription_status}
+        clean_alias = (alias or "").strip() or None
 
         existing = await self._session.get(Account, account_id, with_for_update=True, populate_existing=True)
         if existing is not None:
-            if existing.owner_instance in (None, local_instance_id) or not _has_empty_refresh(existing, encryptor):
+            if existing.owner_instance in (None, local_instance_id) or not has_empty_refresh(existing, encryptor):
                 await self._session.rollback()
                 return False
             result = await self._session.execute(
@@ -227,16 +247,18 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
                 .values(
                     provider=provider,
                     email=email,
-                    alias=alias,
-                    status=_coerce_account_status(status),
+                    alias=clean_alias or existing.alias,
+                    status=coerce_account_status(status),
                     plan_type=plan_type,
                     chatgpt_account_id=chatgpt_account_id,
                     access_token_encrypted=encryptor.encrypt(access_token),
                     refresh_token_encrypted=encryptor.encrypt(""),
                     owner_instance=owner_instance_id,
                     deactivation_reason=deactivation_reason,
+                    reset_at=reset_at,
+                    blocked_at=blocked_at,
                     last_refresh=utcnow(),
-                    access_expires_at=_expiry_from_ms(expires_at_ms),
+                    access_expires_at=expiry_from_ms(expires_at_ms),
                     **subscription,
                 )
                 .returning(Account.id)
@@ -250,19 +272,30 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
                     id=account_id,
                     provider=provider,
                     email=email,
-                    alias=alias,
-                    status=_coerce_account_status(status),
+                    alias=clean_alias,
+                    status=coerce_account_status(status),
                     plan_type=plan_type,
                     chatgpt_account_id=chatgpt_account_id,
                     access_token_encrypted=encryptor.encrypt(access_token),
                     refresh_token_encrypted=encryptor.encrypt(""),
                     id_token_encrypted=None,
                     last_refresh=utcnow(),
-                    access_expires_at=_expiry_from_ms(expires_at_ms),
+                    access_expires_at=expiry_from_ms(expires_at_ms),
                     owner_instance=owner_instance_id,
                     deactivation_reason=deactivation_reason,
+                    reset_at=reset_at,
+                    blocked_at=blocked_at,
                     **subscription,
                 )
+            )
+            await self._session.flush()
+        if usage_windows or additional_usage_windows:
+            await sync_mirror_quota_snapshots(
+                self._session,
+                account_id=account_id,
+                provider=provider,
+                usage_windows=usage_windows or [],
+                additional_usage_windows=additional_usage_windows or [],
             )
         await self._session.commit()
         return True
@@ -288,7 +321,7 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
         candidates = await self._session.scalars(select(Account).where(*missing, *unleased).with_for_update())
         removed = False
         for account in candidates:
-            if not _has_empty_refresh(account, encryptor):
+            if not has_empty_refresh(account, encryptor):
                 continue
             result = await self._session.execute(
                 delete(Account)
@@ -387,7 +420,7 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
             account.refresh_token_encrypted = encryptor.encrypt(auth.refresh_token)
             account.id_token_encrypted = encryptor.encrypt(auth.id_token) if auth.id_token else None
             account.last_refresh = utcnow()
-            account.access_expires_at = _expiry_from_ms(auth.expires_at_ms)
+            account.access_expires_at = expiry_from_ms(auth.expires_at_ms)
             account.owner_instance = None
             transfer.state = AccountTransferState.SETTLED
             transfer.settled_at = utcnow()
@@ -398,20 +431,6 @@ class FederationRepository(FederationTransferRepository, FederationUsageReposito
             raise
 
 
-def _coerce_account_status(value: str) -> AccountStatus:
-    try:
-        return AccountStatus(value)
-    except ValueError:
-        return AccountStatus.ACTIVE
-
-
-def _has_empty_refresh(account: Account, encryptor: TokenEncryptor) -> bool:
-    try:
-        return encryptor.decrypt(account.refresh_token_encrypted) == ""
-    except (InvalidToken, UnicodeError):
-        return False
-
-
 def _without_custody_intents(*, open_transfers_only: bool) -> tuple[ColumnElement[bool], ColumnElement[bool]]:
     transfers = select(AccountTransfer.id).where(AccountTransfer.account_id == Account.id)
     if open_transfers_only:
@@ -420,11 +439,3 @@ def _without_custody_intents(*, open_transfers_only: bool) -> tuple[ColumnElemen
         )
     exchanges = select(AccountExchangeIntent.account_id).where(AccountExchangeIntent.account_id == Account.id)
     return ~transfers.exists(), ~exchanges.exists()
-
-
-def _expiry_from_ms(expires_at_ms: int | None) -> datetime | None:
-    return (
-        datetime.fromtimestamp(expires_at_ms / 1000, tz=timezone.utc).replace(tzinfo=None)
-        if expires_at_ms is not None
-        else None
-    )

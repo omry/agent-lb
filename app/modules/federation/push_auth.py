@@ -12,6 +12,7 @@ from fastapi import HTTPException, Request
 
 from app.core.config.settings import get_settings
 from app.core.request_locality import resolve_request_client_host
+from app.modules.federation.push_health import record_push_rejection
 
 logger = logging.getLogger(__name__)
 
@@ -79,10 +80,10 @@ async def resolve_tailscale_login(ip: str) -> str | None:
     now = time.monotonic()
     if cached is not None and cached[0] > now:
         return cached[1]
-    configured = get_settings().federation_tailscale_bin
-    if configured and Path(configured).resolve().name == "tailscale-whois-via-studio":
-        configured = None
-    binary = configured or next((str(path) for path in _TAILSCALE_BINARIES if path.is_file()), "tailscale")
+    binary = get_settings().federation_tailscale_bin or next(
+        (str(path) for path in _TAILSCALE_BINARIES if path.is_file()),
+        "tailscale",
+    )
     try:
         process = await asyncio.create_subprocess_exec(
             binary,
@@ -121,16 +122,35 @@ def match_source(login: str | None, sources: list[PushSource]) -> PushSource | N
 
 
 async def require_federation_push_source(request: Request) -> PushSource:
+    sources_path = get_settings().federation_push_sources_path
     ip = resolve_request_client_host(request)
     try:
         if ip is None or ip_address(ip).is_loopback:
             raise ValueError("No remote client IP")
     except ValueError as exc:
+        record_push_rejection(
+            sources_path,
+            status_code=403,
+            reason="no_remote_ip",
+            detail="Federation push source not allowed",
+        )
         raise HTTPException(status_code=403, detail="Federation push source not allowed") from exc
-    sources = load_push_sources(get_settings().federation_push_sources_path)
+    sources = load_push_sources(sources_path)
     if not sources:
+        record_push_rejection(
+            sources_path,
+            status_code=403,
+            reason="no_configured_sources",
+            detail="Federation push source not allowed",
+        )
         raise HTTPException(status_code=403, detail="Federation push source not allowed")
     source = match_source(await resolve_tailscale_login(ip), sources)
     if source is None:
+        record_push_rejection(
+            sources_path,
+            status_code=403,
+            reason="source_not_allowed",
+            detail="Federation push source not allowed",
+        )
         raise HTTPException(status_code=403, detail="Federation push source not allowed")
     return source

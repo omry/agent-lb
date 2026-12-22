@@ -51,6 +51,39 @@ class RequestLogAggregates:
         count, incomplete, uncached, creation, read = result.one()
         return int(count), int(incomplete), int(uncached), int(creation), int(read)
 
+    async def openai_cache_tokens_since(self, since: datetime, until: datetime) -> tuple[int, int, int, int, int]:
+        complete = and_(
+            RequestLog.input_tokens.is_not(None),
+            RequestLog.cached_input_tokens.is_not(None),
+        )
+        base_where = (
+            RequestLog.provider == "openai",
+            RequestLog.status == "success",
+            RequestLog.requested_at >= since,
+            RequestLog.requested_at <= until,
+            self._exclude_warmup_clause(),
+        )
+        result = await self._session.execute(
+            select(
+                func.count(),
+                func.coalesce(func.sum(case((complete, 0), else_=1)), 0),
+                func.coalesce(func.sum(case((complete, RequestLog.input_tokens), else_=0)), 0),
+                func.coalesce(func.sum(case((complete, RequestLog.cached_input_tokens), else_=0)), 0),
+            ).where(*base_where)
+        )
+        count, incomplete, input_tokens, cached_tokens = result.one()
+        session_key = func.coalesce(RequestLog.client_session_id, RequestLog.session_id)
+        hop_subquery = (
+            select(session_key)
+            .where(*base_where, session_key.is_not(None))
+            .group_by(session_key)
+            .having(func.count(func.distinct(RequestLog.account_id)) > 1)
+            .subquery()
+        )
+        hop_result = await self._session.execute(select(func.count()).select_from(hop_subquery))
+        seat_hop_sessions = hop_result.scalar_one()
+        return int(count), int(incomplete), int(input_tokens), int(cached_tokens), int(seat_hop_sessions)
+
     async def provider_tokens_since(self, provider: str, since: datetime) -> int:
         result = await self._session.execute(
             select(

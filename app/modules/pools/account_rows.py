@@ -9,6 +9,7 @@ from app.db.models import AccountStatus
 from app.modules.accounts.schemas import AccountSummary
 from app.modules.pools.cli_seats import read_seat_accounts
 from app.modules.pools.grok_weekly import grok_pool
+from app.modules.pools.pace_curve import CODEX_WEEKLY_FLOOR, excluded
 from app.modules.pools.schemas import PoolSummary
 from app.modules.pools.seat_schemas import SeatAccount, SeatAccountsResponse
 from app.modules.pools.service import is_pool_usable
@@ -50,11 +51,86 @@ def safe_id(raw: str, prefix: str) -> str:
     return raw if "@" not in raw else f"{prefix}-{hashlib.sha256(raw.encode()).hexdigest()[:12]}"
 
 
+def _email_local_part(email: str | None) -> str:
+    raw = (email or "").strip()
+    if not raw:
+        return ""
+    local = raw.split("@", 1)[0].strip()
+    return local if local and "@" not in local else ""
+
+
+def _email_domain_label(email: str | None) -> str:
+    raw = (email or "").strip()
+    if "@" not in raw:
+        return ""
+    domain = raw.split("@", 1)[1].strip()
+    if not domain or "@" in domain:
+        return ""
+    return domain.split(".", 1)[0].strip()
+
+
 def account_label(summary: AccountSummary) -> str:
     alias = (summary.alias or "").strip()
     if alias and "@" not in alias:
         return alias
+    local = _email_local_part(summary.email)
+    if local:
+        return local
     return f"{normalize_provider_name(summary.provider)} {safe_id(summary.account_id, 'acct')[-6:]}"
+
+
+def account_labels(summaries: list[AccountSummary]) -> dict[str, str]:
+    base_by_id = {summary.account_id: account_label(summary) for summary in summaries}
+    by_provider: dict[str, dict[str, list[AccountSummary]]] = {}
+    for summary in summaries:
+        provider = normalize_provider_name(summary.provider)
+        by_provider.setdefault(provider, {}).setdefault(base_by_id[summary.account_id].lower(), []).append(summary)
+    labels = dict(base_by_id)
+    for groups in by_provider.values():
+        taken = {
+            base_by_id[member.account_id].lower()
+            for members in groups.values()
+            if len(members) == 1
+            for member in members
+        }
+        for members in groups.values():
+            if len(members) < 2:
+                continue
+            workspace_parts = [
+                ws if ws and "@" not in ws else ""
+                for ws in ((member.workspace_label or "").strip() for member in members)
+            ]
+            workspace_candidates = [
+                f"{base_by_id[member.account_id]} ({part})" for member, part in zip(members, workspace_parts, strict=True)
+            ]
+            if (
+                all(workspace_parts)
+                and len({c.lower() for c in workspace_candidates}) == len(members)
+                and not ({c.lower() for c in workspace_candidates} & taken)
+            ):
+                for member, candidate in zip(members, workspace_candidates, strict=True):
+                    labels[member.account_id] = candidate
+                    taken.add(candidate.lower())
+                continue
+            domain_parts = [_email_domain_label(member.email) for member in members]
+            domain_candidates = [
+                f"{base_by_id[member.account_id]} ({part})" for member, part in zip(members, domain_parts, strict=True)
+            ]
+            if (
+                all(domain_parts)
+                and len({c.lower() for c in domain_candidates}) == len(members)
+                and not ({c.lower() for c in domain_candidates} & taken)
+            ):
+                for member, candidate in zip(members, domain_candidates, strict=True):
+                    labels[member.account_id] = candidate
+                    taken.add(candidate.lower())
+                continue
+            for member in members:
+                suffix = safe_id(member.account_id, "acct")[-6:]
+                candidate = f"{base_by_id[member.account_id]} ({suffix})"
+                labels[member.account_id] = candidate
+                taken.add(candidate.lower())
+    return labels
 
 
 def window_kind(minutes: int) -> str:
@@ -89,6 +165,23 @@ def headroom_usable(summary: AccountSummary) -> bool:
     return all(remaining is None or remaining > 0 for _, remaining, _ in quota_windows(summary))
 
 
+def codex_windows(summary: AccountSummary, now: datetime) -> tuple[float, datetime, float | None] | None:
+    observed = _utc(summary.quota_observed_at)
+    if observed is None or not timedelta() <= now - observed < STALE_AFTER:
+        return None
+    if not headroom_usable(summary) or excluded(summary):
+        return None
+    windows = {name: (value, reset) for name, value, reset in quota_windows(summary)}
+    weekly, reset = windows.get("weekly", (None, None))
+    if weekly is None or reset is None or reset <= now:
+        return None
+    return weekly, reset, windows.get("5h", (None, None))[0]
+
+
+def codex_fallback_eligible(weekly: float, five_hour: float | None) -> bool:
+    return weekly >= CODEX_WEEKLY_FLOOR and (five_hour is None or five_hour > 15.0)
+
+
 def _window(kind: str, remaining: float | None, reset: datetime | None, now: datetime) -> dict:
     reset = _utc(reset)
     return {
@@ -110,12 +203,12 @@ def _summary_windows(summary: AccountSummary, now: datetime) -> list[dict]:
     return windows
 
 
-def account_row(summary: AccountSummary, now: datetime) -> dict:
+def account_row(summary: AccountSummary, now: datetime, *, label: str | None = None) -> dict:
     provider = normalize_provider_name(summary.provider)
     observed = _utc(summary.quota_observed_at or summary.last_refresh_at)
     return {
         "id": safe_id(summary.account_id, "acct"),
-        "label": account_label(summary),
+        "label": account_label(summary) if label is None else label,
         "provider": provider,
         "pool": provider,
         "status": summary.status,
@@ -185,7 +278,8 @@ def build_rows(
     seats: SeatAccountsResponse | None = None,
     grok: PoolSummary | None = None,
 ) -> list[dict]:
-    rows = [account_row(summary, now) for summary in summaries]
+    labels = account_labels(summaries)
+    rows = [account_row(summary, now, label=labels[summary.account_id]) for summary in summaries]
     rows.extend(_seat_row(account, now) for account in (seats or read_seat_accounts(now=now)).accounts)
     grok = grok if grok is not None else grok_pool(now=now)
     if grok is not None:

@@ -4,9 +4,10 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import DateTime, Integer, String, and_, case, column, func, select, values
+from sqlalchemy import DateTime, Integer, String, and_, case, column, func, select, true, values
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.usage import capacity_for_plan
 from app.db.models import Account, AccountStatus, UsageHistory
 from app.db.request_models import ApiKey, ApiKeyAccountAssignment, RequestLog
 from app.modules.request_logs.edge_source import exclude_forwarded_edge_logs
@@ -63,7 +64,7 @@ def _cache_put(key: _CacheKey, value: tuple[float, list[PoolWindow]], now: float
 
 
 def _window_label(length: int) -> str:
-    return {300: "pool_5h", 10080: "pool_week"}.get(length, f"pool_{length}m")
+    return {300: "pool_5h", 10080: "pool_week", 43200: "pool_month"}.get(length, f"pool_{length}m")
 
 
 def _totals(row: tuple[object, ...] | None) -> _Totals:
@@ -127,46 +128,48 @@ async def _snapshots(session: AsyncSession, account_ids: set[str], now: datetime
     if not account_ids:
         return []
     snapshots: dict[tuple[str, int], _Snapshot] = {}
-    for window in ("primary", "secondary"):
-        latest_id = (
-            select(UsageHistory.id)
-            .where(
-                UsageHistory.account_id == Account.id,
-                func.coalesce(UsageHistory.window, "primary") == window,
-            )
-            .order_by(UsageHistory.recorded_at.desc(), UsageHistory.id.desc())
-            .limit(1)
-            .correlate(Account)
-            .scalar_subquery()
+    target_windows = (
+        values(column("name", String)).data([("primary",), ("secondary",), ("monthly",)]).cte("target_windows")
+    )
+    latest_id = (
+        select(UsageHistory.id)
+        .where(
+            UsageHistory.account_id == Account.id,
+            func.coalesce(UsageHistory.window, "primary") == target_windows.c.name,
         )
-        rows = (
-            (
-                await session.execute(
-                    select(UsageHistory)
-                    .join(Account, UsageHistory.account_id == Account.id)
-                    .where(Account.id.in_(account_ids), UsageHistory.id == latest_id)
-                )
-            )
-            .scalars()
-            .all()
+        .order_by(UsageHistory.recorded_at.desc(), UsageHistory.id.desc())
+        .limit(1)
+        .correlate(Account, target_windows)
+        .scalar_subquery()
+    )
+    rows = (
+        await session.execute(
+            select(UsageHistory, Account.provider, Account.plan_type)
+            .select_from(Account)
+            .join(target_windows, true())
+            .join(UsageHistory, UsageHistory.id == latest_id)
+            .where(Account.id.in_(account_ids))
         )
-        for row in rows:
-            length = row.window_minutes
-            reset = row.reset_at
-            if length is None or length <= 0 or reset is None:
-                continue
-            reset_at = datetime.fromtimestamp(reset, tz=timezone.utc).replace(tzinfo=None)
-            start = reset_at - timedelta(minutes=length)
-            current = reset_at > now and row.recorded_at.replace(tzinfo=None) >= start
+    ).all()
+    for row, provider, plan_type in rows:
+        if row.window == "monthly" and provider != "kimi" and capacity_for_plan(plan_type, "monthly") is None:
+            continue
+        length = row.window_minutes
+        reset = row.reset_at
+        if length is None or length <= 0 or reset is None:
+            continue
+        reset_at = datetime.fromtimestamp(reset, tz=timezone.utc).replace(tzinfo=None)
+        start = reset_at - timedelta(minutes=length)
+        current = reset_at > now and row.recorded_at.replace(tzinfo=None) >= start
 
-            rolled = reset_at <= now
-            if not current and not rolled:
-                continue
-            snapshot = _Snapshot(row.account_id, length, start, reset_at, row.used_percent, current)
-            key = (row.account_id, length)
-            previous = snapshots.get(key)
-            if previous is None or (snapshot.reset_at, snapshot.current) > (previous.reset_at, previous.current):
-                snapshots[key] = snapshot
+        rolled = reset_at <= now
+        if not current and not rolled:
+            continue
+        snapshot = _Snapshot(row.account_id, length, start, reset_at, row.used_percent, current)
+        key = (row.account_id, length)
+        previous = snapshots.get(key)
+        if previous is None or (snapshot.reset_at, snapshot.current) > (previous.reset_at, previous.current):
+            snapshots[key] = snapshot
     return list(snapshots.values())
 
 

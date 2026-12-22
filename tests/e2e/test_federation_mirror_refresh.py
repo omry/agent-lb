@@ -144,6 +144,7 @@ def test_mirror_nudge_prunes_deleted_accounts_without_losing_custody(tmp_path):
                     "VALUES ('lease', 'leased', 'fixture-nonce', 'checkout', 'primary', 'settled')"
                 )
                 warm_until = (expires + timedelta(hours=3)).isoformat(sep=" ")
+                edge_db.execute("UPDATE accounts SET alias = 'Pinned Mirror Alias' WHERE id = 'warm'")
                 primary_db.execute("UPDATE accounts SET warmup_until = ? WHERE id = 'warm'", (warm_until,))
                 primary_db.execute(
                     "UPDATE accounts SET status = 'active', subscription_status = 'active', access_expires_at = ? "
@@ -177,6 +178,7 @@ def test_mirror_nudge_prunes_deleted_accounts_without_losing_custody(tmp_path):
                     excludes={"deleted"},
                     deadline=nudge_started + 1,
                 )
+                assert accounts["warm"]["alias"] == "Pinned Mirror Alias"
                 assert accounts["stale"]["ownerStale"] is True
                 assert accounts["local"]["ownerStale"] is False
                 assert accounts["recovering"]["ownerStale"] is False

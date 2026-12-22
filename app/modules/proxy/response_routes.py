@@ -7,7 +7,7 @@ from pydantic import ValidationError
 from app.core.auth.dependencies import validate_proxy_api_key
 from app.core.config.settings import get_settings
 from app.core.errors import openai_error
-from app.core.exceptions import TeamMemberOverCapError, TeamMemberSuspendedError
+from app.core.exceptions import TeamMemberOverCapError, TeamMemberSuspendedError, TeamModelNotAllowedError
 from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.models import OpenAIResponseResult
 from app.core.openai.requests import ResponsesRequest
@@ -129,12 +129,12 @@ async def responses_websocket(
         return
     try:
         await check_member_gate(api_key, model=None, provider="openai")
-    except (TeamMemberOverCapError, TeamMemberSuspendedError) as exc:
+    except (TeamMemberOverCapError, TeamMemberSuspendedError, TeamModelNotAllowedError) as exc:
         await websocket.send_denial_response(
             JSONResponse(
                 status_code=exc.status_code,
                 content=openai_error(exc.code, exc.message, error_type=exc.error_type),
-                headers=exc.headers,
+                headers=getattr(exc, "headers", None),
             )
         )
         return
@@ -187,7 +187,7 @@ async def v1_responses(
             responses_payload,
             context,
             api_key,
-            codex_session_affinity=False,
+            codex_session_affinity=True,
             openai_cache_affinity=True,
             prefer_http_bridge=True,
         )
@@ -196,7 +196,7 @@ async def v1_responses(
         responses_payload,
         context,
         api_key,
-        codex_session_affinity=False,
+        codex_session_affinity=True,
         openai_cache_affinity=True,
         prefer_http_bridge=True,
     )
@@ -267,12 +267,12 @@ async def v1_responses_websocket(
         return
     try:
         await check_member_gate(api_key, model=None, provider="openai")
-    except (TeamMemberOverCapError, TeamMemberSuspendedError) as exc:
+    except (TeamMemberOverCapError, TeamMemberSuspendedError, TeamModelNotAllowedError) as exc:
         await websocket.send_denial_response(
             JSONResponse(
                 status_code=exc.status_code,
                 content=openai_error(exc.code, exc.message, error_type=exc.error_type),
-                headers=exc.headers,
+                headers=getattr(exc, "headers", None),
             )
         )
         return
@@ -283,7 +283,7 @@ async def v1_responses_websocket(
     await context.service.proxy_responses_websocket(
         websocket,
         forwarded_headers,
-        codex_session_affinity=False,
+        codex_session_affinity=True,
         openai_cache_affinity=True,
         api_key=api_key,
     )

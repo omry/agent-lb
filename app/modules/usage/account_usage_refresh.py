@@ -307,6 +307,7 @@ class UsageAccountRefresh(UsageAccountSync):
                 input_tokens=None,
                 output_tokens=None,
                 window="monthly",
+                recorded_at=refresh_started_at,
                 reset_at=reset_time(monthly.reset_at, monthly.reset_after_seconds, now_epoch),
                 window_minutes=minutes_of(monthly.limit_window_seconds),
                 credits_has=credits_has,

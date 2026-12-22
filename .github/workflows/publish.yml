@@ -1,0 +1,194 @@
+name: Publish to PyPI
+run-name: Agent LB ${{ inputs.version }} (${{ inputs.publish && 'publish' || 'dry run' }})
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Expected normalized Python version
+        required: true
+        type: string
+      commit:
+        description: Optional full commit SHA on the selected branch
+        type: string
+      publish:
+        description: Request approval to publish to PyPI and GitHub
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: agent-lb-publish-${{ inputs.version }}
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      prerelease: ${{ steps.plan.outputs.prerelease }}
+      manifest: ${{ steps.files.outputs.manifest }}
+      artifact: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Resolve the selected commit
+        id: source
+        env:
+          COMMIT: ${{ inputs.commit || github.sha }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [[ "$PUBLISH" == true && ( "$GITHUB_REPOSITORY" != rails-so/agent-lb || "$GITHUB_REF" != refs/heads/main ) ]]; then
+            echo "::error::Publish only from rails-so/agent-lb main"
+            exit 1
+          fi
+          [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$COMMIT" "$GITHUB_SHA"
+          git checkout --detach "$COMMIT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951
+        with:
+          enable-cache: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: "1.4.4"
+      - name: Check source versions and lockfile
+        id: plan
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          uv lock --check
+          uv run --no-project --with packaging==26.2 python scripts/release.py plan "$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Check release tags and PyPI availability
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: |
+          versions=$(uv run --no-project --with packaging==26.2 python scripts/release.py check-tags "$VERSION")
+          while IFS= read -r candidate; do
+            status=$(curl -sS --retry 2 --max-time 20 -o /dev/null -w '%{http_code}' "https://pypi.org/pypi/agent-lb/${candidate:?}/json")
+            if [[ "$status" != 404 ]]; then
+              echo "::error::Expected an unused PyPI version for agent-lb $candidate (404), got HTTP $status"
+              exit 1
+            fi
+          done <<< "$versions"
+      - name: Check release prerequisites
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          environment=$(gh api "repos/$GITHUB_REPOSITORY/environments/pypi-publish")
+          jq -e 'any(.protection_rules[]?; .type == "required_reviewers" and (.reviewers | length > 0)) and .deployment_branch_policy.protected_branches == false and .deployment_branch_policy.custom_branch_policies == true' <<< "$environment" >/dev/null ||
+            { echo "::error::Configure required reviewers and custom branch policies on pypi-publish"; exit 1; }
+          branch_policies=$(gh api "repos/$GITHUB_REPOSITORY/environments/pypi-publish/deployment-branch-policies")
+          jq -e '.branch_policies | length == 1 and .[0].name == "main" and .[0].type == "branch"' <<< "$branch_policies" >/dev/null ||
+            { echo "::error::Restrict pypi-publish to the main branch only"; exit 1; }
+          runs=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$COMMIT&branch=main&event=push&per_page=100")
+          jq -e --arg commit "$COMMIT" '[.[] | .workflow_runs[] | select(.event == "push" and .head_branch == "main" and .head_sha == $commit)] | max_by(.id) | .status == "completed" and .conclusion == "success"' <<< "$runs" >/dev/null ||
+            { echo "::error::A successful latest main push CI run is required on $COMMIT"; exit 1; }
+      - name: Build and test distributions
+        run: |
+          make package
+          uvx twine@7.0.0 check --strict dist/*
+      - name: Record the tested files
+        id: files
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          COMMIT: ${{ steps.source.outputs.commit }}
+        run: |
+          manifest=$(python scripts/release.py manifest "$VERSION")
+          echo "manifest=$manifest" >> "$GITHUB_OUTPUT"
+          {
+            echo "## agent-lb $VERSION"
+            echo "Commit: $COMMIT"
+            echo
+            echo '### SHA-256'
+            jq -r 'to_entries[] | "- `\(.key)`  `\(.value)`"' <<< "$manifest"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: bundle
+        with:
+          name: distributions-${{ github.run_attempt }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: prepare
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi-publish
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.artifact }}
+          path: dist
+          merge-multiple: true
+          digest-mismatch: error
+      - name: Check approved files
+        env:
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+        working-directory: dist
+        run: |
+          test "$(find . -mindepth 1 | wc -l)" -eq 2
+          jq -r 'to_entries[] | "\(.value)  \(.key)"' <<< "$MANIFEST" | sha256sum --check
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086
+
+  release:
+    needs: [prepare, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      COMMIT: ${{ needs.prepare.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Confirm PyPI filenames and SHA-256 hashes
+        env:
+          MANIFEST: ${{ needs.prepare.outputs.manifest }}
+        run: |
+          for attempt in {1..6}; do
+            if curl -fsS --max-time 15 "https://pypi.org/pypi/agent-lb/$VERSION/json" |
+              python3 scripts/release.py verify "$VERSION"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Could not verify PyPI. Preserve the artifacts and investigate before retrying."
+          exit 1
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
+        run: |
+          tag_ref=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" |
+            jq -r --arg ref "refs/tags/$TAG" '.[] | select(.ref == $ref) | .ref')
+          if [[ "$tag_ref" == "refs/tags/$TAG" ]]; then
+            existing_commit=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+            if [[ "$existing_commit" != "$COMMIT" ]]; then
+              echo "::error::Conflicting tag $TAG"
+              exit 1
+            fi
+          fi
+          gh release create "$TAG" --target "$COMMIT" --title "Agent LB $VERSION" \
+            --prerelease="$PRERELEASE" --notes "https://pypi.org/project/agent-lb/$VERSION/"

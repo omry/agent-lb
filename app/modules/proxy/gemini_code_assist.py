@@ -18,7 +18,7 @@ from app.core.clients.code_assist import (
 from app.core.clients.failure_observation import observe_text
 from app.core.clients.http import lease_http_session
 from app.core.config.settings import get_settings
-from app.core.providers.gemini_models import GEMINI_HYDROGEN_MODEL, GEMINI_NEON_MODEL
+from app.core.providers.gemini_models import GEMINI_HELIUM_MODEL, GEMINI_HYDROGEN_MODEL, GEMINI_NEON_MODEL
 from app.modules.accounts.gemini_project import remember_gemini_project
 from app.modules.proxy.gemini_code_assist_errors import upstream_error
 from app.modules.proxy.gemini_code_assist_wire import code_assist_request, gemini_chunk
@@ -72,17 +72,19 @@ def _parsed(text: str) -> object:
         raise GeminiUpstreamError(502, "Gemini Code Assist sent a malformed stream chunk.", kind="transient") from exc
 
 
-def _raise_stream_error(item: object) -> None:
+def _raise_stream_error(item: object, *, model: str | None = None) -> None:
     error = item.get("error") if isinstance(item, dict) else None
     if isinstance(error, dict):
         code = error.get("code")
         status = code if isinstance(code, int) and 400 <= code < 600 else 502
-        raise upstream_error(status, json.dumps(item).encode())
+        raise upstream_error(status, json.dumps(item).encode(), model=model)
 
 
 def resolve_upstream_model(call_model: str, effort: str, default_neon_model: str) -> str:
     if call_model == GEMINI_NEON_MODEL:
         return f"{default_neon_model}-{effort}"
+    if call_model == GEMINI_HELIUM_MODEL:
+        return f"{GEMINI_HELIUM_MODEL}-{effort}"
     if call_model == GEMINI_HYDROGEN_MODEL:
         return f"{GEMINI_HYDROGEN_MODEL}-{effort}"
     return call_model
@@ -121,10 +123,10 @@ class CodeAssistGeminiUpstream:
                         raw = await read_error_body(resp.content)
                         observe_text(raw.decode("utf-8", errors="replace"))
                         logger.warning("gemini_code_assist_failed path=%s status=%s", STREAM_PATH, resp.status)
-                        raise upstream_error(resp.status, raw)
+                        raise upstream_error(resp.status, raw, model=call.model)
                     answered = False
                     async for item in _sse_payloads(resp.content):
-                        _raise_stream_error(item)
+                        _raise_stream_error(item, model=call.model)
                         chunk = gemini_chunk(item)
                         if chunk is not None:
                             answered = True

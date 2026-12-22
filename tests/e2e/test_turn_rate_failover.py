@@ -14,11 +14,13 @@ import httpx
 import pytest
 from aiohttp import web
 
+from app.core.auth import generate_unique_account_id
+
 
 @pytest.mark.e2e
 @pytest.mark.asyncio
-@pytest.mark.parametrize("capacity", [False, True, "message_only"])
-async def test_turn_rate_limit_fails_over_http_bridge(tmp_path, capacity):
+@pytest.mark.parametrize("capacity, reserve", [(False, False), (True, False), ("message_only", False), (False, True)])
+async def test_turn_rate_limit_fails_over_http_bridge(tmp_path, capacity, reserve):
     attempts: list[str] = []
 
     async def responses(request):
@@ -107,6 +109,11 @@ async def test_turn_rate_limit_fails_over_http_bridge(tmp_path, capacity):
             "AGENT_LB_CONVERSATION_ARCHIVE_DIR": str(tmp_path / "archive"),
         }
     )
+    accounts = ("seat-normal-a", "seat-reserve") if reserve else ("fixture_turn_a", "fixture_turn_b")
+    if reserve:
+        env["AGENT_LB_POOL_RESERVE_ACCOUNT_IDS"] = generate_unique_account_id(
+            accounts[1], f"{accounts[1]}@example.invalid"
+        )
     seed = await asyncio.create_subprocess_exec(
         sys.executable,
         "-c",
@@ -153,7 +160,7 @@ async def test_turn_rate_limit_fails_over_http_bridge(tmp_path, capacity):
                     await asyncio.sleep(0.1)
                 else:
                     pytest.fail("isolated proxy never became ready")
-                for account in ("fixture_turn_a", "fixture_turn_b"):
+                for account in accounts:
                     payload = {
                         "email": f"{account}@example.invalid",
                         "exp": int(time.time()) + 3600,
@@ -187,6 +194,8 @@ async def test_turn_rate_limit_fails_over_http_bridge(tmp_path, capacity):
                 assert '"response.completed"' in response.text, response.text
                 assert "turn_rate_limit_exceeded" not in response.text
                 assert len(attempts) == 2 and attempts[0] != attempts[1], attempts
+                if reserve:
+                    assert attempts == list(accounts)
                 followup = await client.post(
                     "/backend-api/codex/responses",
                     headers={"session_id": "turn-rate-fixture", "User-Agent": "codex_cli_rs/0.101.0"},

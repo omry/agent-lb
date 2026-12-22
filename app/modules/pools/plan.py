@@ -237,7 +237,7 @@ def build_plan(response: PoolsResponse, table: dict, costs: list[dict]) -> dict[
         if level == "unlimited":
             ladders["review"] = [
                 {"id": "opus-every-piece", "model": "claude-opus-5-5", "harness": "Claude Code"},
-                {"id": "sol-claude-work", "model": "gpt-6.1-sol", "harness": "Codex CLI"},
+                {"id": "sol-claude-work", "model": "gpt-6.2-sol", "harness": "Codex CLI"},
             ]
         why = _WHY[level]
         if level == "budget" and head_pool != "cursor":

@@ -70,6 +70,13 @@ def _front(front_state: Path) -> dict:
         return {}
 
 
+def standby_busy(units: list[str], paths: Paths) -> bool:
+    if not any(unit.removesuffix(".service") == PRIMARY_UNIT for unit in units):
+        return False
+    state = _front(paths.root.parent / "state" / "front.json")
+    return state.get("preferred") == STANDBY_PORT or state.get("open_by_port", {}).get(str(STANDBY_PORT), 0) > 0
+
+
 def prefer(front_state: Path, port: int) -> bool:
     if not _wait(lambda: bool(_front(front_state).get("preferred_file")), FRONT_WAIT_S):
         return False

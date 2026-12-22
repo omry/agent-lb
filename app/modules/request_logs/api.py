@@ -47,6 +47,31 @@ async def anthropic_cache_summary(context: RequestLogsContext = Depends(get_requ
     }
 
 
+@router.get("/openai-cache-summary")
+async def openai_cache_summary(
+    window_minutes: int = Query(60, ge=1, le=10080),
+    context: RequestLogsContext = Depends(get_request_logs_context),
+) -> dict:
+    now = utcnow()
+    (
+        request_count,
+        incomplete_count,
+        input_tokens,
+        cached_input_tokens,
+        seat_hop_sessions,
+    ) = await context.repository.openai_cache_tokens_since(now - timedelta(minutes=window_minutes), now)
+    cache_hit_rate = round(cached_input_tokens / input_tokens, 4) if input_tokens > 0 else 0.0
+    return {
+        "window_minutes": window_minutes,
+        "request_count": request_count,
+        "incomplete_request_count": incomplete_count,
+        "input_tokens": input_tokens,
+        "cached_input_tokens": cached_input_tokens,
+        "cache_hit_rate": cache_hit_rate,
+        "seat_hop_sessions": seat_hop_sessions,
+    }
+
+
 @router.get("/http-status-summary")
 async def http_status_summary(
     window_minutes: int = Query(60, ge=1, le=1440),

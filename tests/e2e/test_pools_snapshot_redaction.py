@@ -72,24 +72,38 @@ def test_keyless_snapshot_is_redacted_and_agrees_with_headroom(tmp_path):
                         pytest.fail("Fixture service never became ready")
 
                     with psycopg.connect(autocommit=True) as db:
-                        for account, provider, status, alias, reason in (
-                            ("ok01", "anthropic", "active", "who@example.invalid", None),
-                            ("full01", "anthropic", "active", None, None),
-                            ("held01", "openai", "paused", None, "owner held@example.invalid paused it"),
-                            ("codex01", "openai", "active", None, None),
+                        now_naive = now.replace(tzinfo=None)
+                        for account, email, provider, status, alias, reason in (
+                            ("ok01", "ok01@example.invalid", "anthropic", "active", "who@example.invalid", None),
+                            ("full01", "full01@example.invalid", "anthropic", "active", None, None),
+                            ("aliased01", "aliased01@example.invalid", "anthropic", "active", "Primary Seat", None),
+                            ("blank01", "", "anthropic", "active", "   ", None),
+                            ("dup_a1", "shared.name@alpha.invalid", "openai", "active", None, None),
+                            ("dup_b1", "shared.name@beta.invalid", "openai", "active", None, None),
+                            ("same01", "same.user@gamma.invalid", "openai", "active", None, None),
+                            ("same02", "same.user@gamma.invalid", "openai", "active", None, None),
+                            (
+                                "held01",
+                                "held01@example.invalid",
+                                "openai",
+                                "paused",
+                                None,
+                                "owner held@example.invalid paused it",
+                            ),
+                            ("codex01", "codex01@example.invalid", "openai", "active", None, None),
                         ):
                             db.execute(
                                 """INSERT INTO accounts
                                    (id, email, alias, provider, plan_type, access_token_encrypted,
                                     refresh_token_encrypted, last_refresh, status, deactivation_reason)
                                    VALUES (%s, %s, %s, %s, 'pro', '', '', %s, %s, %s)""",
-                                (account, f"{account}@example.invalid", alias, provider, now, status, reason),
+                                (account, email, alias, provider, now_naive, status, reason),
                             )
-                        _reading(db, "ok01", "anthropic", "primary", 10, now, now - timedelta(days=30))
-                        _reading(db, "ok01", "anthropic", "secondary", 40, now, now + timedelta(days=3))
-                        _reading(db, "full01", "anthropic", "secondary", 100, now, now + timedelta(days=2))
-                        _reading(db, "codex01", "openai", "primary", 5, now, now + timedelta(hours=4))
-                        _reading(db, "codex01", "openai", "secondary", 20, now, now + timedelta(days=5))
+                        _reading(db, "ok01", "anthropic", "primary", 10, now_naive, now - timedelta(days=30))
+                        _reading(db, "ok01", "anthropic", "secondary", 40, now_naive, now + timedelta(days=3))
+                        _reading(db, "full01", "anthropic", "secondary", 100, now_naive, now + timedelta(days=2))
+                        _reading(db, "codex01", "openai", "primary", 5, now_naive, now + timedelta(hours=4))
+                        _reading(db, "codex01", "openai", "secondary", 20, now_naive, now + timedelta(days=5))
 
                     snapshot = client.get("/api/pools/headroom", params={"include": "accounts,neon"})
                     assert snapshot.status_code == 200, snapshot.text
@@ -112,8 +126,18 @@ def test_keyless_snapshot_is_redacted_and_agrees_with_headroom(tmp_path):
                         assert figures["usable"] == sum(1 for row in rows if row["pool"] == pool and row["usable"])
                     by_id = {row["id"]: row for row in rows}
                     assert by_id["ok01"]["usable"] is True
+                    assert by_id["ok01"]["label"] == "ok01"
                     assert by_id["full01"]["usable"] is False
+                    assert by_id["full01"]["label"] == "full01"
+                    assert by_id["aliased01"]["label"] == "Primary Seat"
+                    assert by_id["blank01"]["label"] == "anthropic lank01"
+                    assert by_id["dup_a1"]["label"] == "shared.name (alpha)"
+                    assert by_id["dup_b1"]["label"] == "shared.name (beta)"
+                    assert by_id["same01"]["label"] == "same.user (same01)"
+                    assert by_id["same02"]["label"] == "same.user (same02)"
                     assert by_id["held01"]["hold_reason"] == "owner [email] paused it"
+                    assert by_id["codex01"]["label"] == "codex01"
+                    assert [plan["account"] for plan in body["neon_pick"]["codex"]["plans"]] == ["codex01"]
                     assert by_id["ok01"]["windows"][0] == {
                         "kind": "5h",
                         "used_pct": 10.0,
