@@ -190,6 +190,7 @@ class _WebSocketMixin(
                     await release_current_account_lease()
                     account = None
 
+                prepared_request = None
                 text_data: str | None = None
                 bytes_data: bytes | None = None
                 request_state: _WebSocketRequestState | None = None
@@ -282,9 +283,9 @@ class _WebSocketMixin(
                     text_data = message.get("text")
                     bytes_data = message.get("bytes")
                     if text_data is None and bytes_data is not None:
-                        response_create_text = _websocket_response_create_text_from_bytes(bytes_data)
-                        if response_create_text is not None:
-                            text_data, bytes_data = response_create_text, None
+                        text_data = _websocket_response_create_text_from_bytes(bytes_data)
+                        if text_data is not None:
+                            bytes_data = None
 
                     if text_data is not None:
                         payload = _parse_websocket_payload(text_data)

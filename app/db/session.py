@@ -2,19 +2,19 @@ from __future__ import annotations
 
 import logging
 import os
-import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, AsyncIterator, Awaitable, Callable, Protocol, TypeVar
 
 import anyio
 from anyio import to_thread
-from sqlalchemy import event, text
-from sqlalchemy.engine import Engine
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.core.config.settings import get_settings
+from app.db.sqlite_dialect import sqlite_url
+from app.db.sqlite_pool import SQLiteBurstPool
 from app.db.sqlite_utils import SqliteIntegrityCheckMode, check_sqlite_integrity, sqlite_db_path_from_url
 
 if TYPE_CHECKING:
@@ -23,11 +23,6 @@ if TYPE_CHECKING:
 _settings = get_settings()
 
 logger = logging.getLogger(__name__)
-
-_SQLITE_BUSY_TIMEOUT_MS = 30_000
-_SQLITE_BUSY_TIMEOUT_SECONDS = _SQLITE_BUSY_TIMEOUT_MS / 1000
-_SQLITE_CACHE_SIZE_KIB = -65_536
-_SQLITE_MMAP_SIZE_BYTES = 268_435_456
 
 
 def _is_sqlite_url(url: str) -> bool:
@@ -75,42 +70,23 @@ def _database_max_overflow(*, background: bool) -> int:
     return _settings.database_max_overflow
 
 
-def _configure_sqlite_engine(engine: Engine, *, enable_wal: bool) -> None:
-    @event.listens_for(engine, "connect")
-    def _set_sqlite_pragmas(dbapi_connection: sqlite3.Connection, _: object) -> None:
-        cursor: sqlite3.Cursor = dbapi_connection.cursor()
-        try:
-            if enable_wal:
-                cursor.execute("PRAGMA journal_mode=WAL")
-            cursor.execute("PRAGMA synchronous=NORMAL")
-            cursor.execute("PRAGMA foreign_keys=ON")
-            cursor.execute(f"PRAGMA busy_timeout={_SQLITE_BUSY_TIMEOUT_MS}")
-            cursor.execute("PRAGMA temp_store=MEMORY")
-            cursor.execute(f"PRAGMA cache_size={_SQLITE_CACHE_SIZE_KIB}")
-            if enable_wal:
-                cursor.execute(f"PRAGMA mmap_size={_SQLITE_MMAP_SIZE_BYTES}")
-        finally:
-            cursor.close()
-
-
 if _is_sqlite_url(_settings.database_url):
     is_sqlite_memory = _is_sqlite_memory_url(_settings.database_url)
     if is_sqlite_memory:
         engine = create_async_engine(
-            _settings.database_url,
+            sqlite_url(_settings.database_url),
             echo=False,
-            connect_args={"timeout": _SQLITE_BUSY_TIMEOUT_SECONDS},
         )
     else:
         engine = create_async_engine(
-            _settings.database_url,
+            sqlite_url(_settings.database_url),
             echo=False,
+            poolclass=SQLiteBurstPool,
+            pool_use_lifo=True,
             pool_size=_settings.database_pool_size,
             max_overflow=_settings.database_max_overflow,
             pool_timeout=_settings.database_pool_timeout_seconds,
-            connect_args={"timeout": _SQLITE_BUSY_TIMEOUT_SECONDS},
         )
-    _configure_sqlite_engine(engine.sync_engine, enable_wal=not is_sqlite_memory)
 else:
     engine = create_async_engine(
         _settings.database_url,
@@ -209,14 +185,14 @@ def init_background_db(url: str | None = None) -> None:
             _background_session_factory = SessionLocal
             return
         _background_engine = create_async_engine(
-            db_url,
+            sqlite_url(db_url),
             echo=False,
+            poolclass=SQLiteBurstPool,
+            pool_use_lifo=True,
             pool_size=_database_pool_size(background=True),
             max_overflow=_database_max_overflow(background=True),
             pool_timeout=_settings.database_pool_timeout_seconds,
-            connect_args={"timeout": _SQLITE_BUSY_TIMEOUT_SECONDS},
         )
-        _configure_sqlite_engine(_background_engine.sync_engine, enable_wal=not is_sqlite_memory)
     elif (
         db_url == _settings.database_url
         and _settings.database_background_pool_size is None

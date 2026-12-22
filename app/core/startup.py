@@ -13,6 +13,8 @@ from typing import AsyncIterator, Callable
 
 logger = logging.getLogger(__name__)
 
+WEBSOCKET_BACKEND = "wsproto"
+
 startup_complete: bool = False
 _bridge_registration_complete: bool = False
 _bridge_durable_schema_ready: bool = False

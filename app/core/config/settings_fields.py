@@ -4,7 +4,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 from pydantic_settings import NoDecode, SettingsConfigDict
 
 from app.core.auth.dashboard_mode import DashboardAuthMode
@@ -35,14 +35,19 @@ class SettingsFields(GeminiSettingsFields):
 
     data_dir: Path = Field(default_factory=_default_home_dir)
     database_url: str = DEFAULT_DATABASE_URL
-    database_pool_size: int = Field(default=15, gt=0)
-    database_max_overflow: int = Field(default=10, ge=0)
+    database_pool_size: int = Field(
+        default_factory=lambda data: 8 if data["database_url"].startswith("sqlite") else 15, gt=0
+    )
+    database_max_overflow: int = Field(
+        default_factory=lambda data: 6 if data["database_url"].startswith("sqlite") else 10, ge=0
+    )
     database_background_pool_size: int | None = Field(default=None, gt=0)
     database_background_max_overflow: int | None = Field(default=None, ge=0)
     database_pool_timeout_seconds: float = Field(default=30.0, gt=0)
     database_pool_recycle_seconds: int = Field(default=1800, gt=0)
     database_migrate_on_startup: bool = True
     database_validate_schema_drift_on_startup: bool = False
+    database_sqlite_cache_mib: int = Field(default=1, gt=0, le=(2**31 - 1) // 1024)
     database_sqlite_pre_migrate_backup_enabled: bool = True
     database_sqlite_pre_migrate_backup_max_files: int = Field(default=5, ge=1)
     database_sqlite_startup_check_mode: Literal["quick", "full", "off"] = "quick"
@@ -359,3 +364,13 @@ class SettingsFields(GeminiSettingsFields):
 
     http_connector_limit: int = 1024
     http_connector_limit_per_host: int = 0
+
+    @model_validator(mode="after")
+    def _apply_sqlite_pool_defaults(self) -> "SettingsFields":
+        if self.database_url.startswith("sqlite"):
+            fields = self.model_fields_set
+            if fields.isdisjoint({"database_pool_size", "database_background_pool_size"}):
+                self.database_background_pool_size = 4
+            if fields.isdisjoint({"database_max_overflow", "database_background_max_overflow"}):
+                self.database_background_max_overflow = 8
+        return self
