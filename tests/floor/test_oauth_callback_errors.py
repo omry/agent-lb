@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import socket
 from dataclasses import dataclass, field
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import urlencode
 
 import pytest
 import pytest_asyncio
@@ -41,6 +42,8 @@ class OAuthVendor:
     authorized_browser: asyncio.Event = field(default_factory=asyncio.Event)
     allow_browser_reply: asyncio.Event = field(default_factory=asyncio.Event)
     code_challenge: str | None = None
+    scopes: list[str] = field(default_factory=list)
+    redirect_uri: str | None = None
 
     def credentials(self) -> web.Response:
         return web.json_response(
@@ -59,14 +62,28 @@ class OAuthVendor:
             }
         )
 
+    async def authorize(self, request: web.Request) -> web.Response:
+        self.code_challenge = request.query["code_challenge"]
+        self.scopes = request.query["scope"].split()
+        self.redirect_uri = request.query["redirect_uri"]
+        query = urlencode({"code": "browser-code", "state": request.query["state"]})
+        raise web.HTTPFound(f"{request.query['redirect_uri']}?{query}")
+
     async def browser_exchange(self, request: web.Request) -> web.Response:
         self.browser_calls += 1
         form = await request.post()
+        if self.redirect_uri is not None and form.get("redirect_uri") != self.redirect_uri:
+            return web.json_response({"error": "redirect_uri_mismatch"}, status=400)
         if form.get("code") != "browser-code" or pkce_challenge(str(form.get("code_verifier"))) != self.code_challenge:
             return web.json_response({"error": "invalid_grant"}, status=400)
         self.authorized_browser.set()
         await self.allow_browser_reply.wait()
-        return self.credentials()
+        response = self.credentials()
+        if "offline_access" not in self.scopes:
+            payload = json.loads(response.text)
+            payload.pop("refresh_token")
+            return web.json_response(payload)
+        return response
 
     async def device_start(self, _request: web.Request) -> web.Response:
         return web.json_response(
@@ -111,6 +128,7 @@ async def oauth_vendor(monkeypatch):
     upstream = web.Application()
     upstream.add_routes(
         [
+            web.get("/oauth/authorize", vendor.authorize),
             web.post("/oauth/token", vendor.browser_exchange),
             web.post("/v1/oauth/token", vendor.anthropic_exchange),
             web.post("/v1/messages", vendor.probe),
@@ -176,25 +194,43 @@ async def _refresh_marker(account_id: str) -> str:
 
 
 @pytest.mark.asyncio
-async def test_browser_callback_resumes_after_restart_and_claims_code_once(oauth_vendor, app_instance):
+@pytest.mark.parametrize(
+    "callback_url,legacy",
+    [(None, False), ("https://callback.example.invalid/auth/callback", False), (None, True)],
+)
+async def test_browser_callback_resumes_after_restart_and_claims_code_once(
+    oauth_vendor, app_instance, monkeypatch, callback_url, legacy
+):
     transport = ASGITransport(app=app_instance)
     async with AsyncClient(transport=transport, base_url="http://testserver") as client:
         async with app_instance.router.lifespan_context(app_instance):
             await _account()
             response = await client.post(
-                "/api/oauth/start", json={"forceMethod": "browser", "expectedAccountId": _ACCOUNT_ID}
+                "/api/oauth/start",
+                json={"forceMethod": "browser", "expectedAccountId": _ACCOUNT_ID, "callbackUrl": callback_url},
             )
             response.raise_for_status()
             browser = response.json()
             state = _oauth_state_token(browser["authorizationUrl"])
-            oauth_vendor.code_challenge = parse_qs(urlparse(browser["authorizationUrl"]).query)["code_challenge"][0]
+            async with AsyncClient() as browser_client:
+                authorized = await browser_client.get(browser["authorizationUrl"])
+                assert authorized.status_code == 302
             async with SessionLocal() as session:
                 stored = await session.get(OAuthFlow, browser["flowId"])
                 assert stored is not None
                 assert stored.expires_at - stored.started_at == 3600
                 assert stored.secrets_encrypted is not None
                 assert state.encode() not in stored.secrets_encrypted
+                if legacy:
+                    encryptor = TokenEncryptor()
+                    payload = json.loads(encryptor.decrypt(stored.secrets_encrypted))
+                    payload.pop("redirect_uri")
+                    stored.secrets_encrypted = encryptor.encrypt(json.dumps(payload))
+                    await session.commit()
         await stop_oauth_flows()
+        if not legacy:
+            monkeypatch.setenv("AGENT_LB_OAUTH_REDIRECT_URI", "http://localhost:9999/auth/callback")
+            get_settings.cache_clear()
         async with app_instance.router.lifespan_context(app_instance):
             assert (await _status(client, browser["flowId"]))["status"] == "pending"
             body = {"flowId": browser["flowId"], "callbackUrl": f"browser-code#{state}"}
@@ -313,3 +349,64 @@ async def test_invalid_state_and_expired_callback_do_not_consume_live_flow(oauth
     assert "expired" in expired.json()["errorMessage"]
     assert oauth_vendor.browser_calls == 0
     assert (await _status(async_client, second["flowId"]))["status"] == "pending"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("callback", ["browser", "manual"])
+@pytest.mark.parametrize("scope", [None, "openid email custom_scope", "openid email offline_access"])
+@pytest.mark.parametrize("override", [False, True])
+async def test_openai_pkce_retains_refresh_token(oauth_vendor, async_client, monkeypatch, callback, scope, override):
+    if scope is not None:
+        monkeypatch.setenv("AGENT_LB_OAUTH_SCOPE", scope)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        callback_port = listener.getsockname()[1]
+    monkeypatch.setenv("AGENT_LB_OAUTH_CALLBACK_PORT", str(callback_port))
+    monkeypatch.setenv("AGENT_LB_OAUTH_REDIRECT_URI", f"http://127.0.0.1:{callback_port}/auth/callback")
+    get_settings.cache_clear()
+    await _account()
+    oauth_vendor.allow_browser_reply.set()
+    response = await async_client.post(
+        "/api/oauth/start",
+        json={
+            "forceMethod": "browser",
+            "provider": "openai",
+            "expectedAccountId": _ACCOUNT_ID,
+            "callbackUrl": f"http://localhost:{callback_port}/callback" if override else None,
+        },
+    )
+    response.raise_for_status()
+    flow = response.json()
+    assert flow["callbackUrl"] == (
+        f"http://localhost:{callback_port}/callback" if override else f"http://127.0.0.1:{callback_port}/auth/callback"
+    )
+    async with AsyncClient() as browser_client:
+        authorization = await browser_client.get(flow["authorizationUrl"])
+        assert authorization.status_code == 302
+        callback_url = authorization.headers["location"]
+        if callback == "browser":
+            completed = await browser_client.get(callback_url)
+            completed.raise_for_status()
+        else:
+            completed = await async_client.post(
+                "/api/oauth/manual-callback", json={"flowId": flow["flowId"], "callbackUrl": callback_url}
+            )
+            completed.raise_for_status()
+    result = await _status(async_client, flow["flowId"])
+    assert result == {"status": "success", "errorMessage": None, "probeStatusCode": 503}
+    assert oauth_vendor.scopes.count("offline_access") == 1
+    expected = (scope or "openid profile email").split()
+    assert set(oauth_vendor.scopes) == set(expected) | {"offline_access"}
+    assert oauth_vendor.browser_calls == oauth_vendor.probe_calls == 1
+    assert await _refresh_marker(_ACCOUNT_ID) == "fixture-refresh"
+    assert await _refresh_marker("same-email-other-workspace") == "old-refresh"
+
+
+@pytest.mark.asyncio
+async def test_new_browser_login_advertises_status_polling(oauth_vendor, async_client):
+    response = await async_client.post("/api/oauth/start", json={"forceMethod": "browser", "provider": "openai"})
+    response.raise_for_status()
+    flow = response.json()
+    assert flow["expectedAccountId"] is None
+    assert flow["intervalSeconds"] == 2
+    assert (await _status(async_client, flow["flowId"]))["status"] == "pending"

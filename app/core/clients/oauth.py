@@ -84,7 +84,7 @@ def build_authorization_url(
 ) -> str:
     settings = get_settings()
     auth_base = (base_url or settings.auth_base_url).rstrip("/")
-    authorization_scope = scope or _ensure_offline_access(settings.oauth_scope)
+    authorization_scope = _ensure_offline_access(scope or settings.oauth_scope)
     params = {
         "response_type": "code",
         "client_id": client_id or settings.oauth_client_id,
