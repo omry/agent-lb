@@ -4,9 +4,10 @@ import asyncio
 import base64
 import json
 import logging
+import shutil
 import subprocess
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from urllib.parse import urlencode
 
@@ -20,6 +21,9 @@ from app.core.clients.oauth import OAuthError, OAuthTokens
 from app.core.config.settings import get_settings
 
 logger = logging.getLogger(__name__)
+
+ANTIGRAVITY_CLIENT_ID = "1071006060591-tmhssin2h21lcre235vtolojh4g403ep.apps.googleusercontent.com"
+ANTIGRAVITY_CLIENT_SECRET = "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"
 
 GOOGLE_OAUTH_ERROR_CODES = frozenset(
     {
@@ -37,7 +41,7 @@ GOOGLE_OAUTH_ERROR_CODES = frozenset(
 @dataclass(frozen=True, slots=True)
 class GoogleClientCredentials:
     client_id: str
-    client_secret: str
+    client_secret: str = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,23 +65,46 @@ def _agent_secret(name: str) -> str:
     try:
         found = subprocess.run(["agent-secret", "get", name], capture_output=True, text=True, timeout=20, check=True)
     except (OSError, subprocess.SubprocessError) as exc:
-        raise OAuthError("gemini_client_unavailable", f"agent-secret {name} could not be read", 500) from exc
+        raise OAuthError("gemini_client_unavailable", _client_setup_message(name), 500) from exc
     value = found.stdout.strip()
     if not value:
-        raise OAuthError("gemini_client_unavailable", f"agent-secret {name} is empty", 500)
+        raise OAuthError("gemini_client_unavailable", _client_setup_message(name), 500)
     return value
 
 
-def google_client_id() -> str:
-    return _agent_secret(get_settings().gemini_oauth_client_id_secret_name)
+def _client_setup_message(name: str) -> str:
+    return (
+        "Configure both AGENT_LB_GEMINI_OAUTH_CLIENT_ID and AGENT_LB_GEMINI_OAUTH_CLIENT_SECRET "
+        f"for Gemini sign-in, or make agent-secret {name} available to the server. "
+        "To choose the bundled application explicitly, set both overrides to the "
+        "ANTIGRAVITY_CLIENT_ID and ANTIGRAVITY_CLIENT_SECRET values in "
+        "app/core/clients/google_oauth.py."
+    )
 
 
 def google_client_credentials() -> GoogleClientCredentials:
     settings = get_settings()
-    return GoogleClientCredentials(
-        client_id=_agent_secret(settings.gemini_oauth_client_id_secret_name),
-        client_secret=_agent_secret(settings.gemini_oauth_client_secret_name),
-    )
+    if settings.gemini_oauth_client_id is not None or settings.gemini_oauth_client_secret is not None:
+        client_id = (settings.gemini_oauth_client_id or "").strip()
+        client_secret = (
+            settings.gemini_oauth_client_secret.get_secret_value().strip()
+            if settings.gemini_oauth_client_secret is not None
+            else ""
+        )
+        if not client_id or not client_secret:
+            raise OAuthError(
+                "gemini_client_unavailable",
+                "Configure both AGENT_LB_GEMINI_OAUTH_CLIENT_ID and AGENT_LB_GEMINI_OAUTH_CLIENT_SECRET "
+                "with non-empty values for Gemini sign-in.",
+                500,
+            )
+        return GoogleClientCredentials(client_id=client_id, client_secret=client_secret)
+    if shutil.which("agent-secret") is not None:
+        return GoogleClientCredentials(
+            client_id=_agent_secret(settings.gemini_oauth_client_id_secret_name),
+            client_secret=_agent_secret(settings.gemini_oauth_client_secret_name),
+        )
+    return GoogleClientCredentials(client_id=ANTIGRAVITY_CLIENT_ID, client_secret=ANTIGRAVITY_CLIENT_SECRET)
 
 
 def google_identity(id_token: str | None) -> GoogleIdentity:

@@ -5,6 +5,7 @@ import logging
 import secrets
 import time
 from contextlib import AbstractAsyncContextManager
+from dataclasses import replace
 from typing import Callable
 
 from app.core.auth.api_key_cache import get_api_key_cache
@@ -155,8 +156,10 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
             provider = get_provider(request.provider)
         except ProviderLookupError as exc:
             raise OAuthError("unsupported_provider", str(exc), 400) from exc
-        if request.callback_url is not None and (provider.name != OPENAI_PROVIDER_NAME or force_method == "device"):
-            raise DashboardBadRequestError("Callback URL overrides are only supported for OpenAI browser login.")
+        if request.callback_url is not None and (
+            provider.name not in {OPENAI_PROVIDER_NAME, GEMINI_PROVIDER_NAME} or force_method == "device"
+        ):
+            raise DashboardBadRequestError("Callback URL overrides are only supported for OpenAI and Gemini browser login.")
         expected = (
             await load_expected_account(self._accounts_repo, request.expected_account_id, provider.name)
             if request.expected_account_id is not None
@@ -237,6 +240,7 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
         state_token = secrets.token_urlsafe(flow.state_token_bytes if flow is not None else 16)
         oauth_config = provider.oauth_config()
         redirect_uri = request.callback_url or oauth_config.redirect_uri
+        oauth_config = replace(oauth_config, redirect_uri=redirect_uri)
         if flow is not None:
             authorization_url = flow.authorization_url(oauth_config, state=state_token, code_challenge=code_challenge)
         else:
@@ -351,6 +355,7 @@ class OauthService(OAuthCallbackHandlers, DeviceOAuthHandlers):
     ) -> OAuthTokens:
         provider = get_provider(provider_name)
         oauth_config = provider.oauth_config()
+        oauth_config = replace(oauth_config, redirect_uri=redirect_uri or oauth_config.redirect_uri)
         flow = PROVIDER_OAUTH_FLOWS.get(provider.name)
         if flow is not None:
             return await flow.exchange_code(oauth_config, code=code, code_verifier=code_verifier, state=state)
