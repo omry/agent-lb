@@ -55,13 +55,44 @@ Individual targets:
 | Command | Purpose |
 | :--- | :--- |
 | `make lint` | `ruff check`, proxy architecture check, frontend `oxlint` + `bun run typecheck` |
-| `make guards` | OSS hygiene scan, 20 KB file-size cap, and test-policy guard |
+| `make guards` | OSS hygiene scan, 20 KB file-size cap, test policy and news fragments |
 | `make architecture-check` | Proxy `_service/` module boundary ratchets |
 | `make migration-check` | Clean-room SQLite Alembic `upgrade head` and drift check |
 | `make test-floor` | Floor test suite (`tests/floor`) |
 | `make test-e2e` | Frontend build + end-to-end tests (`tests/e2e`) |
 | `make package` | Build the dashboard, sdist and wheel, then test a clean wheel installation |
 | `make ci-doctor` | Verify local CI prerequisites (Linux- and macOS-aware) |
+
+## News fragments
+
+Add a [Towncrier](https://towncrier.readthedocs.io/) fragment for each
+**non-trivial user-facing change**. Include changes that affect operators,
+such as new defaults or removed settings. Skip internal refactors, CI changes,
+test-only changes and typo fixes. Reviewers decide whether a note is needed.
+CI checks the files that are present.
+
+1. Create `news/<number>.<category>` using the issue or PR number. Use
+   `+short-name` in place of the number if neither exists. For another note
+   with the same number and category, append `.1`, then `.2`, and so on.
+2. Choose `api_change` for breaking changes or deprecations, `config` for
+   settings, or `feature`, `bugfix`, `performance` or `docs`.
+3. Write one line of Markdown describing the effect on users and any action
+   they need to take. Towncrier adds the bullet and issue link.
+
+For example, `news/123.bugfix` could contain the following line.
+
+> Show completed browser sign-ins in the dashboard without a manual refresh.
+
+Validate the fragments and preview the next entry without changing files.
+
+```sh
+python3 scripts/news.py check
+uv run --frozen towncrier build --draft --version Unreleased
+```
+
+Commit the fragment with the change. [Release preparation](docs/publishing.md#prepare-the-version)
+updates [NEWS.md](NEWS.md). Until the stable release, keep each fragment
+accurate about the net change since the previous stable version.
 
 ## Packaging
 

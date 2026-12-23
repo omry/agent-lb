@@ -15,7 +15,7 @@ help:
 	@printf '%s\n' \
 	  'Common targets:' \
 	  '  make lint                    native ruff, oxlint, typecheck, and architecture checks' \
-	  '  make guards                  OSS hygiene, 20 KB file-size cap, and test policy checks' \
+	  '  make guards                  OSS hygiene, 20 KB file-size cap, test policy and news fragments' \
 	  '  make architecture-check      proxy architecture fitness ratchets' \
 	  '  make test-floor              kept-floor pytest guards, same as CI' \
 	  '  make package                 build sdist/wheel and test a clean install' \
@@ -35,6 +35,7 @@ lint:
 	$(PYTHON_BIN) scripts/lint.py --changed
 
 guards:
+	$(PYTHON_BIN) scripts/news.py check
 	$(PYTHON_BIN) scripts/check_oss_hygiene.py --all
 	$(PYTHON_BIN) scripts/check_file_size.py --all
 	$(PYTHON_BIN) scripts/check_test_policy.py

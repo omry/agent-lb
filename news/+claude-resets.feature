@@ -1,0 +1,1 @@
+Redeem a Claude reset manually before reaching 95% weekly usage. For a federated account, use `overrideOwnership: true` only with the owner’s consent. The automatic pool reset timer still selects accounts at 95% usage or higher.

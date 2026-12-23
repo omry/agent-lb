@@ -1,0 +1,1 @@
+Enforce monthly pool shares for Kimi. Reject requests when a provider cannot report usage for a team member with a share below 100%.

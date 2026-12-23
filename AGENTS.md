@@ -15,6 +15,10 @@ Multi-provider AI account load balancer and proxy (Claude, Codex/ChatGPT, Gemini
 - `make migration-check` — SQLite Alembic upgrade/check (`make migration-check-postgres` for PostgreSQL)
 - `make test-e2e` — end-to-end suite with built frontend
 
+## News fragments
+- Add a [Towncrier fragment](CONTRIBUTING.md#news-fragments) for each non-trivial user-facing change. Include migration steps when needed.
+- Check this during review. Run `python3 scripts/news.py check`. Only release preparation updates `NEWS.md`.
+
 ## Packaging and publishing
 - Run `make package` to build and test the wheel locally.
 - Follow [Publishing Agent LB](docs/publishing.md) for GitHub Actions dry runs, releases and recovery.

@@ -1,0 +1,1 @@
+Include the time until the next known reset in Claude rate limit errors so T3 Code can resume queued requests automatically.

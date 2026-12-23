@@ -85,13 +85,31 @@ tracing = [
 ]
 
 [dependency-groups]
+news = ["towncrier==26.9.0"]
 dev = [
+    { include-group = "news" },
     "pytest>=9.0.2",
     "pytest-asyncio>=1.3.0",
     "pytest-timeout>=2.4.0",
     "httpx>=0.28.1",
     "openai>=2.16.0",
     "ruff>=0.15.0",
+]
+
+[tool.towncrier]
+directory = "news"
+filename = "NEWS.md"
+start_string = "<!-- TOWNCRIER -->\n"
+title_format = "## {version} ({project_date})"
+issue_format = "[#{issue}](https://github.com/rails-so/agent-lb/issues/{issue})"
+ignore = [".gitkeep"]
+type = [
+    { directory = "api_change", name = "API changes and deprecations", showcontent = true },
+    { directory = "config", name = "Configuration", showcontent = true },
+    { directory = "feature", name = "Features", showcontent = true },
+    { directory = "bugfix", name = "Bug fixes", showcontent = true },
+    { directory = "performance", name = "Performance", showcontent = true },
+    { directory = "docs", name = "Documentation", showcontent = true },
 ]
 
 [tool.bumpversion]

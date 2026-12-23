@@ -1,0 +1,1 @@
+Prevent “No tool output found” errors when replaying identical tool calls with separate call IDs and results.

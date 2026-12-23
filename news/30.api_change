@@ -1,0 +1,1 @@
+Image-only keys now receive `403 model_not_allowed` on image generation and edits. Remove any image model pin and allow both the image model and a compatible OpenAI chat model on the key and any team member allowlist.

@@ -1,0 +1,1 @@
+Reduce idle memory use after bursts of SQLite queries and WebSocket requests. Concurrent dashboard requests now share identical reads.

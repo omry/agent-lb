@@ -35,6 +35,7 @@ jobs:
       prerelease: ${{ steps.plan.outputs.prerelease }}
       manifest: ${{ steps.files.outputs.manifest }}
       artifact: ${{ steps.bundle.outputs.artifact-id }}
+      notes: ${{ steps.notes.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -70,6 +71,10 @@ jobs:
         run: |
           uv lock --check
           uv run --no-project --with packaging==26.2 python scripts/release.py plan "$VERSION" >> "$GITHUB_OUTPUT"
+      - name: Check release notes at the selected commit
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+        run: python scripts/news.py extract "$VERSION" > "$RUNNER_TEMP/release-notes.md"
       - name: Check release tags and PyPI availability
         env:
           VERSION: ${{ steps.plan.outputs.version }}
@@ -115,7 +120,16 @@ jobs:
             echo
             echo '### SHA-256'
             jq -r 'to_entries[] | "- `\(.key)`  `\(.value)`"' <<< "$manifest"
+            echo
+            cat "$RUNNER_TEMP/release-notes.md"
           } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        id: notes
+        with:
+          name: release-notes-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: error
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         id: bundle
         with:
@@ -163,6 +177,12 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.notes }}
+          path: ${{ runner.temp }}/notes
+          merge-multiple: true
+          digest-mismatch: error
       - name: Confirm PyPI filenames and SHA-256 hashes
         env:
           MANIFEST: ${{ needs.prepare.outputs.manifest }}
@@ -191,4 +211,4 @@ jobs:
             fi
           fi
           gh release create "$TAG" --target "$COMMIT" --title "Agent LB $VERSION" \
-            --prerelease="$PRERELEASE" --notes "https://pypi.org/project/agent-lb/$VERSION/"
+            --prerelease="$PRERELEASE" --notes-file "$RUNNER_TEMP/notes/release-notes.md"

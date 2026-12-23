@@ -6,23 +6,35 @@ Complete [one-time setup](#one-time-setup) before the first live run.
 
 ## Prepare the version
 
-From a clean checkout, run the Nox session with the intended version.
-This example prepares the first PyPI release.
+Select an exact release version. Before preparation, check that it is free on
+PyPI and that upstream Git has no equivalent `v` tag. For a prerelease, check
+its base stable version too. In a Git checkout, Nox checks the candidate against
+locally available tags before changing version files. Nox does not check PyPI.
+
+In a Sapling checkout, Nox skips the local tag check because `sl tags` is a
+deprecated no-op and Git may not be able to read the worktree. Check the
+candidate and, for a prerelease, its base stable version against upstream Git
+tags and PyPI manually. The publish workflow repeats the tag and PyPI checks.
+
+From a clean checkout, review the [news fragments](../CONTRIBUTING.md#news-fragments)
+and prepare the version:
 
 ```sh
-uvx nox -s bump -- 0.1.0
+uv run --frozen towncrier build --draft --version Unreleased
+uvx nox -s bump -- "${VERSION:?set an operator-selected exact version}"
 ```
 
-For later releases, replace `0.1.0` with `patch`, `minor`, `major` or an exact
-version. If Nox is installed, omit `uvx`. The session uses `bump-my-version`
-to update `pyproject.toml`, `app/__init__.py` and `frontend/package.json`,
-regenerates `uv.lock` and checks that the versions agree. It leaves the
-changes uncommitted and creates no tag.
+The session updates `pyproject.toml`, `app/__init__.py`, `frontend/package.json`
+and `uv.lock`. It checks the versions and prepends the Towncrier entry to
+[NEWS.md](../NEWS.md). Prereleases keep the fragments so the final release
+includes all changes since the previous stable version. Stable releases
+record their removal in Git or Sapling. Nox creates no commit or tag.
 
 1. Save the printed `version=` value for the workflow. GitHub tags use `v`
    plus that normalized Python version, such as `v0.1.0`, `v0.7.0b1` or
    `v0.7.0rc1` (from `0.7.0-rc.1`).
-2. Review the four files, run `make package` and open a PR.
+2. Review the version files and release notes. Run `make package` and include
+   all changes, including fragment removals, in the release PR.
 3. After merge, wait for the latest `ci.yml` push run on `main` for the release
    commit to pass. Record its full 40-character lowercase SHA.
 
@@ -43,6 +55,11 @@ Both dry runs and live runs stop before building if the version already exists
 on PyPI or has an equivalent Git tag, including inherited Codex LB tags.
 For a prerelease such as `0.7.0rc1`, both `0.7.0rc1` and `0.7.0` must be free.
 
+Both modes require the top entry in `NEWS.md` at the selected commit to
+match the requested version. Check the notes in the run summary. The
+`release-notes-<attempt>` artifact contains the GitHub release body for
+seven days, separately from the two PyPI files.
+
 Check that `prepare` passed and `publish` and `release` were skipped. The dry run
 builds and tests the package and runs strict Twine checks. It skips the live
 environment and CI checks.
@@ -57,14 +74,14 @@ The wheel and source archive are in `distributions-<attempt>` for seven days.
    Check **Request approval to publish to PyPI and GitHub** or change the CLI
    flag to `-f publish=true`.
 2. The live run builds fresh files. Give the required reviewer the live run URL,
-   commit, filenames and SHA-256 hashes from **this run**.
+   commit, release notes, filenames and SHA-256 hashes from **this run**.
 3. The reviewer can [approve from the CLI](#approve-from-the-cli) or select
    **Review deployments → pypi-publish → Approve and deploy**.
    The upload job checks the hashes and uploads those files to PyPI via
    Trusted Publishing without rebuilding.
 4. Confirm `release` passed. It verifies the PyPI filenames and hashes before
-   creating the GitHub release at the selected commit. Report the PyPI and
-   GitHub release URLs. Expect tag `v<VERSION>` and the **Pre-release**
+   creating the GitHub release at the selected commit with the saved notes.
+   Report the PyPI and GitHub release URLs. Expect tag `v<VERSION>` and the **Pre-release**
    label for Python prereleases.
 
 ### Approve from the CLI
@@ -118,7 +135,8 @@ test "$(gh api "$run" --jq .run_attempt)" = "${ATTEMPT:?}" &&
   failed jobs** to repeat verification and release creation. If GitHub
   already created the release, confirm its tag points at the reviewed
   commit. If the upload job failed despite both files matching, finish
-  the GitHub release manually at that commit without uploading again.
+  the GitHub release manually at that commit with the saved
+  `release-notes.md` without uploading again.
 
 ## One-time setup
 

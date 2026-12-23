@@ -84,7 +84,7 @@ jobs:
               workflow_or_root = matches(
                   (),
                   {".github/workflows/ci.yml", ".github/workflows/publish.yml",
-                   "Makefile", "check", "pyproject.toml", "uv.lock", "Dockerfile"},
+                   "Makefile", "check", "noxfile.py", "pyproject.toml", "uv.lock", "Dockerfile"},
               )
               python_changed = workflow_or_root or matches(
                   ("app/", "tests/", "scripts/", "alembic/", "migrations/"),
@@ -128,6 +128,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Check release notes and news fragments
+        run: python3 scripts/news.py check
       - name: OSS hygiene guard
         run: python3 scripts/check_oss_hygiene.py --all
       - name: File size cap guard
