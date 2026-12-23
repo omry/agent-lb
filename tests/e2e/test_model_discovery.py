@@ -14,6 +14,7 @@ from app.core.crypto import TokenEncryptor
 from app.core.openai.model_refresh_scheduler import ModelRefreshScheduler
 from app.core.providers import ANTHROPIC_PROVIDER_NAME, GEMINI_PROVIDER_NAME, OPENAI_PROVIDER_NAME
 from app.core.providers.gemini_discovery import reset_gemini_model_discovery_state
+from app.core.scheduling.leader_election import get_leader_election
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus
 from app.db.session import SessionLocal
@@ -193,13 +194,22 @@ async def test_public_v1_models_lists_anthropic_models_with_auth_and_cache(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("follower", [False, True])
 async def test_codex_discovers_every_account_and_routes_by_account_eligibility(
+    follower: bool,
     e2e_client: AsyncClient,
     setup_dashboard_password,
     enable_api_key_auth,
     create_api_key,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    if follower:
+
+        async def decline_leadership() -> bool:
+            return False
+
+        monkeypatch.setattr(get_leader_election(), "try_acquire", decline_leadership)
+
     discovery_tokens: list[str] = []
     routed_tokens: list[str] = []
 

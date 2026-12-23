@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import json
+from dataclasses import replace
 from typing import Any
 
 import openai
@@ -11,6 +12,9 @@ from httpx import AsyncClient
 from pydantic import BaseModel
 
 import app.modules.proxy.service as proxy_module
+from app.core.clients.proxy import ProxyResponseError
+from app.core.config.settings import get_settings
+from app.core.errors import openai_error
 from app.core.openai.model_registry import (
     ReasoningLevel,
     UpstreamModel,
@@ -28,6 +32,7 @@ from tests.e2e.sdk_response_events import (
 pytestmark = pytest.mark.e2e
 
 DEFAULT_MODEL = "gpt-5.5"
+IMAGE_HOST_MODEL = "gpt-discovered"
 IMAGE_MODEL = "gpt-image-2"
 
 
@@ -72,33 +77,13 @@ async def sdk_client(
     )
 
     registry = get_model_registry()
-    snapshot = {
-        "plus": [
-            _make_upstream_model(DEFAULT_MODEL),
-            _make_upstream_model(
-                IMAGE_MODEL,
-                modalities=("text", "image"),
-            ),
-            _make_upstream_model(
-                "gpt-image-1",
-                modalities=("text", "image"),
-            ),
-        ],
-        "pro": [
-            _make_upstream_model(DEFAULT_MODEL),
-            _make_upstream_model(
-                IMAGE_MODEL,
-                modalities=("text", "image"),
-            ),
-            _make_upstream_model(
-                "gpt-image-1",
-                modalities=("text", "image"),
-            ),
-        ],
-    }
-    result = registry.update(snapshot)
-    if hasattr(result, "__await__"):
-        await result
+    models = [
+        _make_upstream_model(DEFAULT_MODEL, modalities=("text", "image")),
+        replace(_make_upstream_model(IMAGE_HOST_MODEL, modalities=("text", "image")), priority=2),
+        _make_upstream_model(IMAGE_MODEL, modalities=("text", "image")),
+        _make_upstream_model("gpt-image-1", modalities=("text", "image")),
+    ]
+    await registry.update({"plus": models, "pro": models})
 
     transport = e2e_client._transport  # noqa: SLF001
     import httpx
@@ -274,14 +259,27 @@ def _patch_images_upstream(
     input_tokens: int = 11,
     output_tokens: int = 17,
     captured: dict[str, Any] | None = None,
+    rejection: str | dict[str, str] | None = None,
 ) -> None:
 
     async def fake_stream(payload, headers, access_token, account_id, base_url=None, raise_for_status=False, **kwargs):
         del headers, access_token, base_url, raise_for_status, kwargs
         if captured is not None:
+            captured.setdefault("attempts", []).append(payload.model)
             captured["model"] = payload.model
             captured["account_id"] = account_id
             captured["tools"] = list(payload.tools)
+            captured["input"] = payload.input
+        if rejection and payload.model == IMAGE_HOST_MODEL:
+            if isinstance(rejection, dict):
+                yield sse({"type": "error", "sequence_number": 0, "message": "image request rejected", **rejection})
+                return
+            if rejection in ("late", "early"):
+                if rejection == "late":
+                    yield response_created(resp_id, 0)
+                yield sse({"type": "response.failed", "response": openai_error("model_not_found", "host unavailable")})
+                return
+            raise ProxyResponseError(400, openai_error(rejection, "image request rejected"))
         yield sse(
             {
                 "type": "response.output_item.done",
@@ -343,6 +341,7 @@ class TestImages:
         result = await sdk_client.images.generate(
             model=IMAGE_MODEL,
             prompt="a red circle",
+            extra_headers={"x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL})},
             n=1,
             size="1024x1024",
             quality="low",
@@ -353,7 +352,7 @@ class TestImages:
 
         assert result.data[0].revised_prompt == "a clean red circle"
 
-        assert captured["model"] not in {None, ""}
+        assert captured["model"] == IMAGE_HOST_MODEL
         tools = captured["tools"]
         assert tools, "image_generation tool must be forwarded to upstream"
         assert tools[0]["type"] == "image_generation"
@@ -362,19 +361,170 @@ class TestImages:
     @pytest.mark.asyncio
     async def test_edit_returns_b64_image(self, sdk_client, monkeypatch):
 
+        captured: dict[str, Any] = {}
         _patch_images_upstream(
             monkeypatch,
             result_b64="EDITED_B64",
             revised_prompt="edited",
+            captured=captured,
         )
 
         result = await sdk_client.images.edit(
             model="gpt-image-1",
             image=("input.png", _PNG_1X1_BYTES, "image/png"),
             prompt="add a yellow border",
+            extra_headers={"x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL})},
             n=1,
             size="1024x1024",
         )
 
         assert result.data
         assert result.data[0].b64_json == "EDITED_B64"
+        assert captured["model"] == IMAGE_HOST_MODEL
+        assert captured["tools"][0]["model"] == "gpt-image-1"
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "metadata", [None, "invalid", "[]", '{"model":[]}', '{"model":"unknown"}', '{"model":"gpt-image-2"}']
+    )
+    async def test_generation_discovers_host(self, sdk_client, monkeypatch, metadata):
+        captured = {}
+        _patch_images_upstream(monkeypatch, captured=captured)
+        headers = {"x-codex-turn-metadata": metadata} if metadata is not None else {}
+        await sdk_client.images.generate(model=IMAGE_MODEL, prompt="a circle", extra_headers=headers)
+        assert captured["attempts"] == [DEFAULT_MODEL]
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "rejection",
+        ["model_not_found", "early", "unsupported_tool", {"code": "model_not_found", "param": "model"}],
+    )
+    async def test_codex_alias_falls_back_once(self, sdk_client, e2e_client, monkeypatch, rejection):
+        captured = {}
+        _patch_images_upstream(monkeypatch, captured=captured, rejection=rejection)
+        response = await e2e_client.post(
+            "/backend-api/codex/images/generations",
+            headers={
+                "Authorization": f"Bearer {sdk_client.api_key}",
+                "x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL}),
+            },
+            json={"model": IMAGE_MODEL, "prompt": "a circle", "stream": True},
+        )
+        assert response.status_code == 200
+        assert "image_generation.completed" in response.text
+        assert captured["attempts"] == [IMAGE_HOST_MODEL, DEFAULT_MODEL]
+        assert captured["tools"][0]["model"] == IMAGE_MODEL
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "rejection",
+        [
+            "invalid_request_error",
+            "late",
+            {"code": "invalid_request_error", "param": "prompt"},
+            {"code": "model_not_found", "param": "tools[0].model"},
+        ],
+    )
+    async def test_no_replay_on_other_errors_or_after_stream_start(self, sdk_client, monkeypatch, rejection):
+        captured = {}
+        _patch_images_upstream(monkeypatch, captured=captured, rejection=rejection)
+        with pytest.raises(openai.APIStatusError):
+            await sdk_client.with_options(max_retries=0).images.generate(
+                model=IMAGE_MODEL,
+                prompt="a circle",
+                extra_headers={"x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL})},
+            )
+        assert captured["attempts"] == [IMAGE_HOST_MODEL]
+
+    @pytest.mark.asyncio
+    async def test_legacy_host_setting_cannot_override_client_or_discovery(self, sdk_client, monkeypatch):
+        monkeypatch.setenv("AGENT_LB_IMAGES_HOST_MODEL", "gpt-retired")
+        get_settings.cache_clear()
+        captured = {}
+        _patch_images_upstream(monkeypatch, captured=captured)
+        await sdk_client.images.generate(
+            model=IMAGE_MODEL,
+            prompt="a circle",
+            extra_headers={"x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL})},
+        )
+        await sdk_client.images.generate(model=IMAGE_MODEL, prompt="a square")
+        assert captured["attempts"] == [IMAGE_HOST_MODEL, DEFAULT_MODEL]
+
+    @pytest.mark.asyncio
+    async def test_codex_host_respects_account_scope(self, sdk_client, e2e_client, monkeypatch):
+        accounts = (await e2e_client.get("/api/accounts")).json()["accounts"]
+        account_id = accounts[0]["accountId"]
+        key = await e2e_client.post("/api/api-keys/", json={"name": "scoped", "assignedAccountIds": [account_id]})
+        assert key.status_code == 200
+        await get_model_registry().update_accounts(
+            {account_id: [_make_upstream_model(DEFAULT_MODEL)], "other": [_make_upstream_model(IMAGE_HOST_MODEL)]},
+            account_plan_types={account_id: "plus", "other": "plus"},
+        )
+        captured = {}
+        _patch_images_upstream(monkeypatch, captured=captured)
+        await sdk_client.with_options(api_key=key.json()["key"]).images.generate(
+            model=IMAGE_MODEL,
+            prompt="a circle",
+            extra_headers={"x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL})},
+        )
+        assert captured["attempts"] == [DEFAULT_MODEL]
+
+    @pytest.mark.asyncio
+    async def test_edit_requires_eligible_host(self, sdk_client, monkeypatch):
+        hidden = replace(
+            _make_upstream_model(IMAGE_HOST_MODEL, modalities=("text", "image")), raw={"visibility": "hide"}
+        )
+        models = [
+            hidden,
+            _make_upstream_model(DEFAULT_MODEL),
+            _make_upstream_model(IMAGE_MODEL, modalities=("text", "image")),
+        ]
+        await get_model_registry().update({"plus": models, "pro": models})
+        captured = {}
+        _patch_images_upstream(monkeypatch, captured=captured)
+        with pytest.raises(openai.InternalServerError) as error:
+            await sdk_client.with_options(max_retries=0).images.edit(
+                model=IMAGE_MODEL,
+                image=("input.png", _PNG_1X1_BYTES, "image/png"),
+                prompt="add a border",
+                extra_headers={"x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL})},
+            )
+        assert error.value.status_code == 503
+        assert error.value.code == "image_host_unavailable"
+        assert not captured
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("allowed", "preferred", "expected"),
+        [
+            ([IMAGE_MODEL, DEFAULT_MODEL], IMAGE_HOST_MODEL, DEFAULT_MODEL),
+            ([IMAGE_MODEL, IMAGE_HOST_MODEL], DEFAULT_MODEL, IMAGE_HOST_MODEL),
+        ],
+    )
+    async def test_codex_hint_cannot_expand_model_access(
+        self, sdk_client, e2e_client, create_api_key, monkeypatch, allowed, preferred, expected
+    ):
+        key = await create_api_key(e2e_client, name="restricted", allowed_models=allowed)
+        captured = {}
+        _patch_images_upstream(monkeypatch, captured=captured)
+        await sdk_client.with_options(api_key=key["key"]).images.generate(
+            model=IMAGE_MODEL,
+            prompt="a circle",
+            extra_headers={"x-codex-turn-metadata": json.dumps({"model": preferred})},
+        )
+        assert captured["attempts"] == [expected]
+
+    @pytest.mark.asyncio
+    async def test_missing_snapshot_never_forwards_header_verbatim(self, sdk_client, monkeypatch):
+        monkeypatch.setattr(get_model_registry(), "_snapshot", None)
+        captured = {}
+        _patch_images_upstream(monkeypatch, captured=captured)
+        with pytest.raises(openai.InternalServerError) as error:
+            await sdk_client.with_options(max_retries=0).images.generate(
+                model=IMAGE_MODEL,
+                prompt="a circle",
+                extra_headers={"x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL})},
+            )
+        assert error.value.status_code == 503
+        assert error.value.code == "image_host_unavailable"
+        assert not captured
