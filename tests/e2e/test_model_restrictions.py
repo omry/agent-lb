@@ -13,6 +13,8 @@ from pathlib import Path
 import httpx
 import pytest
 
+from app.core.config.settings import get_settings
+
 
 def _free_port() -> int:
     with socket.socket() as sock:
@@ -20,7 +22,9 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
-def _write_gemini_reading(path: Path, now: datetime, *, usable_now: bool, five_hour_used: float, hold: str | None) -> None:
+def _write_gemini_reading(
+    path: Path, now: datetime, *, usable_now: bool, five_hour_used: float, hold: str | None
+) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     payload: dict[str, object] = {
         "account": "gemini",
@@ -87,7 +91,7 @@ def _seed_sqlite(
 
 
 @pytest.mark.e2e
-def test_retired_gpt_6_1_sol_and_neon_pick_nonvisual_restrictions_live_http(tmp_path: Path) -> None:
+def test_configured_model_exclusions_and_neon_pick_nonvisual_restrictions_live_http(tmp_path: Path) -> None:
     now = datetime.now(timezone.utc)
     db_path = tmp_path / "store.db"
     gemini_usage = tmp_path / "seats" / "gemini.json"
@@ -105,6 +109,8 @@ def test_retired_gpt_6_1_sol_and_neon_pick_nonvisual_restrictions_live_http(tmp_
         "AGENT_LB_USAGE_REFRESH_ENABLED": "false",
         "AGENT_LB_SEAT_QUOTA_SCHEDULER_ENABLED": "false",
         "AGENT_LB_GEMINI_USAGE": str(gemini_usage),
+        "AGENT_LB_MODEL_ALIASES": '{"sol": "gpt-6.1-sol"}',
+        "AGENT_LB_EXCLUDED_MODEL_PATTERNS": '["gpt-6.1-sol", "gpt-6.1-sol-*"]',
     }
 
     with (tmp_path / "agent-lb.log").open("w") as log:
@@ -132,23 +138,28 @@ def test_retired_gpt_6_1_sol_and_neon_pick_nonvisual_restrictions_live_http(tmp_
                     assert models_resp.status_code == 200, models_resp.text
                     model_ids = {item["id"] for item in models_resp.json()["data"]}
                     assert "gpt-6.1-sol" not in model_ids
+                    assert "sol" not in model_ids
 
                     for path in ("/v1/responses", "/v1/chat/completions"):
-                        for model in ("gpt-6.1-sol", "GPT-6.1-SOL", "gpt-6.1-sol-high"):
+                        for model in ("gpt-6.1-sol", "sol", "gpt-6.1-sol-high", "GPT-6.1-SOL", " GpT-6.1-Sol-high "):
                             res = client.post(path, json={"model": model})
                             assert res.status_code == 400, (path, model, res.text)
                             err = res.json()["error"]
                             assert err["code"] == "model_not_allowed"
-                            assert "retired" in err["message"]
+                            assert err["message"] == f"Model '{model}' is excluded by operator policy"
 
                     msg_res = client.post(
                         "/v1/messages",
-                        json={"model": "gpt-6.1-sol", "max_tokens": 16, "messages": [{"role": "user", "content": "hi"}]},
+                        json={
+                            "model": "gpt-6.1-sol",
+                            "max_tokens": 16,
+                            "messages": [{"role": "user", "content": "hi"}],
+                        },
                     )
                     assert msg_res.status_code == 400, msg_res.text
                     msg_body = msg_res.json()
                     assert msg_body["type"] == "error"
-                    assert "retired" in msg_body["error"]["message"]
+                    assert msg_body["error"]["message"] == "Model 'gpt-6.1-sol' is excluded by operator policy"
 
                     _seed_sqlite(db_path, now, gemini_status="active", gemini_5h_used=90.0)
                     unqualified = client.get("/api/pools/neon-pick")
@@ -202,3 +213,21 @@ def test_retired_gpt_6_1_sol_and_neon_pick_nonvisual_restrictions_live_http(tmp_
                     server.wait(timeout=10)
                 except subprocess.TimeoutExpired:
                     server.kill()
+
+
+@pytest.mark.e2e
+@pytest.mark.parametrize("patterns", ["[]", '["gpt-6.1-sol"]'])
+async def test_proxy_body_limit_is_independent_of_model_policy(
+    e2e_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch, patterns: str
+) -> None:
+    monkeypatch.setenv("AGENT_LB_MODEL_ALIASES", "{}")
+    monkeypatch.setenv("AGENT_LB_EXCLUDED_MODEL_PATTERNS", patterns)
+    monkeypatch.setenv("AGENT_LB_MAX_DECOMPRESSED_BODY_BYTES", "128")
+    monkeypatch.setenv("AGENT_LB_MAX_DECOMPRESSED_RESPONSES_BODY_BYTES", "256")
+    get_settings.cache_clear()
+    try:
+        response = await e2e_client.post("/v1/responses", json={"model": "gpt-6.2-sol", "input": "x" * 300})
+        assert response.status_code == 413, response.text
+        assert response.json()["error"] == {"type": "invalid_request_error", "message": "Request body too large"}
+    finally:
+        get_settings.cache_clear()
