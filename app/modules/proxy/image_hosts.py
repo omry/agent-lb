@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterable, Mapping
 
+from app.core.balancer.tiers import account_tier
 from app.core.config.settings_cache import get_settings_cache
 from app.core.model_aliases import model_is_visible, resolve_model
 from app.core.openai.images import is_supported_image_model
@@ -61,13 +62,19 @@ async def image_hosts(headers: Mapping[str, str], api_key: ApiKeyData | None, *,
     snapshot = get_model_registry().get_snapshot()
     if snapshot is None:
         return []
-    scope = resolve_caller_selection_policy(api_key).scoped_account_ids
+    policy = resolve_caller_selection_policy(api_key)
+    scope = policy.scoped_account_ids
     routing = await get_settings_cache().get()
     if routing.routing_strategy == "single_account":
         selected = (routing.single_account_id or "").strip()
         if not selected or (scope is not None and selected not in scope):
             return []
         scope = {selected}
+    if not policy.allow_personal_fallback:
+        shared = {account_id for account_id in snapshot.account_models if account_tier(account_id) == "shared"}
+        scope = shared if scope is None else scope & shared
+        if not scope:
+            return []
 
     preferred = _turn_model(headers)
     allowed = allowed_models_for_api_key(api_key)

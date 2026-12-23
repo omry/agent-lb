@@ -6,6 +6,7 @@ from dataclasses import replace
 import pytest
 
 from app.core.auth.dependencies import validate_proxy_api_key, validate_proxy_api_key_authorization
+from app.core.config.settings import get_settings
 from app.core.openai.model_registry import get_model_registry
 from tests.e2e.test_openai_sdk_compat import (
     _PNG_1X1_B64,
@@ -254,3 +255,48 @@ async def test_edit_host_permissions(
     )
     assert captured.get("attempts", []) == attempts
     assert response.status_code == status
+
+
+@pytest.mark.parametrize("edit", [False, True])
+@pytest.mark.parametrize("shared_available", [True, False])
+async def test_image_host_excludes_personal_accounts(
+    e2e_client, setup_dashboard_password, import_test_account, monkeypatch, edit, shared_available
+):
+    await setup_dashboard_password(e2e_client)
+    for name in ("shared", "personal"):
+        await import_test_account(e2e_client, account_id=name, email=f"{name}@example.com")
+    accounts = (await e2e_client.get("/api/accounts")).json()["accounts"]
+    ids = {item["email"]: item["accountId"] for item in accounts}
+    personal = ids["personal@example.com"]
+    shared = ids["shared@example.com"]
+    await get_model_registry().update_accounts(
+        {
+            personal: [_make_upstream_model(DEFAULT_MODEL, modalities=("text", "image"))],
+            shared: [_make_upstream_model(IMAGE_HOST_MODEL, modalities=("text", "image"))] if shared_available else [],
+        },
+        account_plan_types={personal: "plus", shared: "plus"},
+    )
+    monkeypatch.setenv("AGENT_LB_POOL_PERSONAL_ACCOUNT_IDS", personal)
+    monkeypatch.setenv("AGENT_LB_PROXY_UNAUTHENTICATED_EXCLUDE_PERSONAL", "true")
+    get_settings.cache_clear()
+    try:
+        captured = {}
+        _patch_images_upstream(monkeypatch, captured=captured)
+        body = {"model": IMAGE_MODEL, "prompt": "a square"}
+        if edit:
+            body["images"] = [{"image_url": PNG}]
+        response = await e2e_client.post(
+            CODEX_EDITS if edit else "/v1/images/generations",
+            headers={"x-codex-turn-metadata": json.dumps({"model": DEFAULT_MODEL})},
+            json=body,
+        )
+        if shared_available:
+            assert response.status_code == 200, response.text
+            assert captured["attempts"] == [IMAGE_HOST_MODEL]
+            assert captured["account_id"] == "shared"
+        else:
+            assert response.status_code == 503, response.text
+            assert response.json()["error"]["code"] == "image_host_unavailable"
+            assert not captured
+    finally:
+        get_settings.cache_clear()
