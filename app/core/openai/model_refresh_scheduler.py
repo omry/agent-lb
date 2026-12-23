@@ -19,7 +19,7 @@ from app.core.providers.gemini_discovery import ensure_gemini_models_loaded
 from app.core.upstream_proxy import ResolvedUpstreamRoute, resolve_upstream_route
 from app.db.models import Account, AccountStatus
 from app.db.session import get_background_session
-from app.modules.accounts.auth_manager import AccountNotOwnedError, AuthManager
+from app.modules.accounts.auth_manager import AccountNotOwnedError, AuthManager, access_token_hard_expired
 from app.modules.accounts.repository import AccountsRepository
 from app.modules.proxy.account_cache import get_account_selection_cache
 from app.modules.proxy.orm_clone import clone_account
@@ -77,13 +77,13 @@ class ModelRefreshScheduler:
 
     async def _refresh_once(self) -> None:
         is_leader = await _get_leader_election().try_acquire()
+        await self._refresh_openai_models(refresh_credentials=is_leader)
         if not is_leader:
             return
-        await self._refresh_openai_models()
         await self._refresh_anthropic_models()
         await self._refresh_gemini_models()
 
-    async def _refresh_openai_models(self) -> None:
+    async def _refresh_openai_models(self, *, refresh_credentials: bool) -> None:
         try:
             async with get_background_session() as session:
                 accounts = [clone_account(account) for account in await AccountsRepository(session).list_accounts()]
@@ -97,7 +97,7 @@ class ModelRefreshScheduler:
             semaphore = asyncio.Semaphore(_DISCOVERY_CONCURRENCY)
             fetched = await asyncio.gather(
                 *(
-                    _fetch_for_account(account, encryptor, semaphore=semaphore)
+                    _fetch_for_account(account, encryptor, semaphore=semaphore, refresh_credentials=refresh_credentials)
                     for account in candidates
                 )
             )
@@ -184,11 +184,18 @@ async def _fetch_for_account(
     encryptor: TokenEncryptor,
     *,
     semaphore: asyncio.Semaphore,
+    refresh_credentials: bool,
 ) -> list[UpstreamModel] | None:
     transport_recovery = _TransportRecoveryState()
 
     async with semaphore:
         try:
+            if not refresh_credentials:
+                if access_token_hard_expired(encryptor, account):
+                    return None
+                return await _fetch_models_with_transport_recovery(
+                    account, encryptor, transport_recovery=transport_recovery
+                )
             async with get_background_session() as session:
                 auth_manager = AuthManager(AccountsRepository(session))
                 fresh = clone_account(
@@ -204,7 +211,7 @@ async def _fetch_for_account(
                 transport_recovery=transport_recovery,
             )
         except ModelFetchError as exc:
-            if exc.status_code == 401:
+            if refresh_credentials and exc.status_code == 401:
                 try:
                     async with get_background_session() as session:
                         auth_manager = AuthManager(AccountsRepository(session))
