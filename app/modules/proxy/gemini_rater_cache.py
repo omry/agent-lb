@@ -9,7 +9,9 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 _RATER_PREFIX = "You are a safety and security rater overseeing Jetski, an AI agent."
+_TRAJECTORY_START = "<JETSKI_TRAJECTORY>"
 _TRAJECTORY_END = "</JETSKI_TRAJECTORY>"
+_USER_TAGS = ("<JETSKI_USER>", "<INITIAL_USER_REQUEST>")
 _PENDING_TAG = "<PENDING_TOOL_CALL>"
 _STEP_CLOSE = "</STEP_"
 _ACK_TEXT = "Continue."
@@ -120,12 +122,17 @@ class GeminiRaterCache:
         if covered == 0:
             if had_chain and chain is not None:
                 mismatch = _first_mismatch(text, stable_end, chain.probes)
+                traj_start = text.find(_TRAJECTORY_START)
+                user_start = next((pos for tag in _USER_TAGS if (pos := text.find(tag)) != -1), -1)
                 logger.info(
-                    "gemini_rater_cache_reset key=%s mismatch_le=%s prev_end=%s stable_end=%s traj_end=%s",
+                    "gemini_rater_cache_reset key=%s mismatch_le=%s prev_end=%s stable_end=%s "
+                    "traj_start=%s user_start=%s traj_end=%s",
                     session_key[-12:],
                     mismatch,
                     chain.chunks[0][0] if chain.chunks else 0,
                     stable_end,
+                    traj_start,
+                    user_start,
                     traj_end,
                 )
             kept = [(stable_end, _digest(text[:stable_end]))]

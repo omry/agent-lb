@@ -347,6 +347,7 @@ class _WebSocketFinalizeMixin:
             await proxy._write_request_log(
                 identity=request_state.identity,
                 factory_attribution=request_state.factory_attribution,
+                request_attribution=request_state.request_attribution,
                 account_id=account_id_value,
                 api_key=api_key,
                 request_id=request_log_response_id,

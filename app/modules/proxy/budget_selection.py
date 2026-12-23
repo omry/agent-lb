@@ -17,6 +17,7 @@ from app.core.balancer import (
     TrafficClass,
     select_account,
 )
+from app.core.balancer.eligibility import prefer_regular_accounts
 
 
 def state_above_budget_threshold(state: AccountState, budget_threshold_pct: float) -> bool:
@@ -75,7 +76,12 @@ def select_account_preferring_budget_safe(
     ignore_standard_quota: bool = False,
     routing_costs_by_account_id: RoutingCostsByAccount | None = None,
 ) -> SelectionResult:
-    state_list = list(states)
+    state_list = prefer_regular_accounts(
+        list(states),
+        traffic_class=traffic_class,
+        allow_personal_fallback=allow_personal_fallback,
+        ignore_standard_quota=ignore_standard_quota,
+    )
     state_budget_threshold = (
         (
             lambda state: state_above_sticky_budget_threshold(

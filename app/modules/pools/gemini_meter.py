@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import os
 import re
+import shutil
 import sqlite3
 import struct
-from collections.abc import Callable
+import tempfile
+from collections.abc import Callable, Iterator
+from contextlib import closing, contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
@@ -45,7 +49,7 @@ def _bucket_key(at: datetime) -> str:
 
 
 def _bucket_start(key: str) -> datetime:
-    return datetime.strptime(key, STAMP).replace(tzinfo=timezone.utc)
+    return datetime.fromisoformat(key)
 
 
 def _add(state: dict[str, Any], key: str, model: str, **counts: int) -> None:
@@ -162,48 +166,101 @@ def _snapshot(path: Path) -> sqlite3.Connection | None:
     return conn
 
 
-def _last_write(path: Path) -> datetime:
-    wal = Path(f"{path}-wal")
-    stamp = max(path.stat().st_mtime, wal.stat().st_mtime if wal.exists() else 0.0)
-    return datetime.fromtimestamp(stamp, timezone.utc)
-
-
-def _scan_store(path: Path, state: dict[str, Any], now: datetime) -> bool:
-    name = path.name
-    cursor = state["stores"].get(name)
+@contextmanager
+def _reader(path: Path, wal_size: int) -> Iterator[sqlite3.Connection | None]:
+    if not wal_size:
+        with closing(sqlite3.connect(path.absolute().as_uri() + "?immutable=1", uri=True)) as conn:
+            yield conn
+        return
+    ram = Path("/dev/shm")
+    if ram.is_dir() and os.access(ram, os.W_OK):
+        with tempfile.TemporaryDirectory(dir=ram, prefix="gemini-meter-") as directory:
+            copy = Path(directory) / "snapshot.db"
+            shutil.copyfile(path, copy)
+            shutil.copyfile(f"{path}-wal", f"{copy}-wal")
+            with closing(sqlite3.connect(copy.as_uri() + "?mode=ro", uri=True)) as conn:
+                yield conn
+        return
+    fallback = _snapshot(path)
     try:
-        written = _last_write(path)
-        conn = _snapshot(path)
-        if conn is None:
-            return False
-        try:
+        yield fallback
+    finally:
+        if fallback is not None:
+            fallback.close()
+
+
+def _signature(path: str) -> list[int]:
+    db = os.stat(path)
+    try:
+        wal = os.stat(path + "-wal")
+    except FileNotFoundError:
+        return [db.st_mtime_ns, db.st_size, 0, 0]
+    return [db.st_mtime_ns, db.st_size, wal.st_mtime_ns, wal.st_size]
+
+
+def _record(state: dict[str, Any], name: str, key: str, idx: int, parsed: Any) -> None:
+    if parsed is None:
+        state["layoutMisses"] += 1
+        model, tokens_in, cached, tokens_out = UNKNOWN_MODEL, 0, 0, 0
+    else:
+        model, tokens_in, cached, tokens_out = parsed
+    _add(state, key, model, requests=1, tokensIn=tokens_in, tokensCached=cached, tokensOut=tokens_out)
+    state["stores"][name] = idx
+
+
+def _scan_store(path: str, name: str, state: dict[str, Any], now: datetime) -> bool:
+    cursor = state["stores"].get(name)
+    cache = state["storeCache"]
+    previous = cache.get(name)
+    if not isinstance(previous, list) or len(previous) != 3 or previous[1] != cursor:
+        previous = None
+    try:
+        sig = _signature(path)
+        if previous and previous[0] == sig and previous[2] is None:
+            return True
+        written = datetime.fromtimestamp(max(sig[0], sig[2]) / 1e9, timezone.utc)
+        settling = now - written < SETTLE
+        key = _bucket_key(written if cursor is None else now)
+        if previous and previous[0] == sig:
+            if not settling:
+                idx, parsed = previous[2]
+                _record(state, name, key, idx, parsed)
+                previous[1], previous[2] = idx, None
+            return True
+        expired_new = cursor is None and written < now - KEEP
+        with _reader(Path(path), sig[3]) as conn:
+            if conn is None:
+                return False
             top = conn.execute("select max(idx) from gen_metadata").fetchone()[0]
-            if top is None:
-                state["stores"].setdefault(name, -1)
-                return True
-            if cursor is not None and top < cursor:
-                state["stores"][name] = top
-                state["gaps"] += 1
-                return True
-            limit = top - 1 if now - written < SETTLE else top
-            rows = conn.execute(
-                "select idx, data from gen_metadata where idx > ? and idx <= ? order by idx",
-                (-1 if cursor is None else cursor, limit),
-            ).fetchall()
-        finally:
-            conn.close()
+            reset = top is not None and cursor is not None and top < cursor
+            caught_up = top is None or reset or expired_new or (cursor is not None and top <= cursor)
+            rows = (
+                []
+                if caught_up
+                else conn.execute(
+                    "select idx, data from gen_metadata where idx > ? order by idx",
+                    (-1 if cursor is None else cursor,),
+                ).fetchall()
+            )
+        if sig != _signature(path):
+            return False
     except (OSError, sqlite3.Error):
         return False
-    key = _bucket_key(written if cursor is None else now)
+    pending = None
+    if top is None:
+        state["stores"].setdefault(name, -1)
+    elif reset:
+        state["stores"][name] = top
+        state["gaps"] += 1
+    elif expired_new:
+        state["stores"][name] = top
     for idx, data in rows:
         parsed = read_row(bytes(data)) if isinstance(data, (bytes, bytearray, memoryview)) else None
-        if parsed is None:
-            state["layoutMisses"] += 1
-            _add(state, key, UNKNOWN_MODEL, requests=1)
+        if idx == top and settling:
+            pending = [idx, parsed]
         else:
-            model, tokens_in, cached, tokens_out = parsed
-            _add(state, key, model, requests=1, tokensIn=tokens_in, tokensCached=cached, tokensOut=tokens_out)
-        state["stores"][name] = idx
+            _record(state, name, key, idx, parsed)
+    cache[name] = [sig, state["stores"].get(name), pending]
     return True
 
 
@@ -219,18 +276,24 @@ def _line_class(line: str) -> str | None:
     return None
 
 
-def _scan_log(path: Path, state: dict[str, Any], now: datetime) -> None:
-    offset = state["logs"].get(path.name)
+def _scan_log(path: str, name: str, state: dict[str, Any], now: datetime) -> None:
+    offset = state["logs"].get(name)
     try:
-        stat = path.stat()
+        stat = os.stat(path)
+        if stat.st_size == offset:
+            return
+        modified = datetime.fromtimestamp(stat.st_mtime, timezone.utc)
+        if offset is None and modified < now - KEEP:
+            state["logs"][name] = stat.st_size
+            return
         start = 0 if offset is None or stat.st_size < offset else offset
-        with path.open("rb") as handle:
+        with open(path, "rb") as handle:
             handle.seek(start)
             chunk = handle.read(min(stat.st_size - start, LOG_READ_LIMIT))
     except OSError:
         return
     end = chunk.rfind(b"\n") + 1
-    key = _bucket_key(datetime.fromtimestamp(stat.st_mtime, timezone.utc) if offset is None else now)
+    key = _bucket_key(modified if offset is None else now)
     for raw in chunk[:end].splitlines():
         line = raw.decode("utf-8", "replace")
         kind = _line_class(line)
@@ -238,21 +301,31 @@ def _scan_log(path: Path, state: dict[str, Any], now: datetime) -> None:
             found = LINE_MODEL.search(line)
             model = (found.group(1) or found.group(2)) if found else UNATTRIBUTED
             _add(state, key, model, **{kind: 1})
-    state["logs"][path.name] = start + end
+    state["logs"][name] = start + end
 
 
 def scan(agy_dir: Path, state: dict[str, Any] | None, now: datetime) -> tuple[dict[str, Any], bool]:
     if not isinstance(state, dict) or state.get("schema") != SCHEMA:
         state = empty_state()
-    stores = sorted((agy_dir / "conversations").glob("*.db"))
-    logs = sorted((agy_dir / "log").glob("*.log"))
-    ok = any([_scan_store(path, state, now) for path in stores])
-    for path in logs:
-        _scan_log(path, state, now)
-    store_names = {p.name for p in stores}
-    log_names = {p.name for p in logs}
-    state["stores"] = {k: v for k, v in state["stores"].items() if k in store_names}
-    state["logs"] = {k: v for k, v in state["logs"].items() if k in log_names}
+    state.setdefault("storeCache", {})
+    ok = False
+    for folder, suffix, fields in (("conversations", ".db", ("stores", "storeCache")), ("log", ".log", ("logs",))):
+        try:
+            with os.scandir(agy_dir / folder) as entries:
+                names = set()
+                for entry in entries:
+                    if not entry.name.endswith(suffix):
+                        continue
+                    names.add(entry.name)
+                    if folder == "conversations":
+                        ok |= _scan_store(entry.path, entry.name, state, now)
+                    else:
+                        _scan_log(entry.path, entry.name, state, now)
+        except OSError:
+            continue
+        for field in fields:
+            for removed in state[field].keys() - names:
+                del state[field][removed]
     cutoff = now - KEEP
     state["buckets"] = {k: v for k, v in state["buckets"].items() if _bucket_start(k) >= cutoff}
     state["scannedAt"] = now.astimezone(timezone.utc).strftime(STAMP)

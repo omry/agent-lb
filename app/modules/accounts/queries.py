@@ -112,11 +112,10 @@ class AccountsQueries:
             return []
         account_ids = [account.id for account in accounts]
         account_id_set = set(account_ids)
-        primary_usage = await self._usage_repo.latest_by_account(window="primary") if self._usage_repo else {}
-        secondary_usage = await self._usage_repo.latest_by_account(window="secondary") if self._usage_repo else {}
-        monthly_usage = await self._usage_repo.latest_by_account(window="monthly") if self._usage_repo else {}
-        credits_usage = (
-            await self._usage_repo.latest_by_account(window=CREDITS_USAGE_WINDOW) if self._usage_repo else {}
+        usage = (
+            await self._usage_repo.latest_by_window(("primary", "secondary", "monthly", CREDITS_USAGE_WINDOW))
+            if self._usage_repo
+            else {}
         )
         limit_warmups_by_account = (
             await self._limit_warmup_repo.latest_by_account(account_ids) if self._limit_warmup_repo else {}
@@ -133,10 +132,10 @@ class AccountsQueries:
 
         return build_account_summaries(
             accounts=accounts,
-            primary_usage=primary_usage,
-            secondary_usage=secondary_usage,
-            monthly_usage=monthly_usage,
-            credits_usage=credits_usage,
+            primary_usage=usage.get("primary", {}),
+            secondary_usage=usage.get("secondary", {}),
+            monthly_usage=usage.get("monthly", {}),
+            credits_usage=usage.get(CREDITS_USAGE_WINDOW, {}),
             request_usage_by_account=request_usage_by_account,
             additional_quotas_by_account=additional_quotas_by_account,
             limit_warmups_by_account=limit_warmups_by_account,

@@ -19,7 +19,7 @@ from app.db.request_models import AccountLimitWarmup
 from app.modules.accounts import reset_credit_cache
 from app.modules.accounts.auth_manager import is_locally_owned
 from app.modules.accounts.credits import OPENROUTER_PROVIDER_NAME, credits_exhausted, window_from_usage
-from app.modules.accounts.health import account_problems
+from app.modules.accounts.health import OWNER_STALE_PROBLEM_CODES, account_problems
 from app.modules.accounts.schemas import (  # noqa: I001  # fmt: skip
     AccountAdditionalQuota,
     AccountCreditsWindow,
@@ -326,7 +326,7 @@ def _account_to_summary(
         identity_mismatch=_identity_mismatch_status(account.id),
         owner_instance=account.owner_instance,
         is_locally_owned=account_is_locally_owned,
-        owner_stale=any(problem.code == "owner_stale" for problem in problems),
+        owner_stale=any(problem.code in OWNER_STALE_PROBLEM_CODES for problem in problems),
         owner_label=(
             (owner_source_names or {}).get(account.owner_instance, account.owner_instance)
             if not account_is_locally_owned and account.owner_instance

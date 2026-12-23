@@ -9,6 +9,8 @@ CASE
     WHEN lower(%(m)s) = 'opus-latest' THEN 'claude-opus-5-5'
     WHEN lower(%(m)s) = 'haiku-latest' THEN 'claude-haiku-5-5'
     WHEN lower(%(m)s) = 'fable-latest' THEN 'claude-fable-5-2'
+    WHEN lower(%(m)s) ~ '^gemini-(?:4-)?helium(?:-(?:minimal|low|medium|high|xhigh|max))?$'
+        THEN 'gemini-helium'
     WHEN %(m)s ~ '^(gemini|claude|gpt|o[134])-.+-(minimal|low|medium|high|xhigh|max)$'
         THEN regexp_replace(%(m)s, '-(minimal|low|medium|high|xhigh|max)$', '')
     ELSE coalesce(nullif(%(m)s, ''), 'unknown')
@@ -41,11 +43,48 @@ CASE lower(coalesce(%(p)s, ''))
 END
 """
 
+_TASK_CLASS_SQL = """
+CASE lower(trim(coalesce(%(c)s, '')))
+    WHEN '' THEN 'unspecified'
+    WHEN 'review_judge' THEN 'review_eval_judge'
+    WHEN 'visual_ui' THEN 'visual_docs_ui'
+    WHEN 'visual' THEN 'visual_docs_ui'
+    WHEN 'review' THEN 'review_eval_judge'
+    WHEN 'architecture' THEN 'architecture_planning'
+    WHEN 'hard_code' THEN 'hard_code_debug'
+    WHEN 'daily' THEN 'daily_coord_exec'
+    WHEN 'tight_spec' THEN 'tight_spec_worker'
+    WHEN 'lightweight' THEN 'lightweight_meta'
+    WHEN 'e2e' THEN 'e2e_browser_cua'
+    WHEN 'quota' THEN 'quota_fallback'
+    ELSE lower(trim(%(c)s))
+END
+"""
+
+THREAD_CLASSES_CTE = """thread_classes AS (
+    SELECT DISTINCT ON (host, thread_id)
+        host,
+        thread_id,
+        task_class
+    FROM t3_runs
+    WHERE task_class IS NOT NULL AND trim(task_class) <> ''
+    ORDER BY host, thread_id, completed_at DESC NULLS LAST, ordinal DESC
+),
+thread_classes_any_host AS (
+    SELECT DISTINCT ON (thread_id)
+        thread_id,
+        task_class
+    FROM t3_runs
+    WHERE task_class IS NOT NULL AND trim(task_class) <> ''
+    ORDER BY thread_id, completed_at DESC NULLS LAST, ordinal DESC
+)"""
+
 REQUEST_CELLS_SQL = f"""
-WITH normalized AS (
+WITH {THREAD_CLASSES_CTE},
+normalized AS (
     SELECT
         {_PROV_SQL % {"p": "r.provider", "m": "r.model"}} AS provider,
-        coalesce(nullif(lower(trim(r.task_class)), ''), 'unspecified') AS task_class,
+        {_TASK_CLASS_SQL % {"c": "coalesce(nullif(trim(r.task_class), ''), tc.task_class, tca.task_class)"}} AS task_class,
         {_NORM_SQL % {"m": "r.model"}} AS model,
         {_EFF_SQL % {"e": "r.reasoning_effort", "m": "r.model"}} AS effort,
         r.status,
@@ -64,6 +103,8 @@ WITH normalized AS (
         (r.thread_id IS NOT NULL OR s.thread_id IS NOT NULL) AS t3_joined
     FROM request_logs r
     LEFT JOIN t3_native_sessions s ON s.native_id = r.client_session_id
+    LEFT JOIN thread_classes tc ON tc.host = s.host AND tc.thread_id = s.thread_id
+    LEFT JOIN thread_classes_any_host tca ON tca.thread_id = r.thread_id
     WHERE r.deleted_at IS NULL
       AND r.requested_at > %(since)s
       AND r.requested_at <= %(now)s
@@ -112,10 +153,11 @@ GROUP BY 1, 2, 3, 4
 """
 
 HOURLY_WEIGHTS_SQL = f"""
+WITH {THREAD_CLASSES_CTE}
 SELECT
     date_trunc('hour', r.requested_at) AS hour_utc,
     {_PROV_SQL % {"p": "r.provider", "m": "r.model"}} AS provider,
-    coalesce(nullif(lower(trim(r.task_class)), ''), 'unspecified') AS task_class,
+    {_TASK_CLASS_SQL % {"c": "coalesce(nullif(trim(r.task_class), ''), tc.task_class, tca.task_class)"}} AS task_class,
     {_NORM_SQL % {"m": "r.model"}} AS model,
     {_EFF_SQL % {"e": "r.reasoning_effort", "m": "r.model"}} AS effort,
     count(*) AS requests,
@@ -128,6 +170,9 @@ SELECT
         0
     ) AS weight
 FROM request_logs r
+LEFT JOIN t3_native_sessions s ON s.native_id = r.client_session_id
+LEFT JOIN thread_classes tc ON tc.host = s.host AND tc.thread_id = s.thread_id
+LEFT JOIN thread_classes_any_host tca ON tca.thread_id = r.thread_id
 WHERE r.deleted_at IS NULL
   AND r.requested_at > %(since)s
   AND r.requested_at <= %(now)s
@@ -142,7 +187,7 @@ WITH normalized AS (
         r.ordinal,
         r.completed_at,
         {_PROV_SQL % {"p": "r.provider", "m": "r.model"}} AS provider,
-        coalesce(nullif(lower(trim(r.task_class)), ''), 'unspecified') AS task_class,
+        {_TASK_CLASS_SQL % {"c": "r.task_class"}} AS task_class,
         {_NORM_SQL % {"m": "r.model"}} AS model,
         {_EFF_SQL % {"e": "r.effort", "m": "r.model"}} AS effort,
         lower(r.status) AS status,
@@ -150,6 +195,7 @@ WITH normalized AS (
         r.verification_checks,
         r.verification_passed,
         r.hard_floor_hits,
+        r.hygiene_blocks,
         r.duration_ms,
         r.input_tokens,
         r.cached_input_tokens,
@@ -195,6 +241,7 @@ run_agg AS (
         coalesce(sum(verification_checks), 0) AS verification_checks,
         coalesce(sum(verification_passed), 0) AS verification_passed,
         coalesce(sum(hard_floor_hits), 0) AS hard_floor_hits,
+        coalesce(sum(hygiene_blocks), 0) AS hygiene_blocks,
         percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms)
             FILTER (WHERE duration_ms IS NOT NULL AND duration_ms >= 0) AS p50_run_duration_ms,
         percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)
@@ -236,6 +283,7 @@ SELECT
     r.verification_checks,
     r.verification_passed,
     r.hard_floor_hits,
+    r.hygiene_blocks,
     r.p50_run_duration_ms,
     r.p95_run_duration_ms,
     r.run_tokens_in,

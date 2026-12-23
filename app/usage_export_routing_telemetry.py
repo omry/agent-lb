@@ -19,6 +19,7 @@ from app.usage_export_routing_sql import (
     HOURLY_WEIGHTS_SQL,
     REQUEST_CELLS_SQL,
     RUN_CELLS_SQL,
+    THREAD_CLASSES_CTE,
     USAGE_DELTAS_SQL,
     WEEKLY_MINUTES,
 )
@@ -45,7 +46,8 @@ RULE = (
     "and effort-suffixed model ids (gemini-4-neon-medium -> gemini-4-neon + medium) are normalized before grouping. "
     "Synthetic 'Runaway loop breaker' 429s are split into runaway_breaker_429s and excluded from real_429s. "
     "Quality metrics export verification_pass_rate (passed/total check, typecheck, lint, build, or test commands), "
-    "rework_rate (threads requiring >1 run), and hard_floor_hits (denied pre-tool/MCP Hard Floor violations). "
+    "rework_rate (threads requiring >1 run), hard_floor_hits (true Hard Floor 1-7 blocks), and "
+    "hygiene_blocks (non-floor rails-gate pre-tool hygiene blocks). "
     "Seat % deltas sum positive monotonic rises within each account reset window and apportion each hour's provider "
     "delta across active cells by token-equivalent weight (in + 0.1*cached + 5*out)."
 )
@@ -180,6 +182,7 @@ def _empty_cell(key: tuple[str, str, str, str]) -> dict[str, Any]:
         "verification_passed": 0,
         "verification_pass_rate": None,
         "hard_floor_hits": 0,
+        "hygiene_blocks": 0,
         "five_hour_seat_pct_delta": 0.0,
         "weekly_seat_pct_delta": 0.0,
         "five_hour_pct_per_run": None,
@@ -195,14 +198,22 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
     since = now - timedelta(days=WINDOW_DAYS)
     params = {"since": since, "now": now}
     has_task_class = _column_exists(cursor, "request_logs", "task_class")
+    has_t3_runs = _table_exists(cursor, "t3_runs")
     req_sql = REQUEST_CELLS_SQL if has_task_class else REQUEST_CELLS_SQL.replace("r.task_class", "NULL::text")
     hourly_sql = HOURLY_WEIGHTS_SQL if has_task_class else HOURLY_WEIGHTS_SQL.replace("r.task_class", "NULL::text")
+    if not has_t3_runs:
+        empty_cte = (
+            "thread_classes AS (SELECT NULL::text AS host, NULL::text AS thread_id, NULL::text AS task_class WHERE false),\n"
+            "thread_classes_any_host AS (SELECT NULL::text AS thread_id, NULL::text AS task_class WHERE false)"
+        )
+        req_sql = req_sql.replace(THREAD_CLASSES_CTE, empty_cte)
+        hourly_sql = hourly_sql.replace(THREAD_CLASSES_CTE, empty_cte)
 
     req_rows = rows(cursor, req_sql, params)
     hourly_rows = rows(cursor, hourly_sql, params)
-    if _table_exists(cursor, "t3_runs"):
+    if has_t3_runs:
         run_sql = RUN_CELLS_SQL
-        for col in ("verification_checks", "verification_passed", "hard_floor_hits"):
+        for col in ("verification_checks", "verification_passed", "hard_floor_hits", "hygiene_blocks"):
             if not _column_exists(cursor, "t3_runs", col):
                 run_sql = run_sql.replace(f"r.{col}", f"0 AS {col}")
         run_rows = rows(cursor, run_sql, params)
@@ -259,6 +270,7 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
         cell["verification_passed"] = int(row["verification_passed"])
         cell["verification_pass_rate"] = _rate(cell["verification_passed"], cell["verification_checks"])
         cell["hard_floor_hits"] = int(row["hard_floor_hits"])
+        cell["hygiene_blocks"] = int(row["hygiene_blocks"])
         if cell["requests"] == 0:
             cell["tokens_in"] = int(row["run_tokens_in"])
             cell["tokens_cached"] = int(row["run_tokens_cached"])
@@ -284,6 +296,7 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
         p_v_checks = sum(c["verification_checks"] for c in subset)
         p_v_passed = sum(c["verification_passed"] for c in subset)
         p_floor_hits = sum(c["hard_floor_hits"] for c in subset)
+        p_hygiene_blocks = sum(c["hygiene_blocks"] for c in subset)
         p_five, p_week = prov_deltas.get(prov, [0.0, 0.0])
         providers[prov] = {
             "cells": len(subset),
@@ -299,6 +312,7 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
             "rework_count": p_rework,
             "rework_rate": _rate(p_rework, p_one_shot_total),
             "hard_floor_hits": p_floor_hits,
+            "hygiene_blocks": p_hygiene_blocks,
             "real_429s": sum(c["real_429s"] for c in subset),
             "runaway_breaker_429s": sum(c["runaway_breaker_429s"] for c in subset),
             "five_hour_seat_pct_delta": round(p_five, 3),

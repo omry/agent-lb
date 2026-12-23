@@ -23,6 +23,14 @@ def lane_event_request(pending_requests: Sequence[LaneRequestT], event_type: str
     return next((request_state for request_state in pending_requests if request_state.response_id), None)
 
 
+def lane_is_busy(pending_requests: Sequence[LaneRequestT], request_state: LaneRequestT) -> bool:
+    return any(pending is not request_state and pending.response_id is not None for pending in pending_requests)
+
+
+def is_notice_event(event_type: str | None) -> bool:
+    return event_type != "error" and not (event_type or "").startswith("response.")
+
+
 def abandon_closes_socket(
     pending_requests: Sequence[LaneRequestT],
     request_state: LaneRequestT,

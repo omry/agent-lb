@@ -102,6 +102,7 @@ class _StreamingRetryMixin:
         state.RetryableStreamError = _RetryableStreamError
         state.StreamSettlement = _StreamSettlement
         state.TransientStreamError = _TransientStreamError
+        state.TerminalStreamError = _TerminalStreamError
         state.WebSocketUpstreamControl = _WebSocketUpstreamControl
         state.apply_error_metadata = _apply_error_metadata
         state.normalize_error_code = _normalize_error_code

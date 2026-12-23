@@ -18,6 +18,7 @@ from app.modules.federation.exceptions import (
     FederationPeerRequestError,
 )
 from app.modules.federation.push_auth import PushSource, require_federation_push_source
+from app.modules.federation.push_health import push_receiver_sync_status
 from app.modules.federation.push_receiver import FederationPushReceiver
 from app.modules.federation.scheduler import FederationMirrorScheduler
 from app.modules.federation.schemas import (
@@ -34,6 +35,7 @@ from app.modules.federation.schemas import (
     FederationCheckoutResponse,
     FederationMirrorResponse,
     FederationMirrorStatus,
+    FederationPushReceiverStatus,
     FederationPushRequest,
     FederationPushResponse,
     FederationRequestLogsRequest,
@@ -181,6 +183,7 @@ async def get_status(
             last_success_at=scheduler.usage_push_last_success_at if scheduler else None,
             last_error=scheduler.usage_push_last_error if scheduler else None,
         ),
+        push_receiver=FederationPushReceiverStatus(**push_receiver_sync_status(settings.federation_push_sources_path)),
         accounts=FederationAccountCounts(owned=owned, mirrored=mirrored, owner_stale=owner_stale),
     )
 

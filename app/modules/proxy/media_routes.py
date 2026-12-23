@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from typing import Annotated
+
 from fastapi import APIRouter, Body, Depends, File, Form, Path, Request, Response, Security, UploadFile
 from fastapi.responses import JSONResponse
-from pydantic import ValidationError
+from pydantic import BeforeValidator, Field, ValidationError
 
 from app.core.auth.dependencies import validate_proxy_api_key
 from app.core.clients.files import FileProxyError
@@ -170,11 +172,29 @@ async def v1_images_generations(
     return response
 
 
+def _decode_edit_image(value: object) -> tuple[bytes, str | None]:
+    url = value.get("image_url") if isinstance(value, dict) else None
+    if not isinstance(url, str):
+        raise ValueError("Expected an image_url data URL")
+    data, mime = images_service_module.decode_data_url(url)
+    if not data or mime not in {"image/png", "image/jpeg", "image/webp"}:
+        raise ValueError("Expected an inline PNG, JPEG or WebP image")
+    return data, mime
+
+
+_EditImage = Annotated[tuple[bytes, str | None], BeforeValidator(_decode_edit_image)]
+
+
+class _JsonImageEdit(V1ImagesEditsForm):
+    images: list[_EditImage] = Field(min_length=1)
+    mask: _EditImage | None = None
+
+
 @media_routes_v1_router.post("/images/edits", response_model=None)
 async def v1_images_edits(
     request: Request,
     model: str | None = Form(None),
-    prompt: str = Form(...),
+    prompt: str | None = Form(None),
     image: list[UploadFile] | None = File(None),
     image_brackets: list[UploadFile] | None = File(None, alias="image[]"),
     mask: UploadFile | None = File(None),
@@ -192,6 +212,21 @@ async def v1_images_edits(
     context: ProxyContext = Depends(get_proxy_context),
     api_key: ApiKeyData | None = Security(validate_proxy_api_key),
 ) -> Response:
+    if request.headers.get("content-type", "").partition(";")[0].strip().lower() == "application/json":
+        try:
+            edit = _JsonImageEdit.model_validate_json(await request.body())
+        except ValidationError as exc:
+            return logged_error_json_response(request, 400, openai_validation_error(exc))
+
+        return await proxy_images_edit_request(
+            request=request,
+            payload=edit,
+            images=edit.images,
+            mask=edit.mask,
+            context=context,
+            api_key=api_key,
+        )
+
     raw_form: dict[str, object] = {
         "model": model,
         "prompt": prompt,

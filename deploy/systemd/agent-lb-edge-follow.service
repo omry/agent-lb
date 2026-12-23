@@ -9,6 +9,7 @@ Environment=AGENT_LB_FOLLOW_ROOT=%h/.agent-lb-edge/follow
 Environment=AGENT_LB_SYNC_SRC=%h/repos/agent-lb
 Environment=AGENT_LB_BIN_DIR=%h/.agent-lb-edge/follow-bin
 Environment=AGENT_LB_SYNC_UV=uv
+Environment=AGENT_LB_FOLLOW_SCAN_S=600
 Environment=AGENT_LB_FOLLOW_SYSTEMD_UNITS=agent-lb-edge
 Environment=AGENT_LB_FOLLOW_HEALTH_URL=http://127.0.0.1:2458/health
 ExecStart=/usr/bin/python3 %h/agent-lb-edge/scripts/runtime_follow.py tick

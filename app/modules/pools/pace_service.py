@@ -10,11 +10,12 @@ from app.db.models import UsageHistory
 from app.db.request_models import RequestLog
 from app.modules.accounts.schemas import AccountSummary
 from app.modules.pools.pace_curve import (
+    CODEX_WEEKLY_FLOOR,
+    MONTHLY_PROVIDERS,
     OUTPUT_POINTS_PER_MILLION,
-    PLAN_FACTORS,
-    SINGLE_WINDOW_PROVIDERS,
     account_input,
     excluded,
+    plan_factor,
     pool_pace,
     recent_burn,
     short_window_capacity,
@@ -174,7 +175,7 @@ async def provider_pace(
         daily_output = await output_since(session, provider, now - timedelta(hours=24))
         if daily_output >= MIN_CONVERSION_OUTPUT:
             conversion = slow * 24 / (daily_output / 1e6)
-    unknown_plans = sorted({s.plan_type for s in members if s.plan_type not in PLAN_FACTORS.get(provider, {})})
+    unknown_plans = sorted({s.plan_type for s in members if plan_factor(provider, s.plan_type) is None})
     pace = pool_pace(
         accounts,
         now,
@@ -183,7 +184,8 @@ async def provider_pace(
         ungoverned=ungoverned,
         capacity=short_window_capacity(accounts, ratio),
         incomplete=len(accounts) != len(members),
-        last_eligible=0 if provider in SINGLE_WINDOW_PROVIDERS else 1,
+        last_eligible=0 if provider in MONTHLY_PROVIDERS else 1,
+        weekly_floor=CODEX_WEEKLY_FLOOR if provider == "openai" else None,
         previous=_PREVIOUS.get(provider),
         tick=now.replace(minute=now.minute // 5 * 5, second=0, microsecond=0).isoformat(),
     )

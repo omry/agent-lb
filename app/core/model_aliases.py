@@ -15,7 +15,11 @@ requested_model_alias: ContextVar[str | None] = ContextVar("requested_model_alia
 
 
 def model_is_excluded(model: str) -> bool:
-    return any(fnmatchcase(model, pattern) for pattern in get_settings().excluded_model_patterns)
+    patterns = get_settings().excluded_model_patterns
+    normalized = model.strip().lower()
+    if normalized != model and normalized.startswith("gpt-") and any(fnmatchcase(normalized, p) for p in patterns):
+        return True
+    return any(fnmatchcase(model, pattern) for pattern in patterns)
 
 
 def resolve_model(model: str) -> str:
@@ -43,13 +47,11 @@ class Aliases:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         settings = get_settings()
-        if not settings.model_aliases and not settings.excluded_model_patterns:
+        has_policy = bool(settings.model_aliases or settings.excluded_model_patterns)
+        if scope.get("method") != "POST" and not (scope["type"] == "websocket" and has_policy):
             await self.app(scope, receive, send)
             return
         path = scope.get("path", "").rstrip("/")
-        if scope["type"] not in {"http", "websocket"}:
-            await self.app(scope, receive, send)
-            return
         route_scope = {**scope, "path": path}
         if not any(
             getattr(getattr(route, "endpoint", None), "__module__", "").startswith("app.modules.proxy.")
@@ -91,13 +93,8 @@ class Aliases:
 
                 await self.app(scope, receive_frame, send)
                 return
-            if scope.get("method") != "POST":
-                await self.app(scope, receive, send)
-                return
             chunks = bytearray()
-            limit = max(
-                get_settings().max_decompressed_body_bytes, get_settings().max_decompressed_responses_body_bytes
-            )
+            limit = max(settings.max_decompressed_body_bytes, settings.max_decompressed_responses_body_bytes)
             while True:
                 message = await receive()
                 if message["type"] == "http.disconnect":
@@ -123,7 +120,7 @@ class Aliases:
 
             content_type = next((v for k, v in scope["headers"] if k.lower() == b"content-type"), b"")
             try:
-                rewritten = rewrite_models(raw, content_type, rewrite)
+                rewritten = rewrite_models(raw, content_type, rewrite) if has_policy else raw
             except ModelExcluded as exc:
                 await model_error(str(exc), "/messages" in path)(scope, receive, send)
                 return

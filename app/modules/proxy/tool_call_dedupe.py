@@ -263,7 +263,7 @@ def dedupe_replayed_side_effect_input_items(
 
     kept = [True] * len(input_items)
     rewritten: dict[int, JsonValue] = {}
-    first_call_id_by_key: dict[tuple[str, str | None, str], str | None] = {}
+    call_ids_by_key: dict[tuple[str, str | None, str], set[str | None]] = {}
     first_call_index_by_key: dict[tuple[str, str | None, str], int] = {}
     output_index_by_call_index: dict[int, int | None] = {}
     next_output_cursor_by_call_id: dict[str, int] = {}
@@ -271,7 +271,7 @@ def dedupe_replayed_side_effect_input_items(
     removed_count = 0
     for index, item in enumerate(input_items):
         if isinstance(item, dict) and replayed_input_segment_boundary(item):
-            first_call_id_by_key.clear()
+            call_ids_by_key.clear()
             first_call_index_by_key.clear()
             last_side_effect_key = None
         key = call_keys.get(index)
@@ -280,16 +280,16 @@ def dedupe_replayed_side_effect_input_items(
             if (
                 last_side_effect_key is not None
                 and output_call_id is not None
-                and first_call_id_by_key.get(last_side_effect_key) == output_call_id
+                and output_call_id in call_ids_by_key.get(last_side_effect_key, ())
             ):
                 continue
             if output_call_id is not None or (isinstance(item, dict) and replayed_tool_call_segment_boundary(item)):
-                first_call_id_by_key.clear()
+                call_ids_by_key.clear()
                 first_call_index_by_key.clear()
                 last_side_effect_key = None
             continue
         if last_side_effect_key is not None and key != last_side_effect_key:
-            first_call_id_by_key.clear()
+            call_ids_by_key.clear()
         last_side_effect_key = key
         call_id = call_ids.get(index)
         output_index = (
@@ -303,16 +303,20 @@ def dedupe_replayed_side_effect_input_items(
             else None
         )
         output_index_by_call_index[index] = output_index
-        if key not in first_call_id_by_key:
-            first_call_id_by_key[key] = call_id
+        if key not in call_ids_by_key:
+            call_ids_by_key[key] = {call_id}
             first_call_index_by_key[key] = index
             continue
 
-        first_call_index = first_call_index_by_key.get(key)
+        first_call_index = first_call_index_by_key.pop(key, None)
         if first_call_index is not None and output_index_by_call_index.get(first_call_index) is None:
             rewritten[first_call_index] = replayed_tool_call_without_output_as_assistant_message(
                 cast(Mapping[str, JsonValue], input_items[first_call_index])
             )
+            removed_count += 1
+        if output_index is not None and call_id not in call_ids_by_key[key]:
+            call_ids_by_key[key].add(call_id)
+            continue
         removed_count += 1
         kept[index] = False
         if output_index is not None:

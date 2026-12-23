@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from app.core.model_aliases import model_is_visible
 from app.core.openai.model_registry import get_model_registry
 from app.modules.proxy.claude_codex_bridge import CCGPT_MODEL, CCGPT_WORKER_MODEL
 
@@ -11,11 +12,17 @@ CCGPT_LATEST_FAMILIES = ("sol", "luna", "astra")
 
 
 def resolve_ccgpt_model(name: str | None) -> tuple[str, str | None] | None:
-    if not name:
+    if not name or not model_is_visible(name):
         return None
-    served = {slug for slug in get_model_registry().get_models_with_fallback() if slug.startswith("gpt-")}
+    served = {
+        slug
+        for slug in get_model_registry().get_models_with_fallback()
+        if slug.startswith("gpt-") and model_is_visible(slug)
+    }
 
-    served.update((CCGPT_MODEL, CCGPT_WORKER_MODEL))
+    for fallback_slug in (CCGPT_MODEL, CCGPT_WORKER_MODEL):
+        if model_is_visible(fallback_slug):
+            served.add(fallback_slug)
     if name in served:
         return name, None
     base, _, effort = name.rpartition("-")

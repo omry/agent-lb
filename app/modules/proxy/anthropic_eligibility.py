@@ -4,9 +4,11 @@ from collections.abc import Collection
 
 from app.core.anthropic.extra_usage import EXTRA_USAGE_QUOTA_KEY as _ANTHROPIC_EXTRA_USAGE_QUOTA_KEY
 from app.core.anthropic.extra_usage import extra_usage_blocked
+from app.core.anthropic.model_registry import get_anthropic_model_registry
 from app.core.anthropic.quota_keys import model_quota_key
 from app.core.balancer.exclusions import active_model_exclusions
 from app.core.config.settings import get_settings
+from app.core.model_aliases import resolve_model
 from app.core.providers import ANTHROPIC_PROVIDER_NAME
 from app.core.utils.time import naive_utc_to_epoch, utcnow
 from app.db.models import AccountStatus, AdditionalUsageHistory, UsageHistory
@@ -62,7 +64,19 @@ class AnthropicEligibilityMixin:
             provider_accounts = [
                 account for account in await repos.accounts.list_accounts() if account.provider.lower() == provider_name
             ]
-            account_ids = [account.id for account in selectable_accounts(provider_accounts)]
+            selectable = selectable_accounts(provider_accounts)
+            model_ineligible_count = 0
+            if provider_name == ANTHROPIC_PROVIDER_NAME and model:
+                resolved_model = resolve_model(resolve_model_alias(model) or model)
+                anthropic_registry = get_anthropic_model_registry()
+                before_count = len(selectable)
+                selectable = [
+                    account
+                    for account in selectable
+                    if anthropic_registry.is_account_eligible_for_model(account.id, resolved_model)
+                ]
+                model_ineligible_count = before_count - len(selectable)
+            account_ids = [account.id for account in selectable]
             request_quota_cooldowns = await quota_cooldown_store.latest(
                 repos.additional_usage, quota_key, account_ids, seat_wide=extra_usage_gate
             )
@@ -286,6 +300,7 @@ class AnthropicEligibilityMixin:
                 cooldown_blocked_count=len(cooling_account_ids),
                 cooldown_reset_at=min(cooldown_resets) if cooldown_resets else None,
                 model_hold_count=model_hold_count,
+                model_ineligible_count=model_ineligible_count,
                 weekly_exhausted_count=weekly_exhausted_count,
                 paid_fallback_account_ids=paid_fallback_account_ids,
                 burn_first_account_ids=burn_first_account_ids,

@@ -84,6 +84,8 @@ class Tally:
 def model_family(group: RequestGroup, driver: str | None) -> str:
     name = group.model.lower()
     if group.provider == "gemini" or name.startswith("gemini-"):
+        if "helium" in name:
+            return "Helium"
         if "hydrogen" in name:
             return "Hydrogen"
         if "neon" in name:

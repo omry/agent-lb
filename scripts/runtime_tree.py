@@ -252,7 +252,7 @@ def apply_live(paths: Paths, rels: list[str], deleted: list[str]) -> None:
 
 
 def backup(paths: Paths, label: str) -> Path:
-    dest = paths.backups / f"{label}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}"
+    dest = paths.backups / f"{label}-{time.strftime('%Y%m%dT%H%M%SZ', time.gmtime())}-{time.time_ns()}"
     (dest / "runtime").mkdir(parents=True, exist_ok=True)
     done = run(
         [*rsync_args(manage_static=True), f"{paths.runtime}/", f"{dest / 'runtime'}/"], timeout=600, log=paths.log

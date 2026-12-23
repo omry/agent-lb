@@ -5,6 +5,7 @@ from typing import Annotated, Any
 
 from pydantic import Field, StringConstraints, model_validator
 
+from app.core.utils.task_class import normalize_task_class
 from app.core.utils.time import to_utc_naive
 from app.modules.shared.schemas import DashboardModel
 
@@ -64,6 +65,7 @@ class SyncRun(DashboardModel):
     verification_checks: int = Field(default=0, ge=0)
     verification_passed: int = Field(default=0, ge=0)
     hard_floor_hits: int = Field(default=0, ge=0)
+    hygiene_blocks: int = Field(default=0, ge=0)
     turn_token_usage: dict[str, Any] | None = None
     requested_at: datetime | None = None
     started_at: datetime | None = None
@@ -72,6 +74,7 @@ class SyncRun(DashboardModel):
 
     @model_validator(mode="after")
     def _normalize(self) -> SyncRun:
+        self.task_class = normalize_task_class(self.task_class)
         for name in ("requested_at", "started_at", "completed_at"):
             value = getattr(self, name)
             if value is not None:

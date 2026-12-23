@@ -176,6 +176,20 @@ class _WebSocketPrepareMixin:
             ),
             request_usage_budget=estimate_api_key_request_usage(responses_payload),
         )
+        had_prompt_cache_key = _prompt_cache_key_from_request_model(responses_payload) is not None
+        affinity_policy = _sticky_key_for_responses_request(
+            responses_payload,
+            headers,
+            codex_session_affinity=codex_session_affinity,
+            openai_cache_affinity=openai_cache_affinity,
+            openai_cache_affinity_max_age_seconds=openai_cache_affinity_max_age_seconds,
+            sticky_threads_enabled=sticky_threads_enabled,
+            api_key=api_key,
+        )
+        if original_full_resend_payload is not None and responses_payload.prompt_cache_key:
+            original_full_resend_payload.prompt_cache_key = responses_payload.prompt_cache_key
+        if client_full_resend_payload is not None and responses_payload.prompt_cache_key:
+            client_full_resend_payload.prompt_cache_key = responses_payload.prompt_cache_key
         try:
             session_id = _owner_lookup_session_id_from_headers(headers)
             request_state, text_data = proxy._prepare_response_bridge_request_state(
@@ -217,7 +231,6 @@ class _WebSocketPrepareMixin:
                 if isinstance(responses_payload.input, list)
                 else None,
             )
-        had_prompt_cache_key = _prompt_cache_key_from_request_model(responses_payload) is not None
         if previous_response_trimmed_input_count is not None:
             request_state.input_item_count = previous_response_trimmed_input_count
             request_state.input_full_fingerprint = previous_response_trimmed_input_fingerprint
@@ -250,15 +263,6 @@ class _WebSocketPrepareMixin:
                     responses_payload.previous_response_id,
                     request_state.input_item_count,
                 )
-        affinity_policy = _sticky_key_for_responses_request(
-            responses_payload,
-            headers,
-            codex_session_affinity=codex_session_affinity,
-            openai_cache_affinity=openai_cache_affinity,
-            openai_cache_affinity_max_age_seconds=openai_cache_affinity_max_age_seconds,
-            sticky_threads_enabled=sticky_threads_enabled,
-            api_key=api_key,
-        )
         sticky_key_source = "none"
         if affinity_policy.kind == StickySessionKind.CODEX_SESSION:
             sticky_key_source = (

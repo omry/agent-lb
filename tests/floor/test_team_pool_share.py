@@ -8,11 +8,14 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import delete, event, select
 
+from app.core.exceptions import TeamMemberOverCapError, TeamModelNotAllowedError
 from app.core.utils.time import utcnow
 from app.db.models import Account, AccountStatus, UsageHistory
 from app.db.request_models import ApiKey, ApiKeyAccountAssignment, RequestLog
 from app.db.session import SessionLocal, engine
+from app.modules.team.member_policy import GATE_NEAR_CAP, GATE_OK, GATE_OVER_CAP, compute_gate
 from app.modules.team.pool_share import pool_share_windows, reset_pool_share_cache
+from app.modules.team.provider_pool_share import enforce_pool_share_gate, member_pool_share_windows
 from app.modules.team.service import invalidate_team_member_caches
 
 pytestmark = pytest.mark.integration
@@ -257,4 +260,102 @@ async def test_pool_share_idle_rolled_window_has_future_advisory_reset_and_uses_
             assert queries == []
         finally:
             event.remove(engine.sync_engine, "before_cursor_execute", count_queries)
+    reset_pool_share_cache()
+
+
+@pytest.mark.asyncio
+async def test_pool_share_kimi_monthly_non_monthly_plan_filter_and_fail_closed(db_setup):
+    del db_setup
+    from app.db.access_models import TeamMember
+
+    now = utcnow().replace(microsecond=0)
+    reset_pool_share_cache()
+    async with SessionLocal() as session:
+        def _acc(acc_id: str, provider: str, plan: str, status: AccountStatus = AccountStatus.ACTIVE) -> Account:
+            return Account(
+                id=acc_id,
+                email=f"{acc_id}@example.invalid",
+                provider=provider,
+                plan_type=plan,
+                access_token_encrypted=b"a",
+                refresh_token_encrypted=b"b",
+                last_refresh=now,
+                status=status,
+            )
+
+        session.add_all(
+            [
+                _acc("kimi-1", "kimi", "kimi-coding"),
+                _acc("openai-pro", "openai", "pro"),
+                _acc("ablit-1", "abliteration", "abliteration"),
+                _acc("openrouter-1", "openrouter", "openrouter"),
+                _acc("glm-1", "glm", "glm-coding", AccountStatus.PAUSED),
+            ]
+        )
+        await session.flush()
+        ts = lambda dt: int(dt.replace(tzinfo=timezone.utc).timestamp())
+        session.add_all(
+            [
+                UsageHistory(account_id="kimi-1", window="primary", used_percent=0, window_minutes=300, reset_at=ts(now + timedelta(hours=4)), recorded_at=now - timedelta(minutes=1)),
+                UsageHistory(account_id="kimi-1", window="monthly", used_percent=50, window_minutes=43200, reset_at=ts(now + timedelta(days=2)), recorded_at=now - timedelta(minutes=1)),
+                UsageHistory(account_id="openai-pro", window="primary", used_percent=10, window_minutes=10080, reset_at=ts(now + timedelta(days=4)), recorded_at=now - timedelta(minutes=1)),
+                UsageHistory(account_id="openai-pro", window="monthly", used_percent=27, window_minutes=43200, reset_at=ts(now - timedelta(days=120)), recorded_at=now - timedelta(days=150)),
+                UsageHistory(account_id="openrouter-1", window="credits", used_percent=0, window_minutes=None, reset_at=None, credits_has=True, credits_unlimited=False, credits_balance=0.90, credits_cap=5816.14, credits_spent=5815.24, recorded_at=now - timedelta(days=60)),
+            ]
+        )
+        capped = TeamMember(
+            id="capped",
+            name="Capped",
+            pool_share_percent=25,
+            pool_share_percent_by_provider={"kimi": 25, "openai": 25, "abliteration": 25, "openrouter": 25, "glm": 25},
+        )
+        uncapped = TeamMember(id="uncapped", name="Uncapped", pool_share_percent=None)
+        session.add_all([capped, uncapped])
+        await session.flush()
+        session.add_all(
+            [
+                ApiKey(id="capped-key", name="capped", member_id="capped", key_hash="chash", key_prefix="sk-clb-c"),
+                ApiKey(id="uncapped-key", name="uncapped", member_id="uncapped", key_hash="uhash", key_prefix="sk-clb-u"),
+            ]
+        )
+        session.add_all(
+            [
+                _log("kimi-1", "capped-key", now - timedelta(days=1), 1, 100),
+                _log("kimi-1", None, now - timedelta(days=1), 3, 300),
+            ]
+        )
+        await session.commit()
+
+        openai_windows = await member_pool_share_windows(session, capped, now=now, provider="openai")
+        assert [w.window for w in openai_windows] == ["pool_week"]
+
+        kimi_windows = await member_pool_share_windows(session, capped, now=now, provider="kimi")
+        by_name = {w.window: w for w in kimi_windows}
+        assert set(by_name) == {"pool_5h", "pool_month"}
+        assert by_name["pool_month"].used_percent == pytest.approx(12.5)
+        assert compute_gate(capped, {}, kimi_windows) == GATE_OK
+        await enforce_pool_share_gate(session, capped, now=now, model="kimi-for-coding", provider=None, contact_line="Contact admin.")
+
+        for unsupported_model in ("abliterated-model-large-v2", "glm-5.2", "deepseek-flash"):
+            with pytest.raises(TeamModelNotAllowedError) as exc_info:
+                await enforce_pool_share_gate(session, capped, now=now, model=unsupported_model, provider=None, contact_line="Contact admin.")
+            assert exc_info.value.code == "team_pool_share_unmeasurable"
+            await enforce_pool_share_gate(session, uncapped, now=now, model=unsupported_model, provider=None, contact_line="Contact admin.")
+
+        session.add(_log("kimi-1", "capped-key", now - timedelta(hours=12), 1, 100))
+        await session.commit()
+        reset_pool_share_cache()
+        near_windows = await member_pool_share_windows(session, capped, now=now, provider="kimi")
+        assert {w.window: w for w in near_windows}["pool_month"].used_percent == pytest.approx(20.0)
+        assert compute_gate(capped, {}, near_windows) == GATE_NEAR_CAP
+
+        session.add(_log("kimi-1", "capped-key", now - timedelta(hours=6), 1, 100))
+        await session.commit()
+        reset_pool_share_cache()
+        over_windows = await member_pool_share_windows(session, capped, now=now, provider="kimi")
+        assert {w.window: w for w in over_windows}["pool_month"].used_percent == pytest.approx(25.0)
+        assert compute_gate(capped, {}, over_windows) == GATE_OVER_CAP
+        with pytest.raises(TeamMemberOverCapError) as over_exc:
+            await enforce_pool_share_gate(session, capped, now=now, model="kimi-for-coding", provider=None, contact_line="Contact admin.")
+        assert over_exc.value.window == "pool_month"
     reset_pool_share_cache()

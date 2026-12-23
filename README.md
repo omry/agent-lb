@@ -259,6 +259,37 @@ The protected proxy routes covered by this setting are:
 Environment variables with `AGENT_LB_` prefix or `.env.local`. See [`.env.example`](.env.example).
 SQLite is the default database backend; PostgreSQL is optional via `AGENT_LB_DATABASE_URL` (for example `postgresql+asyncpg://...`).
 
+File-backed SQLite retains **8 foreground and 4 background connections** by default, down from 15 per pool.
+Under load, the pools can open 6 extra foreground and 8 extra background connections, for totals of 14 and 12.
+The pools reuse these connections across closely spaced bursts.
+After 10 seconds without demand for the extra capacity, the pool starts closing excess idle connections.
+On Linux with glibc, if both pools are idle when retirement finishes, a worker thread asks glibc to
+return unused memory to the operating system.
+If you set only `AGENT_LB_DATABASE_POOL_SIZE`, both pools still use that size.
+For example, setting it to 4 gives you 4 foreground and 4 background connections.
+Set `AGENT_LB_DATABASE_BACKGROUND_POOL_SIZE` to override the background size independently.
+Set `AGENT_LB_DATABASE_MAX_OVERFLOW` to override both overflow limits.
+`AGENT_LB_DATABASE_BACKGROUND_MAX_OVERFLOW` takes precedence for the background pool.
+PostgreSQL pool defaults are unchanged.
+
+`AGENT_LB_DATABASE_SQLITE_CACHE_MIB` sets the SQLite page cache target for each foreground and background
+pool connection. The default has dropped from **64 MiB to 1 MiB per connection** to reduce memory use
+when multiple connections are active. A smaller cache can increase read traffic on repeated dashboard queries.
+To restore the previous target, set `AGENT_LB_DATABASE_SQLITE_CACHE_MIB=64` and restart agent-lb.
+
+Dashboard requests for the same receipt page, receipt summary or usage summary share an in-progress
+read when their query strings match within the same app and event loop. The next request after
+completion starts a new read. Account and pool lists are read independently. On file-backed SQLite,
+latest-window and bulk usage queries use the caller's session connection. Bulk history reads stream
+all matching rows in batches of 128.
+
+To keep accounts in reserve, set `AGENT_LB_POOL_RESERVE_ACCOUNT_IDS` in the private environment of each
+proxy to a comma-separated list of exact local account IDs. Leave it empty for normal routing.
+The load balancer prefers healthy, eligible accounts outside the list, including when a sticky session
+returns from reserve. When all other eligible accounts are unavailable or draining (by default at
+85% short-window or 90% long-window usage), healthy reserves can take the full load. If neither group
+is healthy, normal fallback rules apply. Caller restrictions and explicit single-account scopes still apply.
+
 The Docker Compose `postgres` profile uses the Postgres 18 image and mounts the named data volume at
 `/var/lib/postgresql`, the parent of the image's versioned `PGDATA` directory.
 

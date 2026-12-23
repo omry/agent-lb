@@ -7,6 +7,7 @@ from pydantic import ValidationError
 from app.core.errors import OpenAIErrorEnvelope, openai_error
 from app.core.exceptions import ProxyModelNotAllowed
 from app.core.middleware.model_rewrite import note_model_rewrite
+from app.core.model_aliases import model_is_visible
 from app.core.openai.exceptions import ClientPayloadError
 from app.core.openai.model_registry import ModelRegistry, get_model_registry
 from app.core.openai.requests import ResponsesCompactRequest, ResponsesReasoning, ResponsesRequest
@@ -19,16 +20,23 @@ from app.core.types import JsonValue
 from app.core.utils.request_id import get_request_id
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.model_families import resolve_ccgpt_model
-from app.modules.proxy.responses_tool_output import cap_responses_tool_outputs
 
 logger = logging.getLogger(__name__)
 
 
 _UNSUPPORTED_UPSTREAM_REASONING_EFFORTS: frozenset[str] = frozenset({"minimal"})
 _DEFAULT_REASONING_EFFORT_FALLBACK = "low"
+_MODEL_IMPLICIT_REASONING_EFFORT_DEFAULTS: dict[str, str] = {
+    "gpt-6.3-astra": "medium",
+}
 
 
 _GPT5_ALIAS_BASE_MODELS: tuple[str, ...] = (
+    "gpt-6.3-astra",
+    "gpt-6.2-astra",
+    "gpt-6.2-sol",
+    "gpt-6.1-sol",
+    "gpt-6-astra",
     "gpt-5.4-mini",
     "gpt-5.3-codex",
     "gpt-5.2-codex",
@@ -70,6 +78,10 @@ _UPSTREAM_OMIT_SERVICE_TIERS: frozenset[str] = frozenset({"auto", "default"})
 
 
 def validate_model_access(api_key: ApiKeyData | None, model: str | None) -> None:
+    if model is not None:
+        effective_model = resolve_model_alias(model)
+        if not model_is_visible(model) or (effective_model is not None and not model_is_visible(effective_model)):
+            raise ProxyModelNotAllowed(f"Model '{model}' is excluded by operator policy")
     if api_key is None:
         return
     if not api_key.allowed_models:
@@ -89,6 +101,7 @@ def apply_api_key_enforcement(
 
     if api_key is None:
         normalize_unsupported_reasoning_effort(payload)
+        apply_default_reasoning_effort(payload)
         return
 
     if api_key.enforced_model and payload.model != api_key.enforced_model:
@@ -119,6 +132,7 @@ def apply_api_key_enforcement(
             )
 
     normalize_unsupported_reasoning_effort(payload)
+    apply_default_reasoning_effort(payload)
 
     if api_key.enforced_service_tier is not None:
         requested_service_tier = getattr(payload, "service_tier", None)
@@ -245,6 +259,22 @@ def _resolve_alias_service_tier(tokens: list[str]) -> str | None:
     return None
 
 
+def apply_default_reasoning_effort(
+    payload: ResponsesRequest | ResponsesCompactRequest,
+) -> None:
+    if not isinstance(payload, ResponsesRequest):
+        return
+    if payload.reasoning is not None and payload.reasoning.effort is not None:
+        return
+    default_effort = _MODEL_IMPLICIT_REASONING_EFFORT_DEFAULTS.get((payload.model or "").strip().lower())
+    if default_effort is None:
+        return
+    if payload.reasoning is None:
+        payload.reasoning = ResponsesReasoning(effort=default_effort)
+    else:
+        payload.reasoning.effort = default_effort
+
+
 def normalize_unsupported_reasoning_effort(
     payload: ResponsesRequest | ResponsesCompactRequest,
     *,
@@ -336,7 +366,6 @@ def normalize_responses_request_payload(
         responses = ResponsesRequest.model_validate(payload)
     enforce_strict_text_format(responses)
     enforce_strict_function_tools_format(responses.tools)
-    cap_responses_tool_outputs(responses)
     return responses
 
 

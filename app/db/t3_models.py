@@ -70,6 +70,7 @@ class T3Run(Base):
     verification_checks: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     verification_passed: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     hard_floor_hits: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+    hygiene_blocks: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
     input_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     cached_input_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     cache_creation_tokens: Mapped[int | None] = mapped_column(BigInteger, nullable=True)

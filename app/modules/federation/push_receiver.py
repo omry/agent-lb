@@ -12,6 +12,7 @@ from app.core.crypto import TokenEncryptor
 from app.core.providers.registry import list_provider_names
 from app.modules.federation.exceptions import FederationConflictError
 from app.modules.federation.push_auth import PushSource
+from app.modules.federation.push_health import record_push_acceptance
 from app.modules.federation.repository import LOCAL_ONLY_PROVIDERS, FederationRepository
 from app.modules.federation.schemas import FederationPushRequest, FederationPushResponse, FederationPushSkip
 from app.modules.proxy.account_cache import get_account_selection_cache
@@ -103,6 +104,10 @@ class FederationPushReceiver:
                     chatgpt_account_id=account.chatgpt_account_id,
                     access_token=account.access_token,
                     expires_at_ms=account.expires_at_ms,
+                    reset_at=account.reset_at,
+                    blocked_at=account.blocked_at,
+                    usage_windows=account.usage_windows,
+                    additional_usage_windows=account.additional_usage_windows,
                     owner_instance_id=owner,
                     local_instance_id=self._settings.local_instance_id,
                     encryptor=self._encryptor,
@@ -123,6 +128,7 @@ class FederationPushReceiver:
             window_days=self._settings.federation_usage_window_days,
             account_ids=set(accepted),
         )
+        record_push_acceptance(self._settings.federation_push_sources_path, owner_instance=owner)
         return FederationPushResponse(
             source=source.name, accepted=accepted, skipped=skipped, removed=removed, usage=usage
         )

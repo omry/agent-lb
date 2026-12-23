@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth.dependencies import set_dashboard_error_format, validate_dashboard_session
@@ -11,6 +11,10 @@ from app.db.session import get_session
 from app.modules.receipts.repository import ReceiptFilters, ReceiptsRepository
 from app.modules.receipts.schemas import ReceiptsResponse, ReceiptSummary
 from app.modules.receipts.service import ReceiptsService
+from app.modules.shared.dashboard_reads import DashboardRead
+
+_receipts_page = DashboardRead[ReceiptsResponse]()
+_receipts_summary = DashboardRead[ReceiptSummary]()
 
 router = APIRouter(
     prefix="/api/receipts",
@@ -25,6 +29,7 @@ def _filters(since, until, account_id, api_key_id, session_id, provider, pool, m
 
 @router.get("", response_model=ReceiptsResponse)
 async def list_receipts(
+    request: Request,
     since: datetime | None = None,
     until: datetime | None = None,
     account_id: list[str] | None = Query(default=None),
@@ -38,15 +43,15 @@ async def list_receipts(
     offset: int = Query(default=0, ge=0),
     session: AsyncSession = Depends(get_session),
 ) -> ReceiptsResponse:
-    return await ReceiptsService(ReceiptsRepository(session)).page(
-        _filters(since, until, account_id, api_key_id, session_id, provider, pool, model, status),
-        limit,
-        offset,
+    filters = _filters(since, until, account_id, api_key_id, session_id, provider, pool, model, status)
+    return await _receipts_page.run(
+        request, lambda: ReceiptsService(ReceiptsRepository(session)).page(filters, limit, offset)
     )
 
 
 @router.get("/summary", response_model=ReceiptSummary)
 async def summary(
+    request: Request,
     since: datetime | None = None,
     until: datetime | None = None,
     account_id: list[str] | None = Query(default=None),
@@ -60,8 +65,7 @@ async def summary(
     bucket: Literal["hour", "6h", "day"] = "6h",
     session: AsyncSession = Depends(get_session),
 ) -> ReceiptSummary:
-    return await ReceiptsService(ReceiptsRepository(session)).summary(
-        _filters(since, until, account_id, api_key_id, session_id, provider, pool, model, status),
-        group_by,
-        bucket,
+    filters = _filters(since, until, account_id, api_key_id, session_id, provider, pool, model, status)
+    return await _receipts_summary.run(
+        request, lambda: ReceiptsService(ReceiptsRepository(session)).summary(filters, group_by, bucket)
     )

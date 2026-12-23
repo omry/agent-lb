@@ -31,6 +31,14 @@ class ResetGrant(BaseModel):
     usable_now: bool = False
     use_requires_limit: bool = True
 
+    def is_fable_scoped(self) -> bool:
+        clears = {window.strip().lower() for window in self.clears if window.strip()}
+        if "seven_day" in clears:
+            return False
+        if "seven_day_overage_included" in clears or any("fable" in window for window in clears):
+            return True
+        return "fable" in self.id.lower()
+
 
 class ResetStatus(BaseModel):
     model_config = ConfigDict(extra="ignore")

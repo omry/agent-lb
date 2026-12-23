@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 from datetime import datetime, timedelta, timezone
 
-from app.core.claude_reset_week import FULL_PERCENT, week_cap, week_start
+from app.core.claude_reset_week import week_cap, week_start
 from app.core.clients import anthropic_resets, rate_limit_resets
 from app.core.config.settings import get_settings
 from app.core.providers import ANTHROPIC_PROVIDER_NAME, OPENAI_PROVIDER_NAME, normalize_provider_name
@@ -14,8 +14,9 @@ from app.modules.accounts.auth_manager import is_locally_owned
 from app.modules.accounts.lifecycle import AccountsLifecycle
 from app.modules.accounts.reset_credit_attempts import ResetCreditAttemptsRepository
 from app.modules.accounts.reset_credit_recovery import (
+    anthropic_reset_usage_blocker,
     capacity_recorded_since,
-    clear_recovered_reset_cooldown,
+    clear_recovered_anthropic_state,
     refresh_standard_capacity,
 )
 from app.modules.accounts.schemas import (
@@ -23,6 +24,7 @@ from app.modules.accounts.schemas import (
     AccountResetCreditConsumeResponse,
     AccountResetCreditsResponse,
 )
+from app.modules.accounts.service_caches import invalidate_additional_quotas_cache
 from app.modules.accounts.subscription_status import is_subscription_usable
 from app.modules.proxy.account_cache import get_account_selection_cache
 
@@ -265,6 +267,7 @@ class AccountsService(AccountsLifecycle):
         attempts = self._reset_attempts or ResetCreditAttemptsRepository(self._repo.session)
         primary_before, secondary_before = await self._latest_usage_percents(account_id)
         cleared_windows: list[str] = []
+        fable_only = False
         attempt = await attempts.active()
         if attempt is not None:
             if attempt.account_id != account_id or (credit_id is not None and credit_id != attempt.credit_id):
@@ -277,6 +280,7 @@ class AccountsService(AccountsLifecycle):
                 )
             result_code = attempt.result_code or "reset"
             windows_reset = attempt.windows_reset
+            fable_only = "fable" in (attempt.credit_id or "").lower()
         else:
             start = week_start(datetime.now(timezone.utc))
             used = await attempts.anthropic_applied_count_since(to_utc_naive(start))
@@ -284,13 +288,9 @@ class AccountsService(AccountsLifecycle):
                 raise AccountResetCreditsUnavailableError(
                     f"Weekly Claude reset cap reached: {used} of {week_cap(start)} this week"
                 )
-            if secondary_before is None or secondary_before < FULL_PERCENT:
-                shown = "unread" if secondary_before is None else f"{secondary_before:g}%"
-                raise AccountResetCreditsUnavailableError(
-                    f"A Claude reset needs the account's week at {FULL_PERCENT:g}% used or more; it is {shown}"
-                )
             inventory = await anthropic_resets.fetch_status(access_token=token)
-            grant = inventory.usable_grant(datetime.now(timezone.utc), credit_id)
+            now = datetime.now(timezone.utc)
+            grant = inventory.usable_grant(now, credit_id)
             if grant is None:
                 return AccountResetCreditConsumeResponse(
                     status="not_redeemed",
@@ -302,6 +302,16 @@ class AccountsService(AccountsLifecycle):
                     secondary_used_percent_before=secondary_before,
                     secondary_used_percent_after=secondary_before,
                 )
+            fable_only = grant.is_fable_scoped()
+            blocker = await anthropic_reset_usage_blocker(
+                account_id,
+                fable_only=fable_only,
+                secondary_before=secondary_before,
+                additional_usage_repo=self._additional_usage_repo,
+                now=now,
+            )
+            if blocker is not None:
+                raise AccountResetCreditsUnavailableError(blocker)
 
             attempt_trigger = "manual_override" if (override_daily_limit or override_weekly_limit) else trigger
             attempt = await attempts.create(account_id, grant.id, attempt_trigger)
@@ -329,14 +339,16 @@ class AccountsService(AccountsLifecycle):
                     secondary_used_percent_before=secondary_before,
                 )
         reset_credit_cache.clear(account_id)
+        invalidate_additional_quotas_cache()
         if self._usage_repo and self._usage_updater:
             recovered = await refresh_standard_capacity(account, self._usage_updater, self._usage_repo)
             get_account_selection_cache().invalidate()
-            if recovered is True:
-                await clear_recovered_reset_cooldown(account_id, self._repo)
             if recovered is not True and attempt.applied_at is not None:
                 recovered = await capacity_recorded_since(account_id, self._usage_repo, attempt.applied_at)
             if recovered is True:
+                await clear_recovered_anthropic_state(
+                    account_id, self._repo, self._additional_usage_repo, fable_only=fable_only
+                )
                 await attempts.settle(attempt, result_code)
         primary_after, secondary_after = await self._latest_usage_percents(account_id)
         return AccountResetCreditConsumeResponse(

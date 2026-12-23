@@ -79,6 +79,18 @@ def _normalize_usage(usage: UsageTokens | ResponseUsage | None) -> UsageTokens |
 
 
 DEFAULT_PRICING_MODELS: dict[str, ModelPrice] = {
+    "gpt-6.3-astra": ModelPrice(
+        input_per_1m=8.0,
+        cached_input_per_1m=0.40,
+        output_per_1m=40.0,
+        priority_input_per_1m=16.0,
+        priority_cached_input_per_1m=0.80,
+        priority_output_per_1m=80.0,
+        long_context_threshold_tokens=272_000,
+        long_context_input_per_1m=16.0,
+        long_context_cached_input_per_1m=0.80,
+        long_context_output_per_1m=60.0,
+    ),
     "gpt-6.2-astra": ModelPrice(
         input_per_1m=8.0,
         cached_input_per_1m=0.40,
@@ -354,10 +366,25 @@ DEFAULT_PRICING_MODELS: dict[str, ModelPrice] = {
         cached_input_per_1m=0.15,
         output_per_1m=15.0,
     ),
+    "gemini-helium": ModelPrice(
+        input_per_1m=0.5,
+        cached_input_per_1m=0.05,
+        output_per_1m=2.5,
+    ),
     "gemini-4-hydrogen": ModelPrice(
         input_per_1m=0.5,
         cached_input_per_1m=0.05,
         output_per_1m=2.5,
+    ),
+    "gemini-3.5-flash-lite": ModelPrice(
+        input_per_1m=0.1,
+        cached_input_per_1m=0.025,
+        output_per_1m=0.4,
+    ),
+    "gemini-3.1-flash-lite": ModelPrice(
+        input_per_1m=0.1,
+        cached_input_per_1m=0.025,
+        output_per_1m=0.4,
     ),
 }
 
@@ -371,7 +398,7 @@ DEFAULT_MODEL_ALIASES: dict[str, str] = {
     },
     **{
         f"{model}-{suffix}": model
-        for model in ("gemini-4-neon", "gemini-4-hydrogen")
+        for model in ("gemini-4-neon", "gemini-helium", "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
         for suffix in ("low", "medium", "high", "xhigh")
     },
     "gpt-5.6-sol*": "gpt-5.6-sol",
