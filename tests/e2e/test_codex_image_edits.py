@@ -139,7 +139,7 @@ async def test_multipart_edit_still_requires_prompt(sdk_client, e2e_client, monk
         (CODEX_EDITS, {"model": IMAGE_MODEL, "prompt": "Edit this", "images": [{"image_url": PNG}]}),
     ],
 )
-async def test_enforced_image_model_preserves_explicit_key_hosts(sdk_client, e2e_client, monkeypatch, path, body):
+async def test_explicit_key_hosts_limit_retry(sdk_client, e2e_client, monkeypatch, path, body):
     snapshot = get_model_registry().get_snapshot()
     assert snapshot is not None
     models = [*snapshot.models.values(), replace(_make_upstream_model(DISALLOWED_HOST), priority=-1)]
@@ -149,7 +149,6 @@ async def test_enforced_image_model_preserves_explicit_key_hosts(sdk_client, e2e
         json={
             "name": "restricted image key",
             "allowedModels": [IMAGE_MODEL, IMAGE_HOST_MODEL, DEFAULT_MODEL],
-            "enforcedModel": IMAGE_MODEL,
         },
     )
     assert key.status_code == 200
@@ -169,28 +168,30 @@ async def test_enforced_image_model_preserves_explicit_key_hosts(sdk_client, e2e
     assert captured["tools"][0]["model"] == IMAGE_MODEL
 
 
-async def test_image_only_key_chooses_host_without_steering(sdk_client, e2e_client, monkeypatch):
-    key = await e2e_client.post(
-        "/api/api-keys/",
-        json={
-            "name": "image only key",
-            "allowedModels": [IMAGE_MODEL],
-            "enforcedModel": IMAGE_MODEL,
-        },
-    )
+@pytest.mark.parametrize("path", ["/v1/images/generations", CODEX_EDITS])
+@pytest.mark.parametrize(
+    "policy",
+    [
+        {"allowedModels": [IMAGE_MODEL]},
+        {"enforcedModel": IMAGE_MODEL},
+        {"allowedModels": [IMAGE_MODEL, IMAGE_HOST_MODEL], "enforcedModel": IMAGE_MODEL},
+    ],
+)
+async def test_image_only_key_requires_chat_access(sdk_client, e2e_client, monkeypatch, path, policy):
+    key = await e2e_client.post("/api/api-keys/", json={"name": "image only key", **policy})
     assert key.status_code == 200
     captured = {}
     _patch_images_upstream(monkeypatch, captured=captured)
-    response = await e2e_client.post(
-        CODEX_EDITS,
-        headers={
-            "Authorization": f"Bearer {key.json()['key']}",
-            "x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL}),
-        },
-        json={"model": IMAGE_MODEL, "prompt": "Edit this", "images": [{"image_url": PNG}]},
-    )
-    assert response.status_code == 200
-    assert captured["attempts"] == [DEFAULT_MODEL]
+    body: dict[str, object] = {"model": IMAGE_MODEL, "prompt": "A circle"}
+    headers = {"Authorization": f"Bearer {key.json()['key']}"}
+    if path == CODEX_EDITS:
+        body["images"] = [{"image_url": PNG}]
+        headers["x-codex-turn-metadata"] = json.dumps({"model": IMAGE_HOST_MODEL})
+    response = await e2e_client.post(path, headers=headers, json=body)
+    assert not captured
+    assert response.status_code == 403
+    assert response.json()["error"]["code"] == "model_not_allowed"
+    assert "chat model" in response.json()["error"]["message"]
 
 
 async def _issue_member_key(client, allowed):
@@ -202,6 +203,39 @@ async def _issue_member_key(client, allowed):
     )
     assert issued.status_code == 200
     return issued.json()
+
+
+@pytest.mark.parametrize("path", ["/backend-api/codex/images/generations", CODEX_EDITS])
+@pytest.mark.parametrize(
+    ("key_hosts", "member_hosts", "status", "attempts"),
+    [
+        ([DEFAULT_MODEL], [IMAGE_HOST_MODEL], 403, []),
+        ([IMAGE_HOST_MODEL, DEFAULT_MODEL], [IMAGE_HOST_MODEL], 400, [IMAGE_HOST_MODEL]),
+        ([IMAGE_HOST_MODEL], [IMAGE_HOST_MODEL, DEFAULT_MODEL], 400, [IMAGE_HOST_MODEL]),
+        ([DEFAULT_MODEL, IMAGE_HOST_MODEL], [DEFAULT_MODEL, IMAGE_HOST_MODEL], 200, [IMAGE_HOST_MODEL, DEFAULT_MODEL]),
+    ],
+)
+async def test_key_and_member_limit_every_image_attempt(
+    sdk_client, e2e_client, monkeypatch, path, key_hosts, member_hosts, status, attempts
+):
+    key = await _issue_member_key(e2e_client, [IMAGE_MODEL, *member_hosts])
+    updated = await e2e_client.patch(f"/api/api-keys/{key['id']}", json={"allowedModels": [IMAGE_MODEL, *key_hosts]})
+    assert updated.status_code == 200
+    captured = {}
+    _patch_images_upstream(monkeypatch, captured=captured, rejection="model_not_found")
+    body: dict[str, object] = {"model": IMAGE_MODEL, "prompt": "A circle"}
+    if path == CODEX_EDITS:
+        body["images"] = [{"image_url": PNG}]
+    response = await e2e_client.post(
+        path,
+        headers={
+            "Authorization": f"Bearer {key['key']}",
+            "x-codex-turn-metadata": json.dumps({"model": IMAGE_HOST_MODEL}),
+        },
+        json=body,
+    )
+    assert captured.get("attempts", []) == attempts
+    assert response.status_code == status
 
 
 @pytest.mark.parametrize("path", ["/backend-api/codex/images/generations", CODEX_EDITS])
@@ -226,10 +260,10 @@ async def test_member_deleted_after_auth_never_reaches_upstream(sdk_client, e2e_
 @pytest.mark.parametrize(
     ("scope", "extra", "hint", "rejection", "status", "attempts"),
     [
-        ("key", ["claude-opus-4-6"], IMAGE_HOST_MODEL, None, 200, [DEFAULT_MODEL]),
+        ("key", ["claude-opus-4-6"], IMAGE_HOST_MODEL, None, 403, []),
         ("key", ["gemini-pro", IMAGE_HOST_MODEL], DEFAULT_MODEL, None, 200, [IMAGE_HOST_MODEL]),
         ("key", ["claude-opus-4-6", "gpt-unavailable"], None, None, 503, []),
-        ("member", [], IMAGE_HOST_MODEL, None, 200, [DEFAULT_MODEL]),
+        ("member", [], IMAGE_HOST_MODEL, None, 403, []),
         ("member", [IMAGE_HOST_MODEL], DEFAULT_MODEL, None, 200, [IMAGE_HOST_MODEL]),
         ("member", [IMAGE_HOST_MODEL], None, None, 200, [IMAGE_HOST_MODEL]),
         ("member", [IMAGE_HOST_MODEL], IMAGE_HOST_MODEL, "model_not_found", 400, [IMAGE_HOST_MODEL]),

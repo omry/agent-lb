@@ -497,7 +497,7 @@ class TestImages:
     @pytest.mark.parametrize(
         ("allowed", "preferred", "expected"),
         [
-            ([IMAGE_MODEL], IMAGE_HOST_MODEL, DEFAULT_MODEL),
+            ([IMAGE_MODEL, DEFAULT_MODEL], IMAGE_HOST_MODEL, DEFAULT_MODEL),
             ([IMAGE_MODEL, IMAGE_HOST_MODEL], DEFAULT_MODEL, IMAGE_HOST_MODEL),
         ],
     )

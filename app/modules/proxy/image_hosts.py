@@ -5,6 +5,7 @@ from collections.abc import Iterable, Mapping
 
 from app.core.balancer.tiers import account_tier
 from app.core.config.settings_cache import get_settings_cache
+from app.core.exceptions import ProxyModelNotAllowed
 from app.core.model_aliases import model_is_visible, resolve_model
 from app.core.openai.images import is_supported_image_model
 from app.core.openai.model_registry import UpstreamModel, get_model_registry
@@ -14,7 +15,7 @@ from app.db.session import get_background_session
 from app.modules.api_keys.service_data import ApiKeyData
 from app.modules.proxy.caller_policy import resolve_caller_selection_policy
 from app.modules.proxy.load_balancer_policy import NO_PLAN_SUPPORT_FOR_MODEL
-from app.modules.proxy.model_metadata import allowed_models_for_api_key, canonical_model_set, model_visibility
+from app.modules.proxy.model_metadata import allowed_models_for_api_key, model_visibility
 from app.modules.proxy.request_policy import resolve_model_alias
 from app.modules.team.member_policy import deserialize_allowed_models, model_is_allowed
 from app.modules.team.provider_pool_share import resolve_provider_for_model
@@ -59,6 +60,23 @@ def _host_restrictions(models: Iterable[str]) -> list[str]:
 
 
 async def image_hosts(headers: Mapping[str, str], api_key: ApiKeyData | None, *, edit: bool) -> list[str]:
+    allowed = allowed_models_for_api_key(api_key)
+    allowed_hosts = _host_restrictions(allowed) if allowed is not None else None
+    member_hosts: list[str] | None = None
+    if api_key and api_key.member_id is not None:
+        async with get_background_session() as session:
+            member = await TeamRepository(session).get_by_id(api_key.member_id)
+            if member is None:
+                return []
+            member_models = deserialize_allowed_models(member.allowed_models)
+        if member_models:
+            if allowed_hosts is None:
+                member_hosts = _host_restrictions(member_models)
+            else:
+                allowed_hosts = [slug for slug in allowed_hosts if model_is_allowed(slug, member_models)]
+    if allowed_hosts == [] or member_hosts == []:
+        raise ProxyModelNotAllowed("Image requests require access to a compatible OpenAI chat model.")
+
     snapshot = get_model_registry().get_snapshot()
     if snapshot is None:
         return []
@@ -77,28 +95,11 @@ async def image_hosts(headers: Mapping[str, str], api_key: ApiKeyData | None, *,
             return []
 
     preferred = _turn_model(headers)
-    allowed = allowed_models_for_api_key(api_key)
-    configured_allowed = (
-        canonical_model_set(api_key.allowed_models) if api_key and api_key.allowed_models else allowed
-    )
-    allowed_hosts = _host_restrictions(configured_allowed or ())
-    member_hosts: list[str] = []
-    if api_key and api_key.member_id is not None:
-        async with get_background_session() as session:
-            member = await TeamRepository(session).get_by_id(api_key.member_id)
-            if member is None:
-                return []
-            member_models = deserialize_allowed_models(member.allowed_models)
-        member_hosts = _host_restrictions(member_models or ())
-        if member_models and not member_hosts:
-            preferred = None
-    if allowed is not None and not allowed_hosts:
-        preferred = None
     candidates = [
         model
         for model in snapshot.models.values()
-        if (not allowed_hosts or model.slug in allowed_hosts)
-        and (not member_hosts or model_is_allowed(model.slug, member_hosts))
+        if (allowed_hosts is None or model.slug in allowed_hosts)
+        and (member_hosts is None or model_is_allowed(model.slug, member_hosts))
         and _can_host(model, edit=edit)
         and (
             scope is None
