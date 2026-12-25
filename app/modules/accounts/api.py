@@ -316,14 +316,13 @@ async def consume_account_reset_credit(
     context: AccountsContext = Depends(get_accounts_context),
 ) -> AccountResetCreditConsumeResponse:
     credit_id = body.credit_id if body else None
-    override_daily_limit = bool(body and body.override_daily_limit)
-    override_weekly_limit = bool(body and body.override_weekly_limit)
+    names = ("override_daily_limit", "override_weekly_limit", "override_ownership")
+    overrides = {name: bool(body and getattr(body, name)) for name in names}
     try:
         result = await context.service.redeem_rate_limit_reset_credit(
             account_id,
             credit_id=credit_id,
-            override_daily_limit=override_daily_limit,
-            override_weekly_limit=override_weekly_limit,
+            **overrides,
         )
     except AccountResetCreditsUnavailableError as exc:
         raise DashboardConflictError(str(exc), code="account_reset_credits_unavailable") from exc
@@ -345,8 +344,7 @@ async def consume_account_reset_credit(
         details={
             "account_id": account_id,
             "credit_id": credit_id,
-            "override_daily_limit": override_daily_limit,
-            "override_weekly_limit": override_weekly_limit,
+            **overrides,
             "code": result.code,
             "windows_reset": result.windows_reset,
             "cleared_windows": result.cleared_windows,

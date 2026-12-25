@@ -14,7 +14,6 @@ from app.modules.accounts.auth_manager import is_locally_owned
 from app.modules.accounts.lifecycle import AccountsLifecycle
 from app.modules.accounts.reset_credit_attempts import ResetCreditAttemptsRepository
 from app.modules.accounts.reset_credit_recovery import (
-    anthropic_reset_usage_blocker,
     capacity_recorded_since,
     clear_recovered_anthropic_state,
     refresh_standard_capacity,
@@ -111,18 +110,18 @@ class AccountsService(AccountsLifecycle):
         trigger: str = "manual",
         override_daily_limit: bool = False,
         override_weekly_limit: bool = False,
+        override_ownership: bool = False,
     ) -> AccountResetCreditConsumeResponse | None:
 
         account = await self._repo.get_by_id(account_id)
         if account is None:
             return None
-        if not is_locally_owned(account, get_settings()):
+        overriding = override_daily_limit or override_weekly_limit or override_ownership
+        if not override_ownership and not is_locally_owned(account, get_settings()):
             raise AccountResetCreditsUnavailableError("Account is not locally owned and cannot use reset credits")
-        if (override_daily_limit or override_weekly_limit) and trigger != "manual":
+        if overriding and trigger != "manual":
             raise AccountResetCreditsUnavailableError("Only manual redemption may override Claude reset limits")
-        if (override_daily_limit or override_weekly_limit) and normalize_provider_name(
-            account.provider
-        ) != ANTHROPIC_PROVIDER_NAME:
+        if overriding and normalize_provider_name(account.provider) != ANTHROPIC_PROVIDER_NAME:
             raise AccountResetCreditsUnavailableError("Reset-limit overrides are available only for Claude resets")
         credit_account = await self._reset_credit_account(account)
         if normalize_provider_name(credit_account.provider) == ANTHROPIC_PROVIDER_NAME:
@@ -132,6 +131,7 @@ class AccountsService(AccountsLifecycle):
                 trigger=trigger,
                 override_daily_limit=override_daily_limit,
                 override_weekly_limit=override_weekly_limit,
+                override_ownership=override_ownership,
             )
 
         primary_before, secondary_before = await self._latest_usage_percents(account_id)
@@ -259,8 +259,9 @@ class AccountsService(AccountsLifecycle):
         trigger: str,
         override_daily_limit: bool,
         override_weekly_limit: bool,
+        override_ownership: bool,
     ) -> AccountResetCreditConsumeResponse:
-        if not is_locally_owned(account, get_settings()):
+        if not override_ownership and not is_locally_owned(account, get_settings()):
             raise AccountResetCreditsUnavailableError("Account is not locally owned and cannot use reset credits")
         account_id = account.id
         token = self._encryptor.decrypt(account.access_token_encrypted)
@@ -303,17 +304,10 @@ class AccountsService(AccountsLifecycle):
                     secondary_used_percent_after=secondary_before,
                 )
             fable_only = grant.is_fable_scoped()
-            blocker = await anthropic_reset_usage_blocker(
-                account_id,
-                fable_only=fable_only,
-                secondary_before=secondary_before,
-                additional_usage_repo=self._additional_usage_repo,
-                now=now,
-            )
-            if blocker is not None:
-                raise AccountResetCreditsUnavailableError(blocker)
 
-            attempt_trigger = "manual_override" if (override_daily_limit or override_weekly_limit) else trigger
+            attempt_trigger = (
+                "manual_override" if override_daily_limit or override_weekly_limit or override_ownership else trigger
+            )
             attempt = await attempts.create(account_id, grant.id, attempt_trigger)
             if attempt is None:
                 raise AccountResetCreditsUnavailableError("Another reset attempt is already running")

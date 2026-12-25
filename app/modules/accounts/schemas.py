@@ -377,6 +377,10 @@ class AccountResetCreditConsumeRequest(DashboardModel):
         default=False,
         description="Explicit manual Claude override of the local weekly reset cap; automatic allowance is unchanged.",
     )
+    override_ownership: bool = Field(
+        default=False,
+        description="Explicit manual Claude redemption on a federated account, with its owner's agreement.",
+    )
 
 
 class AccountResetCreditConsumeResponse(DashboardModel):
