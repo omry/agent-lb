@@ -6,7 +6,6 @@ struct PoolSection: View {
   let projections: ProjectionsResponse?
   let scope: ProviderScope
   let scopedAccounts: [Account]
-
   let arbitrage: ArbitrageStats?
   let hasError: Bool
   let retry: () -> Void
@@ -27,33 +26,90 @@ struct PoolSection: View {
 
   var body: some View {
     VStack(alignment: .leading, spacing: PanelMetrics.poolSpacing) {
-      SectionLabel(showsPoolTiles ? "POOLS" : "POOL")
-        .frame(height: PanelMetrics.poolLabel)
-      if scope.isSeatVendor {
-        seatVendorBody
-      } else if hasError && summary == nil && !isScoped {
+      if hasError && summary == nil && !isScoped && menuPools.isEmpty {
         RetryRow(retry: retry)
-      } else if showsPoolTiles {
-        poolTiles
-        paceCard
-        metricsStrip
-        if hasError {
-          RetryRow(retry: retry)
-        }
-      } else if scope == .google {
-        cards
-        GoogleUsageStrip(usage: googleUsage)
-        if hasError {
-          RetryRow(retry: retry)
-        }
       } else {
-        cards
-        paceCard
-        metricsStrip
+        card
+        strip
         if hasError {
           RetryRow(retry: retry)
         }
       }
+    }
+  }
+
+  private var card: some View {
+    let rows = paceRows
+    return VStack(alignment: .leading, spacing: 0) {
+      Group {
+        if showsPoolTiles {
+          poolTiles.frame(height: PanelMetrics.tileRow)
+        } else {
+          gauges.frame(height: PanelMetrics.gaugeRow)
+        }
+      }
+      ForEach(rows) { row in
+        PaceRowView(row: row, showsName: scope == .all || rows.count > 1, now: menuNow)
+          .frame(height: PanelMetrics.paceRow)
+          .padding(.top, PanelMetrics.paceGap)
+      }
+    }
+    .padding(.horizontal, 12)
+    .padding(.vertical, PanelMetrics.poolPadding)
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .panelSurface()
+  }
+
+  @ViewBuilder
+  private var gauges: some View {
+    if scope.isSeatVendor {
+      let vendor = seatVendor
+      if vendor.cards.isEmpty {
+        HStack {
+          Text(vendor.quietLine ?? "")
+          Spacer(minLength: 8)
+          Text(vendor.seatsText).foregroundStyle(.tertiary)
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+      } else {
+        HStack(spacing: 12) {
+          ForEach(vendor.cards) { card in
+            GaugeCell(
+              title: card.detail ?? card.title,
+              percent: card.remainingPercent,
+              value: card.valueText,
+              detail: card.resetText,
+              help: card.help + " · " + card.seatsText
+            )
+          }
+        }
+      }
+    } else {
+      windowGauges
+    }
+  }
+
+  @ViewBuilder
+  private var strip: some View {
+    if scope.isSeatVendor {
+      VStack(alignment: .leading, spacing: PanelMetrics.metricsSpacing) {
+        ForEach(Array(seatVendor.stripLines.enumerated()), id: \.offset) { _, line in
+          Text(line).frame(height: PanelMetrics.metricsLine)
+        }
+      }
+      .font(.system(size: 10, design: .monospaced))
+      .foregroundStyle(.secondary)
+      .lineLimit(1)
+      .minimumScaleFactor(0.85)
+      .padding(.horizontal, 2)
+    } else if scope == .google {
+      GoogleUsageStrip(usage: googleUsage)
+        .padding(.horizontal, 2)
+    } else {
+      metricsStrip
     }
   }
 
@@ -61,55 +117,12 @@ struct PoolSection: View {
     SeatVendorSummary.build(scope: scope, pools: vendorPools, seats: seats, summary: summary, now: menuNow)
   }
 
-  @ViewBuilder
-  private var seatVendorBody: some View {
-    let vendor = seatVendor
-    if vendor.cards.isEmpty {
-      if scope == .muse {
-        if let line = vendor.quietLine {
-          Text(line).font(.system(size: 11)).foregroundStyle(.secondary)
-        }
-      } else {
-        SeatQuietCard(vendor: vendor)
-      }
-    } else {
-      HStack(alignment: .top, spacing: 10) {
-        ForEach(vendor.cards) { card in
-          SeatWindowCard(model: card)
-        }
-      }
-    }
-    paceCard
-    VStack(alignment: .leading, spacing: PanelMetrics.metricsSpacing) {
-      ForEach(Array(vendor.stripLines.enumerated()), id: \.offset) { _, line in
-        Text(line)
-          .frame(height: PanelMetrics.metricsLine)
-      }
-    }
-    .font(.system(size: 11, design: .monospaced))
-    .monospacedDigit()
-    .foregroundStyle(.secondary)
-    .lineLimit(1)
-    .minimumScaleFactor(0.85)
-    if hasError {
-      RetryRow(retry: retry)
-    }
-  }
-
   var paceRows: [WeeklyPaceRow] {
-    WeeklyPace.rows(pools: pacePools, scope: scope, now: menuNow)
-  }
-
-  @ViewBuilder
-  private var paceCard: some View {
-    let rows = paceRows
-    if !rows.isEmpty {
-      WeeklyPaceCard(rows: rows, showsNames: scope == .all || rows.count > 1, now: menuNow)
-    }
+    WeeklyPace.visibleRows(pools: pacePools, scope: scope, now: menuNow)
   }
 
   static func metricsLineCount(
-    scope: ProviderScope, summary: UsageSummary?, hasArbitrage: Bool, googleUsage: GoogleUsage? = nil
+    scope: ProviderScope, summary: UsageSummary?, googleUsage: GoogleUsage? = nil
   ) -> Int {
     if scope == .google {
       return GoogleUsage.metricsLineCount(googleUsage)
@@ -117,9 +130,7 @@ struct PoolSection: View {
     if scope.isSeatVendor {
       return max(1, SeatVendorSummary.stripLines(summary: summary).count)
     }
-    let hasTokenLine = summary?.metrics?.tokensSecondaryWindow != nil
-      || (scope == .all && (summary?.seatActivity?.runs ?? 0) > 0)
-    return 1 + (hasTokenLine ? 1 : 0) + (hasArbitrage ? 1 : 0)
+    return 1
   }
 
   private var poolTiles: some View {
@@ -130,50 +141,55 @@ struct PoolSection: View {
           .frame(maxWidth: .infinity)
       }
     }
-    .padding(12)
-    .frame(maxWidth: .infinity)
-    .frame(height: PanelMetrics.poolCard, alignment: .center)
-    .background(.thinMaterial, in: .rect(cornerRadius: 8))
     .help(PoolMenu.footer(plan: plan) ?? "")
   }
 
-  private var cards: some View {
+  private var windowGauges: some View {
     let now = Date.now
-    let headlineAccountCount = scopedAccounts.filter { $0.isHeadlineCountable }.count
-    return HStack(alignment: .top, spacing: 10) {
+    return HStack(spacing: 12) {
       if displayedWindows.contains(.primary) {
-        WindowCard(
-          title: "5-HOUR LIMIT",
-          accountCount: headlineAccountCount,
-          window: primaryWindow(now: now),
-          knownFull: knownFull(.primary),
-          recoveredCredits: recovered(.primary, now: now),
-          schedule: scheduleTooltip(.primary, now: now),
-
-          status: scope == .google ? googleStatus(.primary) : isScoped ? nil : riskStatus
-        )
+        windowGauge(.primary, title: "5-hour", now: now)
       }
-      WindowCard(
-        title: secondaryTitle,
-        accountCount: headlineAccountCount,
-        window: secondaryWindow(now: now),
-        knownFull: knownFull(.secondary),
-        recoveredCredits: recovered(.secondary, now: now),
-        schedule: scheduleTooltip(.secondary, now: now),
-        status: scope == .google ? googleStatus(.secondary) : nil
-      )
+      windowGauge(.secondary, title: secondaryTitle, now: now)
     }
   }
 
-  private var secondaryTitle: String {
-    if isScoped { return "WEEKLY LIMIT" }
-    return summary?.secondaryWindow == nil && summary?.monthlyWindow != nil
-      ? "MONTHLY LIMIT" : "WEEKLY LIMIT"
+  private func windowGauge(_ window: ProviderScope.Window, title: String, now: Date) -> some View {
+    let usage = window == .primary ? primaryWindow(now: now) : secondaryWindow(now: now)
+    return GaugeCell(
+      title: title,
+      percent: usage?.remainingPercent,
+      value: usage?.remainingPercent.map(Format.percent) ?? "—",
+      detail: windowDetail(window, usage: usage, now: now),
+      help: scheduleTooltip(window, now: now)
+    )
   }
 
-  private func googleStatus(_ window: ProviderScope.Window) -> WindowCard.Status {
-    let reported = GoogleUsage.reportedWindow(scopedAccounts, window: window) != nil
-    return .init(text: reported ? "reported by Google" : "no quota from Google", emphasized: false, warning: false)
+  private func windowDetail(_ window: ProviderScope.Window, usage: UsageWindow?, now: Date) -> String {
+    if scope == .google, usage == nil { return "no quota from Google" }
+    var parts: [String] = []
+    if let remaining = usage?.remainingCredits, let capacity = usage?.capacityCredits {
+      parts.append(Format.credits(remaining: remaining, capacity: capacity))
+    }
+    if knownFull(window) {
+      parts.append("full")
+    } else if let resetAt = usage?.resetAt, resetAt > now {
+      let countdown = Format.countdownCompact(to: resetAt, relativeTo: now)
+      if scope != .google, let credits = recovered(window, now: now), credits > 0 {
+        parts.append("\(ResetDisplay.recoveryCredits(credits)) in \(countdown)")
+      } else {
+        parts.append("resets in \(countdown)")
+      }
+    }
+    if window == .primary, !isScoped, let risk = elevatedRisk {
+      parts.append("risk: \(risk)")
+    }
+    return parts.isEmpty ? "no reset reported" : parts.joined(separator: " · ")
+  }
+
+  private var secondaryTitle: String {
+    if isScoped { return "weekly" }
+    return summary?.secondaryWindow == nil && summary?.monthlyWindow != nil ? "monthly" : "weekly"
   }
 
   private func primaryWindow(now: Date) -> UsageWindow? {
@@ -219,67 +235,53 @@ struct PoolSection: View {
       .joined(separator: "\n")
   }
 
-  private var riskStatus: WindowCard.Status? {
-    let level = projections?.depletionPrimary?.riskLevel ?? "safe"
-    let elevated = ["warning", "danger", "critical"].contains(level)
-    return .init(text: "risk: \(level)", emphasized: elevated, warning: elevated)
+  private var elevatedRisk: String? {
+    guard let level = projections?.depletionPrimary?.riskLevel,
+          ["warning", "danger", "critical"].contains(level) else { return nil }
+    return level
   }
 
   private var metricsStrip: some View {
-    VStack(alignment: .leading, spacing: PanelMetrics.metricsSpacing) {
-      HStack(alignment: .firstTextBaseline, spacing: 14) {
-        if let requests = summary?.metrics?.requests7d {
-          Text("\(Format.compact(requests)) req · 7d")
-        }
-        if let rate = summary?.metrics?.errorRate7d {
-          Text("err \(String(format: "%.2f", rate * 100))%")
-        }
-        if scope == .all && (summary?.metrics?.requests7d != nil || summary?.metrics?.errorRate7d != nil) {
-          Text("· all providers")
-            .font(.system(size: 9))
-            .foregroundStyle(.tertiary)
+    HStack(alignment: .firstTextBaseline, spacing: 12) {
+      Text("7d").foregroundStyle(.tertiary)
+      if let requests = summary?.metrics?.requests7d {
+        Text("\(Format.compact(requests)) req")
+      }
+      if let rate = summary?.metrics?.errorRate7d {
+        Text("\(String(format: "%.2f", rate * 100))% err")
+      }
+      if let tokens = summary?.metrics?.tokensSecondaryWindow {
+        Text("\(Format.compactLarge(tokens)) tok")
+        if let cached = summary?.metrics?.cachedTokensSecondaryWindow,
+           let share = Format.cachedPercent(cached: cached, total: tokens) {
+          Text(share)
         }
       }
-      .frame(height: PanelMetrics.metricsLine)
-      if summary?.metrics?.tokensSecondaryWindow != nil || allTabSeatRuns != nil {
-        HStack(spacing: 14) {
-          if let tokens = summary?.metrics?.tokensSecondaryWindow {
-            Text("\(Format.compactLarge(tokens)) tok · 7d")
-            if let cached = summary?.metrics?.cachedTokensSecondaryWindow,
-               let share = Format.cachedPercent(cached: cached, total: tokens) {
-              Text(share)
-            }
-          }
-          if let runs = allTabSeatRuns {
-            Text("\(Format.compact(runs)) seat runs")
-          }
-        }
-        .frame(height: PanelMetrics.metricsLine)
+      if let runs = allTabSeatRuns {
+        Text("\(Format.compact(runs)) seat runs")
       }
+      Spacer(minLength: 0)
       if let arbitrage {
-        arbitrageLine(arbitrage)
+        HStack(spacing: 4) {
+          Text(arbitrage.multipleLabel)
+            .fontWeight(.semibold)
+            .foregroundStyle(.primary)
+          Text("value")
+        }
+        .help(arbitrageTooltip(arbitrage))
       }
     }
-    .font(.system(size: 11, design: .monospaced))
-    .monospacedDigit()
+    .font(.system(size: 10, design: .monospaced))
     .foregroundStyle(.secondary)
     .lineLimit(1)
+    .minimumScaleFactor(0.8)
+    .frame(height: PanelMetrics.metricsLine)
+    .padding(.horizontal, 2)
   }
 
   private var allTabSeatRuns: Int? {
     guard scope == .all, let runs = summary?.seatActivity?.runs, runs > 0 else { return nil }
     return runs
-  }
-
-  private func arbitrageLine(_ stats: ArbitrageStats) -> some View {
-    HStack(spacing: 6) {
-      Text(stats.multipleLabel)
-        .fontWeight(.semibold)
-        .foregroundStyle(.primary)
-      Text("value · API price ÷ plan price, 7d")
-    }
-    .frame(height: PanelMetrics.metricsLine)
-    .help(arbitrageTooltip(stats))
   }
 
   private func arbitrageTooltip(_ stats: ArbitrageStats) -> String {
@@ -291,150 +293,67 @@ struct PoolSection: View {
   }
 }
 
+private struct GaugeCell: View {
+  let title: String
+  let percent: Double?
+  let value: String
+  let detail: String
+  let help: String
+
+  var body: some View {
+    HStack(spacing: 10) {
+      RingGauge(percent: percent, lineWidth: 4)
+        .frame(width: 36, height: 36)
+      VStack(alignment: .leading, spacing: 1) {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+          Text(value)
+            .font(.system(size: 20, weight: (percent ?? 100) < 15 ? .bold : .semibold))
+            .monospacedDigit()
+          Text(title)
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(.secondary)
+        }
+        Text(detail)
+          .font(.system(size: 10, design: .monospaced))
+          .foregroundStyle(.secondary)
+          .minimumScaleFactor(0.8)
+      }
+      .lineLimit(1)
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .contentShape(.rect)
+    .help(help)
+    .accessibilityElement(children: .combine)
+  }
+}
+
 private struct PoolTileView: View {
   let row: PoolMenuRow
 
   var body: some View {
-    VStack(alignment: .center, spacing: 5) {
+    VStack(spacing: 3) {
       ZStack {
         RingGauge(percent: row.percent, lineWidth: 3)
         if let logo = row.logo {
-          ProviderLogoView(logo: logo, size: 13)
-            .foregroundStyle(.secondary)
+          ProviderLogoView(logo: logo, size: 12)
         }
       }
-      .frame(width: 34, height: 34)
+      .frame(width: 32, height: 32)
       Text(row.value == "out" ? "out" : row.percent.map(Format.percent) ?? "—")
-        .font(.system(size: 13, weight: lowRemaining ? .bold : .semibold, design: .monospaced))
+        .font(.system(size: 12, weight: lowRemaining ? .bold : .semibold))
         .monospacedDigit()
-        .lineLimit(1)
       Text(row.shortName)
         .font(.system(size: 10))
         .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
-      Text(row.caption.isEmpty ? " " : row.caption)
-        .font(.system(size: 10, design: .monospaced))
-        .foregroundStyle(.tertiary)
-        .lineLimit(1)
-        .minimumScaleFactor(0.75)
+        .minimumScaleFactor(0.8)
     }
+    .lineLimit(1)
+    .contentShape(.rect)
     .help(row.help)
     .accessibilityElement(children: .combine)
   }
 
   private var lowRemaining: Bool {
     row.value == "out" || (row.percent ?? 100) < 15
-  }
-}
-
-private struct WindowCard: View {
-  struct Status {
-    let text: String
-    let emphasized: Bool
-    let warning: Bool
-  }
-
-  let title: String
-  let accountCount: Int
-  let window: UsageWindow?
-  let knownFull: Bool
-
-  let recoveredCredits: Double?
-
-  let schedule: String
-  let status: Status?
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: 6) {
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Text(title)
-          .font(.system(size: 11, weight: .semibold))
-          .tracking(0.6)
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-        Spacer(minLength: 4)
-        Text("\(accountCount) accts")
-          .font(.system(size: 9, design: .monospaced))
-          .monospacedDigit()
-          .foregroundStyle(.tertiary)
-          .lineLimit(1)
-      }
-
-      HStack(alignment: .center, spacing: 9) {
-        RingGauge(percent: window?.remainingPercent, lineWidth: 3)
-          .frame(width: 30, height: 30)
-        Text(window?.remainingPercent.map(Format.percent) ?? "—")
-          .font(.system(size: 26, weight: lowRemaining ? .bold : .semibold, design: .monospaced))
-          .monospacedDigit()
-          .lineLimit(1)
-          .minimumScaleFactor(0.8)
-      }
-      VStack(alignment: .leading, spacing: 3) {
-        creditsLine
-        resetLine
-        if let status {
-          HStack(spacing: 3) {
-            Text(status.text)
-              .font(.system(size: 11, weight: status.emphasized ? .bold : .regular))
-            if status.warning {
-              Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 9, weight: .bold))
-            }
-          }
-          .foregroundStyle(status.emphasized ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-        }
-      }
-    }
-    .padding(12)
-    .frame(maxWidth: .infinity, alignment: .leading)
-
-    .frame(height: PanelMetrics.poolCard, alignment: .top)
-    .background(.thinMaterial, in: .rect(cornerRadius: 8))
-
-    .help(schedule)
-  }
-
-  private var lowRemaining: Bool {
-    (window?.remainingPercent ?? 100) < 15
-  }
-
-  @ViewBuilder
-  private var creditsLine: some View {
-    if let remaining = window?.remainingCredits, let capacity = window?.capacityCredits {
-      Text(Format.credits(remaining: remaining, capacity: capacity))
-        .font(.system(size: 11, design: .monospaced))
-        .monospacedDigit()
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-    }
-  }
-
-  @ViewBuilder
-  private var resetLine: some View {
-    if knownFull {
-      Text("Full · no reset needed")
-        .font(.system(size: 10, design: .monospaced))
-        .foregroundStyle(.secondary)
-    } else if let resetAt = window?.resetAt {
-      TimelineView(.periodic(from: .now, by: 30)) { context in
-        Text(resetText(resetAt: resetAt, now: context.date))
-          .monospacedDigit()
-      }
-      .font(.system(size: 10, design: .monospaced))
-      .foregroundStyle(.secondary)
-      .lineLimit(1)
-      .minimumScaleFactor(0.85)
-    } else {
-      Text("next reset —")
-        .font(.system(size: 10))
-        .foregroundStyle(.secondary)
-    }
-  }
-
-  private func resetText(resetAt: Date, now: Date) -> String {
-    ResetDisplay.resetText(
-      resetAt: resetAt, knownFull: knownFull, recoveredCredits: recoveredCredits, now: now
-    )
   }
 }

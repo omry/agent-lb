@@ -1,99 +1,19 @@
 import AppKit
 import SwiftUI
 
-struct FooterBar: View {
-  @Environment(AppState.self) private var appState
-  @Environment(\.dismiss) private var dismiss
-  @State private var copied = false
-  @State private var showStopConfirm = false
-
-  private var serviceDown: Bool {
-    appState.serviceStatus == .stopped || appState.serviceStatus == .unreachable
-  }
-
-  var body: some View {
-    GlassEffectContainer {
-      HStack(spacing: 8) {
-        Button("Dashboard") {
-          NSWorkspace.shared.open(appState.dashboardURL)
-          dismiss()
-        }
-        .buttonStyle(.monochromeProminent)
-        .disabled(serviceDown)
-
-        Button(copied ? "Copied" : "Copy URL") {
-          NSPasteboard.general.clearContents()
-          NSPasteboard.general.setString(appState.baseURL.absoluteString, forType: .string)
-          copied = true
-          Task {
-            try? await Task.sleep(for: .milliseconds(1200))
-            copied = false
-          }
-        }
-        .buttonStyle(.glass)
-
-        Spacer(minLength: 0)
-
-        if !appState.isRemote {
-          Button {
-            Task { await appState.restartService() }
-          } label: {
-            if appState.isRestarting {
-              ProgressView()
-                .controlSize(.mini)
-            } else {
-              Text("Restart")
-            }
-          }
-          .buttonStyle(.glass)
-          .disabled(serviceDown || appState.isRestarting)
-
-          powerMenu
-        }
-      }
-
-      .frame(height: PanelMetrics.footerControls)
-      .padding(.horizontal, 14)
-      .padding(.vertical, 12)
-    }
-
-    .controlSize(.regular)
-    .confirmationDialog("Stop Agent LB?", isPresented: $showStopConfirm) {
-      Button("Stop Anyway", role: .destructive) {
-        Task { await appState.stopService() }
-      }
-    } message: {
-      Text("The watchdog may restart the service. Stop anyway?")
-    }
-  }
-
-  private var powerMenu: some View {
-    Menu {
-      if serviceDown {
-        Button("Start Service") { Task { await appState.startService() } }
-      } else {
-        Button("Stop Service") { showStopConfirm = true }
-      }
-      Divider()
-      Button("Quit Agent LB") {
-        dismiss()
-        NSApplication.shared.terminate(nil)
-      }
-    } label: {
-      Image(systemName: "power")
-        .frame(width: 22, height: 22)
-        .contentShape(Rectangle())
-    }
-    .menuStyle(.button)
-    .buttonStyle(.plain)
-    .accessibilityLabel("Service power options")
-  }
-}
-
 @MainActor
 enum PanelResizer {
+  static func availableHeight() -> Double {
+    let mouse = NSEvent.mouseLocation
+    let screen = visiblePanel()?.screen
+      ?? NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) }
+      ?? NSScreen.main
+    guard let screen else { return PanelMetrics.fallbackMaxHeight }
+    return max(PanelMetrics.minMaxHeight, screen.visibleFrame.height - PanelMetrics.screenMargin)
+  }
+
   static func apply(_ height: Double) {
-    let target = min(height, PanelMetrics.maxHeight)
+    let target = min(height, availableHeight())
     guard target > 60, let panel = visiblePanel() else { return }
     let current = panel.frame.height
     guard abs(target - current) > 0.5 else { return }
@@ -108,6 +28,28 @@ enum PanelResizer {
     NSApp.windows.first {
       $0.isVisible && String(describing: type(of: $0)).contains("MenuBarExtraWindow")
     }
+  }
+}
+
+extension View {
+  func panelSurface(cornerRadius: CGFloat = 9) -> some View {
+    background(Color.primary.opacity(0.065), in: .rect(cornerRadius: cornerRadius))
+  }
+}
+
+struct IconButtonLabel: View {
+  let systemName: String
+  var active = false
+  @State private var hovered = false
+
+  var body: some View {
+    Image(systemName: systemName)
+      .font(.system(size: 12, weight: active ? .bold : .medium))
+      .foregroundStyle(active || hovered ? .primary : .secondary)
+      .frame(width: 24, height: 24)
+      .background(Color.primary.opacity(hovered ? 0.1 : 0), in: .rect(cornerRadius: 6))
+      .contentShape(.rect)
+      .onHover { hovered = $0 }
   }
 }
 
@@ -138,9 +80,8 @@ struct SectionLabel: View {
   }
 
   var body: some View {
-    Text(text.uppercased())
-      .font(.system(size: 11, weight: .semibold))
-      .tracking(0.6)
+    Text(text)
+      .font(.system(size: 12, weight: .semibold))
       .foregroundStyle(.secondary)
   }
 }
@@ -151,7 +92,7 @@ struct MonoMeter: View {
   var body: some View {
     GeometryReader { geometry in
       ZStack(alignment: .leading) {
-        Capsule().fill(.quaternary)
+        Capsule().fill(Color.primary.opacity(0.14))
         if let percent {
           Capsule()
             .fill(.primary)
@@ -171,7 +112,7 @@ struct RingGauge: View {
   var body: some View {
     ZStack {
       Circle()
-        .stroke(.quaternary, lineWidth: lineWidth)
+        .stroke(Color.primary.opacity(0.14), lineWidth: lineWidth)
       Circle()
         .trim(from: 0, to: fraction)
         .stroke(.primary, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
@@ -184,30 +125,6 @@ struct RingGauge: View {
 
   private var fraction: CGFloat {
     CGFloat(min(max(percent ?? 0, 0), 100) / 100)
-  }
-}
-
-struct StatusGlyph: View {
-  enum Kind {
-    case active, rateLimited, paused, deactivated
-  }
-
-  let kind: Kind
-  var size: CGFloat = 11
-
-  var body: some View {
-    Image(systemName: symbol)
-      .font(.system(size: size, weight: kind == .deactivated ? .bold : .regular))
-      .foregroundStyle(kind == .active ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-  }
-
-  private var symbol: String {
-    switch kind {
-    case .active: "circle.fill"
-    case .rateLimited: "circle.lefthalf.filled"
-    case .paused: "pause"
-    case .deactivated: "xmark"
-    }
   }
 }
 

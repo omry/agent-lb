@@ -30,8 +30,8 @@ enum PanelSnapshot {
   private static func render(state: AppState, scope: ProviderScope, dark: Bool, out: URL) -> Bool {
     guard let defaults = UserDefaults(suiteName: "so.rails.agent-lb.snapshot") else { return false }
     defaults.set(scope.rawValue, forKey: "providerScope")
-    defaults.set(false, forKey: "privacyMode")
-    defaults.set(true, forKey: "recentExpanded")
+    defaults.set(CommandLine.arguments.contains("--private"), forKey: "privacyMode")
+    defaults.set(CommandLine.arguments.contains("--recent"), forKey: "recentOpen")
     let view = RootView()
       .environment(state)
       .defaultAppStorage(defaults)

@@ -1,54 +1,53 @@
 import Foundation
 
 enum PanelMetrics {
-  static let width: Double = 460
-  static let maxHeight: Double = 720
+  static let width: Double = 520
+  static let fallbackMaxHeight: Double = 720
+  static let minMaxHeight: Double = 420
+  static let screenMargin: Double = 10
 
-  static let headerLine1: Double = 28
-  static let headerLine2: Double = 16
-  static let header: Double = 12 + headerLine1 + 6 + headerLine2 + 10
+  static let headerTop: Double = 10
+  static let headerLine: Double = 24
+  static let headerBottom: Double = 8
+  static let header: Double = headerTop + headerLine + headerBottom
 
   static let scopeControl: Double = 26
-  static let scopeBar: Double = scopeControl + 10
+  static let scopeGap: Double = 8
+  static let scopeBar: Double = scopeControl + scopeGap
 
-  static let divider: Double = 1
-  static let sectionPad: Double = 12
+  static let sectionGap: Double = 8
+  static let bottomPad: Double = 10
   static let degradedBanner: Double = 24
 
-  static let poolLabel: Double = 14
-  static let poolSpacing: Double = 8
-  static let poolCard: Double = 128
+  static let poolSpacing: Double = 6
+  static let poolPadding: Double = 10
+  static let gaugeRow: Double = 38
+  static let tileRow: Double = 62
+  static let paceRow: Double = 16
+  static let paceGap: Double = 8
   static let metricsLine: Double = 14
   static let metricsSpacing: Double = 3
-  static let pacePadding: Double = 10
-  static let paceHeader: Double = 12
-  static let paceHeaderGap: Double = 6
-  static let paceRow: Double = 14
-  static let paceRowSpacing: Double = 4
 
-  static func paceCard(rows: Int) -> Double {
-    2 * pacePadding + paceHeader + paceHeaderGap
-      + Double(rows) * paceRow + Double(max(0, rows - 1)) * paceRowSpacing
+  static func poolCard(tiles: Bool, paceRows: Int) -> Double {
+    2 * poolPadding + (tiles ? tileRow : gaugeRow) + Double(paceRows) * (paceRow + paceGap)
   }
 
   static let retryRow: Double = 16
 
-  static let accountsHeader: Double = 22
-  static let accountsSpacing: Double = 6
+  static let accountsHeader: Double = 24
+  static let accountsSpacing: Double = 4
   static let searchField: Double = 24
-  static let accountRow: Double = 52
+  static let accountRow: Double = 28
+  static let accountRowMin: Double = 22
   static let listPadding: Double = 8
-  static let maxListRows = 8
+  static let minListRows: Double = 3
   static let emptyState: Double = 110
   static let noMatches: Double = 76
 
-  static let recentHeader: Double = 16
+  static let recentHeader: Double = 18
   static let recentRow: Double = 18
   static let recentCardPadding: Double = 8
   static let recentEmptyLine: Double = 16
-
-  static let footerControls: Double = 28
-  static let footer: Double = 12 + footerControls + 12
 
   static let serviceDown: Double = 252
   static let loading: Double = 434
@@ -57,9 +56,8 @@ enum PanelMetrics {
 struct PanelLayout: Equatable {
   let panelHeight: Double
 
-  let listRows: Int
-
   let listHeight: Double
+  let rowHeight: Double
 
   struct Inputs: Equatable {
     enum Mode: Equatable {
@@ -67,11 +65,13 @@ struct PanelLayout: Equatable {
     }
 
     var mode: Mode = .content
+    var maxHeight = PanelMetrics.fallbackMaxHeight
     var degraded = false
     var showsScopeBar = true
 
     var metricsLines = 1
     var paceRows = 0
+    var showsPoolTiles = false
     var poolHasError = false
 
     var poolHasData = true
@@ -87,71 +87,51 @@ struct PanelLayout: Equatable {
   static func compute(_ input: Inputs) -> PanelLayout {
     switch input.mode {
     case .serviceDown:
-      return fixed(
-        PanelMetrics.header + PanelMetrics.divider + PanelMetrics.serviceDown
-          + PanelMetrics.divider + PanelMetrics.footer
-      )
+      return fixed(PanelMetrics.header + PanelMetrics.serviceDown, input)
     case .loading:
-      var height = PanelMetrics.header + PanelMetrics.divider + PanelMetrics.loading
-        + PanelMetrics.divider + PanelMetrics.footer
-      if input.degraded { height += PanelMetrics.degradedBanner }
-      return fixed(height)
+      return fixed(
+        PanelMetrics.header + PanelMetrics.loading
+          + (input.degraded ? PanelMetrics.degradedBanner : 0),
+        input
+      )
     case .content:
       return contentLayout(input)
     }
   }
 
-  private static func fixed(_ height: Double) -> PanelLayout {
-    PanelLayout(
-      panelHeight: min(height, PanelMetrics.maxHeight),
-      listRows: 0,
-      listHeight: 0
-    )
+  private static func fixed(_ height: Double, _ input: Inputs) -> PanelLayout {
+    PanelLayout(panelHeight: min(height, input.maxHeight), listHeight: 0, rowHeight: PanelMetrics.accountRow)
   }
 
   private static func contentLayout(_ input: Inputs) -> PanelLayout {
     var base = PanelMetrics.header
     if input.showsScopeBar { base += PanelMetrics.scopeBar }
-    base += PanelMetrics.divider
     if input.degraded { base += PanelMetrics.degradedBanner }
-    base += poolHeight(input)
-    base += PanelMetrics.divider
-    base += accountsFixedHeight(input)
-    base += PanelMetrics.divider
-    base += recentHeight(input)
-    base += PanelMetrics.divider
-    base += PanelMetrics.footer
+    base += poolHeight(input) + PanelMetrics.sectionGap
+    base += accountsFixedHeight(input) + PanelMetrics.sectionGap
+    base += recentHeight(input) + PanelMetrics.bottomPad
 
     guard input.filteredAccountRows > 0 else {
-      return PanelLayout(
-        panelHeight: min(base + emptyBlockHeight(input), PanelMetrics.maxHeight),
-        listRows: 0,
-        listHeight: 0
-      )
+      return fixed(base + emptyBlockHeight(input), input)
     }
 
-    let cap = min(input.filteredAccountRows, PanelMetrics.maxListRows)
-    let budget = PanelMetrics.maxHeight - base - PanelMetrics.listPadding
-    let fitting = Int(budget / PanelMetrics.accountRow)
-    let rows = max(1, min(cap, fitting))
-    let listHeight = Double(rows) * PanelMetrics.accountRow + PanelMetrics.listPadding
+    let count = Double(input.filteredAccountRows)
+    let budget = max(
+      PanelMetrics.minListRows * PanelMetrics.accountRow, input.maxHeight - base
+    )
+    let fitted = ((budget - PanelMetrics.listPadding) / count * 2).rounded(.down) / 2
+    let rowHeight = fitted < PanelMetrics.accountRowMin
+      ? PanelMetrics.accountRowMin : min(fitted, PanelMetrics.accountRow)
+    let listHeight = min(count * rowHeight + PanelMetrics.listPadding, budget)
     return PanelLayout(
-      panelHeight: min(base + listHeight, PanelMetrics.maxHeight),
-      listRows: rows,
-      listHeight: listHeight
+      panelHeight: min(base + listHeight, input.maxHeight), listHeight: listHeight, rowHeight: rowHeight
     )
   }
 
   private static func poolHeight(_ input: Inputs) -> Double {
-    guard input.poolHasData else {
-      return PanelMetrics.sectionPad + PanelMetrics.poolLabel + PanelMetrics.poolSpacing
-        + PanelMetrics.retryRow
-    }
-    var height = PanelMetrics.sectionPad + PanelMetrics.poolLabel
-      + PanelMetrics.poolSpacing + PanelMetrics.poolCard + PanelMetrics.poolSpacing
-    if input.paceRows > 0 {
-      height += PanelMetrics.paceCard(rows: input.paceRows) + PanelMetrics.poolSpacing
-    }
+    guard input.poolHasData else { return PanelMetrics.retryRow }
+    var height = PanelMetrics.poolCard(tiles: input.showsPoolTiles, paceRows: input.paceRows)
+      + PanelMetrics.poolSpacing
     height += Double(input.metricsLines) * PanelMetrics.metricsLine
       + Double(input.metricsLines - 1) * PanelMetrics.metricsSpacing
     if input.poolHasError {
@@ -161,8 +141,7 @@ struct PanelLayout: Equatable {
   }
 
   private static func accountsFixedHeight(_ input: Inputs) -> Double {
-    var height = PanelMetrics.sectionPad + PanelMetrics.accountsHeader
-      + PanelMetrics.accountsSpacing
+    var height = PanelMetrics.accountsHeader + PanelMetrics.accountsSpacing
     if input.searchVisible {
       height += PanelMetrics.searchField + PanelMetrics.accountsSpacing
     }
@@ -180,7 +159,7 @@ struct PanelLayout: Equatable {
   }
 
   private static func recentHeight(_ input: Inputs) -> Double {
-    var height = PanelMetrics.sectionPad + PanelMetrics.recentHeader
+    var height = PanelMetrics.recentHeader
     guard input.recentExpanded else { return height }
     height += PanelMetrics.accountsSpacing
     if input.recentRows == 0 {

@@ -33,7 +33,7 @@ struct GoogleUsageStrip: View {
         .help(source.help)
       }
     }
-    .font(.system(size: 11, design: .monospaced))
+    .font(.system(size: 10, design: .monospaced))
     .monospacedDigit()
     .foregroundStyle(.secondary)
     .lineLimit(1)

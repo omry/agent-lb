@@ -7,6 +7,7 @@ struct AccountsSection: View {
   var seats: [SeatAccount] = []
   let isScoped: Bool
   let listHeight: Double
+  let rowHeight: Double
   @Binding var status: AccountFilter.Status
   @Binding var query: String
   @Binding var searchVisible: Bool
@@ -54,8 +55,12 @@ struct AccountsSection: View {
   }
 
   private func headerRow(filteredCount: Int) -> some View {
-    HStack(spacing: 6) {
-      SectionLabel("ACCOUNTS (\(filteredCount))")
+    HStack(spacing: 5) {
+      SectionLabel("Accounts")
+      Text("\(filteredCount)")
+        .font(.system(size: 12))
+        .monospacedDigit()
+        .foregroundStyle(.tertiary)
       Spacer(minLength: 6)
       Button {
         withAnimation(.easeOut(duration: 0.15)) {
@@ -67,7 +72,7 @@ struct AccountsSection: View {
           }
         }
       } label: {
-        searchToggleLabel
+        IconButtonLabel(systemName: "magnifyingglass", active: searchVisible)
       }
       .buttonStyle(.plain)
       .accessibilityLabel(searchVisible ? "Hide search" : "Search accounts")
@@ -75,14 +80,6 @@ struct AccountsSection: View {
     }
 
     .frame(height: PanelMetrics.accountsHeader)
-  }
-
-  private var searchToggleLabel: some View {
-    Image(systemName: "magnifyingglass")
-      .font(.system(size: 11, weight: searchVisible ? .bold : .medium))
-      .foregroundStyle(searchVisible ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-      .frame(width: 22, height: 22)
-      .contentShape(.rect)
   }
 
   private var filterMenu: some View {
@@ -115,13 +112,11 @@ struct AccountsSection: View {
       }
       .pickerStyle(.inline)
     } label: {
-      Image(systemName: filter.hasActiveFilters
-        ? "line.3.horizontal.decrease.circle.fill"
-        : "line.3.horizontal.decrease.circle")
-        .font(.system(size: 13, weight: filter.hasActiveFilters ? .bold : .regular))
-        .foregroundStyle(filter.hasActiveFilters ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-        .frame(width: 22, height: 22)
-        .contentShape(.rect)
+      IconButtonLabel(
+        systemName: filter.hasActiveFilters
+          ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease",
+        active: filter.hasActiveFilters
+      )
     }
     .menuStyle(.button)
     .menuIndicator(.hidden)
@@ -143,7 +138,7 @@ struct AccountsSection: View {
     }
     .padding(.horizontal, 8)
     .frame(height: 24)
-    .background(.thinMaterial, in: .rect(cornerRadius: 6))
+    .panelSurface(cornerRadius: 6)
     .onChange(of: searchFocused) { _, focused in
 
       if !focused && query.isEmpty {
@@ -165,22 +160,22 @@ struct AccountsSection: View {
         ForEach(filtered) { item in
           switch item {
           case .proxy(let account):
-            AccountRow(account: account, now: fixedNow ?? context.date)
+            AccountRow(account: account, now: fixedNow ?? context.date, height: rowHeight)
           case .seat(let seat):
-            SeatAccountRow(seat: seat, now: fixedNow ?? context.date)
+            SeatAccountRow(seat: seat, now: fixedNow ?? context.date, height: rowHeight)
           }
         }
       }
       .padding(.vertical, 4)
       Group {
-        if Double(filtered.count) * PanelMetrics.accountRow + PanelMetrics.listPadding <= listHeight {
+        if Double(filtered.count) * rowHeight + PanelMetrics.listPadding <= listHeight {
           rows.frame(maxHeight: .infinity, alignment: .top)
         } else {
           ScrollView { rows }
         }
       }
       .frame(height: listHeight)
-      .background(.thinMaterial, in: .rect(cornerRadius: 8))
+      .panelSurface()
     }
   }
 
@@ -205,7 +200,7 @@ struct AccountsSection: View {
     .frame(maxWidth: .infinity)
 
     .frame(height: PanelMetrics.noMatches)
-    .background(.thinMaterial, in: .rect(cornerRadius: 8))
+    .panelSurface()
   }
 
   private var emptyState: some View {
@@ -230,6 +225,6 @@ struct AccountsSection: View {
     .frame(maxWidth: .infinity)
 
     .frame(height: PanelMetrics.emptyState)
-    .background(.thinMaterial, in: .rect(cornerRadius: 8))
+    .panelSurface()
   }
 }

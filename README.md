@@ -177,10 +177,10 @@ docker run -d --name agent-lb \
 
 A native macOS 26 menu bar companion (`clients/macos-menubar/`) puts the
 dashboard's vitals one click away: a status-bar ring gauge that drains with
-the pool's 5-hour window, separated 5-hour / weekly limit cards with
-`next reset in … · +n cr` recovery, a provider scope control (All / Codex /
-Claude) that filters every stat exactly like the dashboard, an account list
-with status/sort/search filtering and pause/reactivate, recent requests, and
+the pool's 5-hour window, a compact pool strip with 5-hour / weekly gauges and
+burn pace, a provider scope control that filters every stat like the
+dashboard, a one-line-per-account list with status/sort/search filtering and
+pause/reactivate, a collapsible recent-request ticker, and
 service start/restart/stop via launchd.
 
 ```bash

@@ -91,6 +91,11 @@ enum WeeklyPace {
     }
   }
 
+  static func visibleRows(pools entries: [PoolEntry], scope: ProviderScope, now: Date) -> [WeeklyPaceRow] {
+    let all = rows(pools: entries, scope: scope, now: now)
+    return scope == .all ? all.filter { $0.multiple != nil && !$0.isIdle } : all
+  }
+
   static func row(id: String, name: String, pace: PoolPace, now: Date) -> WeeklyPaceRow {
     let idle = pace.bFast == 0 && (pace.bSlow ?? 0) == 0
     let multiple = idle ? 0 : pace.rho.flatMap { $0 > 0 ? 1 / $0 : nil }

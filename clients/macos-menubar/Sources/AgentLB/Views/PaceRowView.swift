@@ -1,40 +1,6 @@
 import SwiftUI
 
-struct WeeklyPaceCard: View {
-  let rows: [WeeklyPaceRow]
-  let showsNames: Bool
-  let now: Date
-
-  var body: some View {
-    VStack(alignment: .leading, spacing: PanelMetrics.paceHeaderGap) {
-      HStack(alignment: .firstTextBaseline, spacing: 6) {
-        Text("WEEKLY PACE")
-          .font(.system(size: 11, weight: .semibold))
-          .tracking(0.6)
-          .foregroundStyle(.secondary)
-        Spacer(minLength: 4)
-        Text("burn ÷ sustainable")
-          .font(.system(size: 10, design: .monospaced))
-          .foregroundStyle(.tertiary)
-      }
-      .lineLimit(1)
-      .frame(height: PanelMetrics.paceHeader)
-      VStack(spacing: PanelMetrics.paceRowSpacing) {
-        ForEach(rows) { row in
-          PaceRowView(row: row, showsName: showsNames, now: now)
-            .frame(height: PanelMetrics.paceRow)
-        }
-      }
-    }
-    .padding(.horizontal, 12)
-    .padding(.vertical, PanelMetrics.pacePadding)
-    .frame(maxWidth: .infinity, alignment: .leading)
-    .frame(height: PanelMetrics.paceCard(rows: rows.count))
-    .background(.thinMaterial, in: .rect(cornerRadius: 8))
-  }
-}
-
-private struct PaceRowView: View {
+struct PaceRowView: View {
   let row: WeeklyPaceRow
   let showsName: Bool
   let now: Date
@@ -51,6 +17,10 @@ private struct PaceRowView: View {
         }
         .foregroundStyle(.secondary)
         .frame(width: 62, alignment: .leading)
+      } else {
+        Text("Pace")
+          .font(.system(size: 11))
+          .foregroundStyle(.secondary)
       }
       PaceTrack(multiple: row.multiple, over: row.isOver)
       Text(row.multipleText)
@@ -59,7 +29,7 @@ private struct PaceRowView: View {
       Text(row.outlook(now: now))
         .font(.system(size: 10, weight: row.dryAt == nil ? .regular : .semibold, design: .monospaced))
         .foregroundStyle(row.dryAt == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.primary))
-        .frame(width: 86, alignment: .leading)
+        .frame(width: 72, alignment: .trailing)
     }
     .monospacedDigit()
     .lineLimit(1)
@@ -78,7 +48,7 @@ private struct PaceTrack: View {
       let mid = geo.size.height / 2
       ZStack(alignment: .leading) {
         Capsule()
-          .fill(.quaternary)
+          .fill(Color.primary.opacity(0.14))
           .frame(height: 3)
         Rectangle()
           .fill(.secondary)

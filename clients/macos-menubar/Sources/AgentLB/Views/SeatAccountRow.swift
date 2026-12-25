@@ -4,30 +4,33 @@ struct SeatAccountRow: View {
   @Environment(\.privacyMask) private var privacyMask
   let seat: SeatAccount
   var now: Date = .now
+  var height: Double = PanelMetrics.accountRow
+  @State private var isHovered = false
 
   var body: some View {
-    HStack(alignment: .center, spacing: 9) {
-      RowRing(percent: seat.primaryQuotaWindow?.remainingPercent, presentation: presentation)
-      VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 6) {
-          Text(displayName)
-            .font(.system(size: 13))
-            .lineLimit(1)
-            .truncationMode(.middle)
-          PlanChip(text: seat.planLabel ?? seat.tier)
-          if seat.quota?.stale == true {
-            PlanChip(text: "stale")
-          }
-          Spacer(minLength: 6)
-          RowTrailing(presentation: presentation, text: trailingText)
-        }
-        RowWindowGrid(cells: Self.cells(for: seat), now: now, emptyText: emptyText)
+    let cells = Self.cells(for: seat)
+    HStack(alignment: .center, spacing: 8) {
+      RowMark(provider: seat.vendor)
+        .frame(width: 16, height: 16)
+      Text(displayName)
+        .font(.system(size: 12))
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .layoutPriority(-1)
+      if seat.quota?.stale == true {
+        RowTag(text: "stale")
       }
+      Spacer(minLength: 4)
+      RowWindows(
+        cells: cells,
+        now: now,
+        status: statusText(cellCount: cells.count),
+        strongStatus: needsAttention,
+        emptyText: emptyText
+      )
     }
-    .frame(height: 52)
-    .padding(.horizontal, 10)
-    .opacity(presentation.isDimmed ? 0.55 : 1)
-    .contentShape(.rect)
+    .modifier(RowSurface(height: height, dimmed: presentation.isDimmed, hovered: isHovered))
+    .onHover { isHovered = $0 }
     .contextMenu {
       Button("Copy Seat ID") {
         NSPasteboard.general.clearContents()
@@ -45,13 +48,16 @@ struct SeatAccountRow: View {
     privacyMask.name(for: seat, real: seat.displayId)
   }
 
-  var trailingText: String? {
-    if seat.onlyCursorOtherLimited, presentation == .active,
-      let reset = seat.cooldowns?["cursor-other"] ?? seat.quotaWindows.first(where: { $0.id == "cursor-other" })?.resetsAt {
-      return "Other out until \(Format.easternDay(reset))"
+  private var needsAttention: Bool {
+    switch presentation {
+    case .rateLimited, .deactivated, .onHold: true
+    default: false
     }
-    return presentation.label(now: now, activeText: Self.todayText(seat)) {
-      Format.easternMoment($0, relativeTo: now)
+  }
+
+  private func statusText(cellCount: Int) -> String? {
+    presentation.label(now: now, activeText: cellCount == 1 ? Self.todayText(seat) : nil) {
+      Format.countdownCompact(to: $0, relativeTo: now)
     }
   }
 
@@ -74,6 +80,7 @@ struct SeatAccountRow: View {
 
   private var help: String {
     var parts = [seat.vendorLabel]
+    if let plan = seat.planLabel ?? seat.tier { parts.append(plan) }
     if let email = privacyMask.email(for: seat) { parts.append(email) }
     if let observed = seat.quota?.observedAt {
       parts.append("usage as of \(Format.easternDateTime(observed)) ET")
@@ -110,8 +117,8 @@ struct SeatAccountRow: View {
 
   static func shortLabel(_ window: SeatQuotaWindow) -> String {
     switch window.id {
-    case "cursor-models": return "CURSOR"
-    case "cursor-other": return "OTHER"
+    case "cursor-models": return "CUR"
+    case "cursor-other": return "OTH"
     default: break
     }
     switch window.kind {

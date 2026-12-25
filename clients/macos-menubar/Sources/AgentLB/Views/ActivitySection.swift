@@ -33,17 +33,22 @@ struct ActivitySection: View {
       withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
     } label: {
       HStack(spacing: 4) {
-        SectionLabel("RECENT")
+        SectionLabel("Recent")
         Image(systemName: "chevron.right")
           .font(.system(size: 8, weight: .semibold))
           .foregroundStyle(.secondary)
           .rotationEffect(.degrees(expanded ? 90 : 0))
-        Spacer(minLength: 0)
+        Spacer(minLength: 12)
+        if !expanded, let latest = entries.first {
+          TimelineView(.periodic(from: .now, by: 5)) { context in
+            ActivityRow(entry: latest, now: context.date, inline: true)
+          }
+        }
       }
       .contentShape(.rect)
     }
     .buttonStyle(.plain)
-
+    .help("Show or hide recent requests")
     .frame(height: PanelMetrics.recentHeader)
   }
 
@@ -55,7 +60,7 @@ struct ActivitySection: View {
         }
       }
       .padding(.vertical, 4)
-      .background(.thinMaterial, in: .rect(cornerRadius: 8))
+      .panelSurface()
     }
   }
 }
@@ -63,6 +68,7 @@ struct ActivitySection: View {
 struct ActivityRow: View {
   let entry: RequestLogEntry
   var now: Date = .now
+  var inline = false
 
   private var isError: Bool { entry.status != "ok" }
 
@@ -75,7 +81,7 @@ struct ActivityRow: View {
         .font(.system(size: 11))
         .lineLimit(1)
         .truncationMode(.middle)
-      Spacer(minLength: 6)
+      if !inline { Spacer(minLength: 6) }
       if isError {
         Text(entry.errorCode ?? "error")
           .font(.system(size: 11, weight: .bold, design: .monospaced))
@@ -97,6 +103,6 @@ struct ActivityRow: View {
         .frame(width: 26, alignment: .trailing)
     }
     .frame(height: 18)
-    .padding(.horizontal, 10)
+    .padding(.horizontal, inline ? 0 : 10)
   }
 }

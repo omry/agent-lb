@@ -6,6 +6,7 @@ struct AccountRow: View {
   @Environment(\.privacyMask) private var privacyMask
   let account: Account
   var now: Date = .now
+  var height: Double = PanelMetrics.accountRow
   @State private var pendingAction = false
   @State private var actionFailed = false
   @State private var isHovered = false
@@ -34,52 +35,83 @@ struct AccountRow: View {
   }
 
   var body: some View {
-    HStack(alignment: .center, spacing: 9) {
-      leadingRing
-      VStack(alignment: .leading, spacing: 4) {
-        HStack(spacing: 6) {
-          Text(displayName)
-            .font(.system(size: 13))
-            .lineLimit(1)
-            .truncationMode(.middle)
-          planChip
-          sharedChip
-          resetCreditsChip
-          Spacer(minLength: 6)
-          refreshControl
-          trailing
-        }
-        windowGrid
-      }
+    HStack(alignment: .center, spacing: 8) {
+      lead
+      Text(displayName)
+        .font(.system(size: 12))
+        .lineLimit(1)
+        .truncationMode(.middle)
+        .layoutPriority(-1)
+      sharedChip
+      resetCreditsChip
+      Spacer(minLength: 4)
+      RowWindows(
+        cells: windowCells,
+        now: now,
+        status: statusText,
+        strongStatus: actionFailed || needsAttention,
+        emptyText: "quota not reported"
+      )
     }
-    .frame(height: 52)
-    .padding(.horizontal, 10)
-    .opacity(isDimmed ? 0.55 : 1)
-    .contentShape(.rect)
-    .onHover { hovering in
-      withAnimation(.easeOut(duration: 0.15)) { isHovered = hovering }
-    }
+    .modifier(RowSurface(height: height, dimmed: presentation.isDimmed, hovered: isHovered))
+    .onHover { isHovered = $0 }
     .contextMenu { menuItems }
-    .help(account.deactivationReason ?? "")
+    .help(rowHelp)
   }
 
-  private var isDimmed: Bool {
-    presentation.isDimmed
+  private var statusText: String? {
+    if actionFailed { return "failed" }
+    return presentation.label(now: now, activeText: subscriptionStatus) {
+      Format.countdownCompact(to: $0, relativeTo: now)
+    }
+  }
+
+  private var needsAttention: Bool {
+    switch presentation {
+    case .rateLimited, .deactivated, .onHold: true
+    default: false
+    }
+  }
+
+  private var rowHelp: String {
+    var parts = [account.planType, account.deactivationReason].compactMap { $0 }.filter { !$0.isEmpty }
+    if case .rateLimited(let reset?) = presentation {
+      parts.append("limited until \(Format.easternDateTime(reset)) ET")
+    }
+    return parts.joined(separator: " · ")
+  }
+
+  @ViewBuilder
+  private var lead: some View {
+    ZStack {
+      if pendingAction {
+        ProgressView().controlSize(.mini)
+      } else if let action = AccountRefreshAction.action(for: account), isHovered || refreshPhase != .idle {
+        Button {
+          runRefresh(action)
+        } label: {
+          refreshGlyph
+            .frame(width: 16, height: 16)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(refreshPhase != .idle)
+        .help(refreshTitle(action))
+        .accessibilityLabel(refreshTitle(action))
+      } else {
+        RowMark(provider: account.provider)
+      }
+    }
+    .frame(width: 16, height: 16)
+  }
+
+  private func refreshTitle(_ action: AccountRefreshAction) -> String {
+    action == .checkSubscription ? "Re-check subscription" : "Probe account now"
   }
 
   private var isCodex: Bool { account.provider.lowercased() == "openai" }
   private var supportsBankedResetCredits: Bool {
     ["openai", "anthropic"].contains(account.provider.lowercased())
-  }
-
-  private var ringPercent: Double? {
-    return isCodex
-      ? account.usage.secondaryRemainingPercent
-      : account.usage.primaryRemainingPercent
-  }
-
-  private var leadingRing: some View {
-    RowRing(percent: ringPercent, presentation: presentation, pending: pendingAction)
   }
 
   private var displayName: String {
@@ -94,23 +126,11 @@ struct AccountRow: View {
     return account.displayName + " ·2"
   }
 
-  private var planChip: some View {
-    PlanChip(text: account.planType)
-  }
-
   @ViewBuilder
   private var sharedChip: some View {
     if let label = privacyMask.sharedChipText(for: account),
        let help = privacyMask.sharedChipHelp(for: account) {
-      Text(label)
-        .font(.system(size: 9, weight: .medium))
-        .tracking(0.5)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 1)
-        .background(Capsule().fill(.quaternary.opacity(0.5)))
-        .lineLimit(1)
-        .fixedSize()
+      RowTag(text: label.lowercased())
         .help(help)
         .accessibilityLabel(help)
     }
@@ -118,88 +138,21 @@ struct AccountRow: View {
 
   @ViewBuilder
   private var resetCreditsChip: some View {
-    if supportsBankedResetCredits {
-      if let count = account.resetCreditsAvailable {
-        if account.isRoutable && (account.resetCreditsAvailable ?? 0) > 0 {
-          Button {
-            manageResets()
-          } label: {
-            resetCreditsChipLabel(count: count)
-          }
+    if supportsBankedResetCredits, let count = account.resetCreditsAvailable, count > 0 {
+      let tag = RowTag(text: "⟲ \(count)", strong: account.canRedeemResetCredit)
+      if account.isRoutable {
+        Button(action: manageResets) { tag }
           .buttonStyle(.plain)
           .help("Manage account and Fable reset credits; review scope and eligibility")
-          .accessibilityLabel("Manage resets")
-        } else {
-          resetCreditsChipLabel(count: count)
-            .help("Banked rate-limit reset credits")
-        }
+          .accessibilityLabel("Manage resets, \(count) banked")
       } else {
-        Text("⟲ ?")
-          .font(.system(size: 9, weight: .medium))
-          .foregroundStyle(.secondary)
-          .padding(.horizontal, 5)
-          .padding(.vertical, 1)
-          .background(Capsule().fill(.quaternary.opacity(0.5)))
-          .lineLimit(1)
-          .fixedSize()
-          .help("Banked reset-credit inventory is unknown")
-          .accessibilityLabel("Banked reset-credit inventory unknown")
+        tag.help("Banked rate-limit reset credits")
       }
     }
-  }
-
-  private func resetCreditsChipLabel(count: Int) -> some View {
-    let redeemable = account.canRedeemResetCredit
-    return HStack(spacing: 3) {
-      Text("⟲ \(count)")
-    }
-    .font(.system(size: 9, weight: redeemable ? .semibold : .medium))
-    .foregroundStyle(count == 0 ? AnyShapeStyle(.tertiary) : AnyShapeStyle(redeemable ? .primary : .secondary))
-    .padding(.horizontal, 5)
-    .padding(.vertical, 1)
-    .background(Capsule().fill(.quaternary.opacity(count == 0 ? 0.35 : redeemable ? 0.7 : 0.5)))
-    .lineLimit(1)
-    .fixedSize()
-    .contentShape(.capsule)
   }
 
   private func manageResets() {
     ResetCreditsWindow.show(account: account, appState: appState)
-  }
-
-  @ViewBuilder
-  private var trailing: some View {
-    if actionFailed {
-      Text("failed")
-        .font(.system(size: 12, weight: .bold, design: .monospaced))
-    } else {
-      trailingStatus
-    }
-  }
-
-  @ViewBuilder
-  private var refreshControl: some View {
-    if let action = AccountRefreshAction.action(for: account) {
-      Button {
-        runRefresh(action)
-      } label: {
-        refreshGlyph
-          .frame(width: 16, height: 16)
-          .contentShape(.rect)
-      }
-      .buttonStyle(.plain)
-      .disabled(refreshPhase != .idle)
-      .opacity(refreshControlVisible ? 1 : 0)
-      .animation(.easeOut(duration: 0.15), value: refreshPhase)
-      .help(action == .checkSubscription ? "Re-check subscription" : "Probe account now")
-      .accessibilityLabel(action == .checkSubscription ? "Re-check subscription" : "Probe account now")
-    }
-  }
-
-  private var refreshControlVisible: Bool {
-    if refreshPhase != .idle { return true }
-    if case .unsubscribed = presentation { return true }
-    return isHovered
   }
 
   @ViewBuilder
@@ -234,14 +187,6 @@ struct AccountRow: View {
     }
   }
 
-  private var trailingStatus: some View {
-    RowTrailing(presentation: presentation, text: presentation.label(
-      now: now,
-      activeText: subscriptionStatus,
-      reset: Format.hhmm
-    ))
-  }
-
   private var subscriptionStatus: String? {
     guard let subscription = account.subscription else { return nil }
     switch subscription.status {
@@ -256,20 +201,12 @@ struct AccountRow: View {
     }
   }
 
-  @ViewBuilder
-  private var windowGrid: some View {
+  private var windowCells: [RowWindow] {
     if account.provider.lowercased() == "kimi"
       && account.usage.primaryRemainingPercent == nil
       && account.usage.monthlyRemainingPercent == nil {
-      Text("Kimi · quota not reported")
-        .font(.system(size: 10, design: .monospaced))
-        .foregroundStyle(.secondary)
-    } else {
-      standardWindowGrid
+      return []
     }
-  }
-
-  private var standardWindowGrid: some View {
     var cells: [RowWindow] = []
     if !isCodex {
       cells.append(RowWindow(
@@ -292,11 +229,14 @@ struct AccountRow: View {
         resetAt: account.resetAtSecondary
       ))
     }
-    return RowWindowGrid(cells: cells, now: now)
+    return cells
   }
 
   @ViewBuilder
   private var menuItems: some View {
+    if let action = AccountRefreshAction.action(for: account) {
+      Button(refreshTitle(action)) { runRefresh(action) }
+    }
     switch presentation {
     case .active, .rateLimited:
       Button("Pause") {

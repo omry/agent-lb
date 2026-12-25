@@ -91,6 +91,10 @@ enum Format {
     return String(format: "%.0f%%", value)
   }
 
+  static func wholePercent(_ value: Double) -> String {
+    value < 100 && value.rounded() >= 100 ? "99%" : percent(value)
+  }
+
   static func latency(_ ms: Double) -> String {
     if ms >= 1000 {
       return String(format: "%.1fs", ms / 1000)

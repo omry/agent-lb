@@ -16,6 +16,13 @@ enum ProviderLogo: String, Sendable {
     }
   }
 
+  init?(provider: String) {
+    switch provider.lowercased() {
+    case "anthropic": self = .claude
+    default: self.init(rawValue: provider.lowercased())
+    }
+  }
+
   init?(poolID: String) {
     switch poolID {
     case "anthropic-general": self = .claude

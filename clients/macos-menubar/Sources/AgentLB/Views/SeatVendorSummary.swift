@@ -179,7 +179,7 @@ struct SeatVendorSummary: Equatable, Sendable {
   }
 
   private static func title(_ window: PoolWindow) -> String {
-    "\(kindWord(window).uppercased()) LIMIT"
+    kindWord(window)
   }
 
   private static func detailText(_ window: PoolWindow) -> String? {

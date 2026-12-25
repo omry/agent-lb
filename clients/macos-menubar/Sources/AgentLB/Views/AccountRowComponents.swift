@@ -40,85 +40,61 @@ enum RowPresentation: Equatable, Sendable {
     case .deactivated(let reauth):
       return reauth ? "re-auth needed" : "inactive"
     case .onHold:
-      return "on hold at Anthropic"
+      return "on hold"
     case .unsubscribed:
       return "unsubscribed"
     }
   }
 }
 
-struct RowRing: View {
-  let percent: Double?
-  let presentation: RowPresentation
-  var pending = false
-
-  var drawsGauge: Bool { percent != nil && !pending }
+struct RowMark: View {
+  let provider: String
+  var size: CGFloat = 13
 
   var body: some View {
-    if pending {
-      ProgressView()
-        .controlSize(.small)
-        .frame(width: 20, height: 20)
-    } else {
-      ZStack {
-        if drawsGauge {
-          RingGauge(percent: percent, lineWidth: 2)
-        } else {
-          Circle().stroke(.quaternary, style: StrokeStyle(lineWidth: 2, dash: [2, 3]))
-        }
-        switch presentation {
-        case .active, .rateLimited, .unsubscribed, .reconnecting:
-          EmptyView()
-        case .paused:
-          StatusGlyph(kind: .paused, size: 8)
-        case .deactivated, .onHold:
-          StatusGlyph(kind: .deactivated, size: 8)
-        }
-      }
-      .frame(width: 20, height: 20)
-    }
-  }
-}
-
-struct PlanChip: View {
-  let text: String?
-
-  var body: some View {
-    if let text, !text.isEmpty {
-      Text(text.uppercased())
-        .font(.system(size: 9, weight: .medium))
-        .tracking(0.5)
-        .foregroundStyle(.secondary)
-        .padding(.horizontal, 5)
-        .padding(.vertical, 1)
-        .background(Capsule().fill(.quaternary.opacity(0.5)))
-        .lineLimit(1)
-        .fixedSize()
-    }
-  }
-}
-
-struct RowTrailing: View {
-  let presentation: RowPresentation
-  let text: String?
-
-  var body: some View {
-    if let text {
-      if case .rateLimited = presentation {
-        Text(text)
-          .font(.system(size: 12, weight: .bold, design: .monospaced))
-          .monospacedDigit()
-          .lineLimit(1)
-          .fixedSize()
+    Group {
+      if let logo = ProviderLogo(provider: provider) {
+        ProviderLogoView(logo: logo, size: size)
       } else {
-        Text(text)
-          .font(.system(size: 12))
-          .monospacedDigit()
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-          .fixedSize()
+        Text(provider.prefix(1).uppercased())
+          .font(.system(size: 9, weight: .bold))
+          .frame(width: size, height: size)
+          .overlay(Circle().stroke(.secondary, lineWidth: 1))
       }
     }
+    .foregroundStyle(.secondary)
+  }
+}
+
+struct RowTag: View {
+  let text: String
+  var strong = false
+
+  var body: some View {
+    Text(text)
+      .font(.system(size: 9, weight: strong ? .bold : .medium))
+      .foregroundStyle(strong ? .primary : .secondary)
+      .padding(.horizontal, 5)
+      .padding(.vertical, 1)
+      .background(Capsule().fill(Color.primary.opacity(strong ? 0.16 : 0.08)))
+      .lineLimit(1)
+      .fixedSize()
+  }
+}
+
+struct RowSurface: ViewModifier {
+  let height: Double
+  let dimmed: Bool
+  let hovered: Bool
+
+  func body(content: Content) -> some View {
+    content
+      .opacity(dimmed ? 0.5 : 1)
+      .padding(.horizontal, 8)
+      .frame(height: height)
+      .background(Color.primary.opacity(hovered ? 0.08 : 0), in: .rect(cornerRadius: 6))
+      .padding(.horizontal, 4)
+      .contentShape(.rect)
   }
 }
 
@@ -129,72 +105,90 @@ struct RowWindow: Equatable, Identifiable, Sendable {
   var knownFull = false
   let resetAt: Date?
   var help: String? = nil
+
+  static func tightestTwo(_ cells: [RowWindow]) -> [RowWindow] {
+    guard cells.count > 2 else { return cells }
+    let keep = Set(cells.sorted { ($0.percent ?? 101) < ($1.percent ?? 101) }.prefix(2).map(\.id))
+    return cells.filter { keep.contains($0.id) }
+  }
 }
 
-struct RowWindowGrid: View {
+struct RowWindows: View {
+  static let slot: CGFloat = 118
+  static let gap: CGFloat = 12
+
   let cells: [RowWindow]
   let now: Date
+  var status: String? = nil
+  var strongStatus = false
   var emptyText: String? = nil
 
   var body: some View {
-    HStack(alignment: .center, spacing: 12) {
-      if cells.isEmpty, let emptyText {
-        Text(emptyText)
-          .font(.system(size: 10, design: .monospaced))
-          .foregroundStyle(.tertiary)
-          .lineLimit(1)
-          .frame(maxWidth: .infinity, alignment: .leading)
+    let shown = RowWindow.tightestTwo(cells)
+    HStack(spacing: Self.gap) {
+      if shown.isEmpty {
+        Text(status ?? emptyText ?? "—")
+          .font(.system(size: 10, weight: strongStatus ? .bold : .regular, design: .monospaced))
+          .foregroundStyle(strongStatus ? .primary : .secondary)
+          .minimumScaleFactor(0.8)
+          .frame(width: Self.slot * 2 + Self.gap, alignment: .trailing)
       } else {
-        ForEach(cells) { cell in
-          WindowCell(cell: cell, labelWidth: labelWidth, now: now)
+        leading(shown)
+          .frame(width: Self.slot, alignment: .leading)
+        if let last = shown.last {
+          WindowCell(cell: last, now: now)
+            .frame(width: Self.slot)
         }
       }
     }
+    .lineLimit(1)
   }
 
-  private var labelWidth: CGFloat {
-    let longest = cells.map(\.label.count).max() ?? 2
-    return max(16, CGFloat(longest) * 7.5)
+  @ViewBuilder
+  private func leading(_ shown: [RowWindow]) -> some View {
+    if let status {
+      Text(status)
+        .font(.system(size: 10, weight: strongStatus ? .bold : .regular, design: .monospaced))
+        .foregroundStyle(strongStatus ? .primary : .secondary)
+        .minimumScaleFactor(0.8)
+    } else if shown.count > 1 {
+      WindowCell(cell: shown[0], now: now)
+    } else {
+      Color.clear
+    }
   }
 }
 
 private struct WindowCell: View {
   let cell: RowWindow
-  let labelWidth: CGFloat
   let now: Date
 
   var body: some View {
-    HStack(spacing: 5) {
+    HStack(spacing: 4) {
       Text(cell.label)
-        .font(.system(size: 9, weight: .semibold))
-        .tracking(0.5)
-        .foregroundStyle(.secondary)
-        .lineLimit(1)
-        .frame(width: labelWidth, alignment: .leading)
-      if cell.percent == nil && cell.resetAt == nil {
-        Text("—")
-          .font(.system(size: 10, design: .monospaced))
-          .foregroundStyle(.tertiary)
-      } else {
-        MonoMeter(percent: cell.percent)
-          .frame(width: 56)
-        Text(detail)
-          .font(.system(size: 10, design: .monospaced))
-          .monospacedDigit()
-          .foregroundStyle(.secondary)
-          .lineLimit(1)
-      }
+        .font(.system(size: 9, weight: .medium))
+        .foregroundStyle(.tertiary)
+        .minimumScaleFactor(0.8)
+        .frame(width: 20, alignment: .leading)
+      MonoMeter(percent: cell.percent)
+      Text(cell.percent.map(Format.wholePercent) ?? "—")
+        .font(.system(size: 11, weight: low ? .bold : .medium))
+        .foregroundStyle(cell.percent == nil ? .tertiary : .primary)
+        .frame(width: 33, alignment: .trailing)
+      Text(countdown)
+        .font(.system(size: 10))
+        .foregroundStyle(.tertiary)
+        .frame(width: 25, alignment: .trailing)
     }
-    .frame(maxWidth: .infinity, alignment: .leading)
+    .monospacedDigit()
     .help(cell.help ?? "")
+    .accessibilityElement(children: .combine)
   }
 
-  private var detail: String {
-    var parts: [String] = []
-    if let percent = cell.percent { parts.append(Format.percent(percent)) }
-    if !cell.knownFull, let resetAt = cell.resetAt, resetAt > now {
-      parts.append(Format.countdownCompact(to: resetAt, relativeTo: now))
-    }
-    return parts.isEmpty ? "—" : parts.joined(separator: " · ")
+  private var low: Bool { (cell.percent ?? 100) < 15 }
+
+  private var countdown: String {
+    guard !cell.knownFull, let resetAt = cell.resetAt, resetAt > now else { return "" }
+    return Format.countdownCompact(to: resetAt, relativeTo: now)
   }
 }
