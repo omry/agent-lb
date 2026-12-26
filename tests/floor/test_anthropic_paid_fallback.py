@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+import time
 from datetime import timedelta, timezone
 
 import pytest
@@ -381,6 +383,10 @@ async def test_route_to_extra_usage_does_not_bypass_secondary_exhaustion(async_c
 
     assert response.status_code == 429
     assert response.headers["anthropic-ratelimit-unified-reset"] == str(primary_reset_at)
+    wait = re.search(r"\(reset after (\d+)h (\d+)m (\d+)s\)$", response.json()["error"]["message"])
+    assert wait is not None
+    hours, minutes, seconds = map(int, wait.groups())
+    assert abs(time.time() + hours * 3600 + minutes * 60 + seconds - primary_reset_at) <= 5
     assert upstream_calls == []
 
 

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -49,6 +50,13 @@ def estimate_anthropic_request_usage(
     )
 
 
+def with_reset_after(message: str, retry_at: int | None) -> str:
+    seconds = 0 if retry_at is None else math.ceil(retry_at - time.time())
+    if seconds <= 0:
+        return message
+    return f"{message} (reset after {seconds // 3600}h {seconds % 3600 // 60}m {seconds % 60}s)"
+
+
 def anthropic_error_response(
     status_code: int,
     error_type: str,
@@ -61,7 +69,7 @@ def anthropic_error_response(
 ) -> JSONResponse:
     error: dict[str, Any] = {
         "type": error_type,
-        "message": message,
+        "message": with_reset_after(message, retry_at),
     }
     if code is not None:
         error["code"] = code
@@ -123,7 +131,7 @@ async def anthropic_stream_error_guard(
     except AnthropicProxyError as exc:
         await release_reservation(api_key_reservation)
         error_type = "rate_limit_error" if (exc.retry_at is not None or exc.status_code == 429) else exc.code
-        error_body: dict[str, Any] = {"type": error_type, "message": exc.message}
+        error_body: dict[str, Any] = {"type": error_type, "message": with_reset_after(exc.message, exc.retry_at)}
         if exc.details is not None:
             error_body["details"] = exc.details
         envelope = json.dumps(

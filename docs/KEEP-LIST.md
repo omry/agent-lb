@@ -21,6 +21,8 @@ All proxy endpoints must remain wire-compatible with upstream clients:
 - `/v1beta/models*` (Google Gemini REST/SSE API)
 - `/v1/models` (Unified model catalog)
 
+A Claude limit error with a known reset ends its message with `(reset after 1h 2m 3s)`. For sessions behind a gateway, T3 Code reads the reset only from that text and resumes the waiting thread at that time.
+
 ## Health, Pool & Routing Endpoints
 
 - `GET /health` — liveness probe (`200 OK`)
