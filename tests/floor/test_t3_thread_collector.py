@@ -5,6 +5,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -150,7 +151,7 @@ def test_collector_splits_hard_floor_vs_hygiene_and_codex_parity(statev2: Path, 
         );
         """
     )
-    now_iso = "2026-12-12T10:00:00.000Z"
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.000Z")
     runs = [
         (
             "run-codex-1",

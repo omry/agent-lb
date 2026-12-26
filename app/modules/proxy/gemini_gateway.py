@@ -130,7 +130,7 @@ class GeminiGateway:
         stabilize_system_instruction(body)
         auxiliary = antigravity_auxiliary_model(body)
         access_model = choice.canonical_model
-        if auxiliary == choice:
+        if auxiliary is not None and auxiliary.canonical_model == choice.canonical_model:
             try:
                 validate_model_access(api_key, GEMINI_NEON_MODEL)
             except ProxyModelNotAllowed:

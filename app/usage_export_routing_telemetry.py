@@ -46,8 +46,9 @@ RULE = (
     "and effort-suffixed model ids (gemini-4-neon-medium -> gemini-4-neon + medium) are normalized before grouping. "
     "Synthetic 'Runaway loop breaker' 429s are split into runaway_breaker_429s and excluded from real_429s. "
     "Quality metrics export verification_pass_rate (passed/total check, typecheck, lint, build, or test commands), "
-    "rework_rate (threads requiring >1 run), hard_floor_hits (true Hard Floor 1-7 blocks), and "
-    "hygiene_blocks (non-floor rails-gate pre-tool hygiene blocks). "
+    "rework_rate (threads requiring >1 run), hard_floor_hits (Hard Floor commands stopped before they ran, never "
+    "breaches), and hygiene_blocks (other pre-tool blocks). never_started_runs never reached a model; "
+    "started_completion_rate and run durations leave them out. Runs without their own effort or class take their thread's. "
     "Seat % deltas sum positive monotonic rises within each account reset window and apportion each hour's provider "
     "delta across active cells by token-equivalent weight (in + 0.1*cached + 5*out)."
 )
@@ -159,7 +160,9 @@ def _empty_cell(key: tuple[str, str, str, str]) -> dict[str, Any]:
         "cancelled_runs": 0,
         "interrupted_runs": 0,
         "quota_fallback_runs": 0,
+        "never_started_runs": 0,
         "run_completion_rate": None,
+        "started_completion_rate": None,
         "p50_http_latency_ms": None,
         "p95_http_latency_ms": None,
         "p50_ttft_ms": None,
@@ -253,7 +256,9 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
         cell["cancelled_runs"] = int(row["cancelled_runs"])
         cell["interrupted_runs"] = int(row["interrupted_runs"])
         cell["quota_fallback_runs"] = int(row["quota_fallback_runs"])
+        cell["never_started_runs"] = int(row["never_started_runs"])
         cell["run_completion_rate"] = _rate(completed, runs)
+        cell["started_completion_rate"] = _rate(completed, runs - cell["never_started_runs"])
         cell["p50_run_duration_ms"] = _r(row["p50_run_duration_ms"], 1)
         cell["p95_run_duration_ms"] = _r(row["p95_run_duration_ms"], 1)
         cell["one_shot_total"] = int(row["one_shot_total"])
@@ -287,10 +292,12 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
 
     ordered = sorted(cells.values(), key=lambda c: (-c["runs"], -c["requests"], c["provider"], c["model"], c["effort"]))
     providers: dict[str, dict[str, Any]] = {}
-    for prov in ("anthropic", "openai", "gemini"):
+    core = ("anthropic", "openai", "gemini")
+    for prov in (*core, *sorted({c["provider"] for c in ordered} - set(core))):
         subset = [c for c in ordered if c["provider"] == prov]
         p_runs = sum(c["runs"] for c in subset)
         p_comp = sum(c["completed_runs"] for c in subset)
+        p_unstarted = sum(c["never_started_runs"] for c in subset)
         p_one_shot_total = sum(c["one_shot_total"] for c in subset)
         p_rework = sum(c["rework_count"] for c in subset)
         p_v_checks = sum(c["verification_checks"] for c in subset)
@@ -305,7 +312,9 @@ def build(cursor: Any, now: datetime, host: str, generated_at: str) -> dict[str,
             "runs": p_runs,
             "completed_runs": p_comp,
             "failed_runs": sum(c["failed_runs"] for c in subset),
+            "never_started_runs": p_unstarted,
             "run_completion_rate": _rate(p_comp, p_runs),
+            "started_completion_rate": _rate(p_comp, p_runs - p_unstarted),
             "verification_checks": p_v_checks,
             "verification_passed": p_v_passed,
             "verification_pass_rate": _rate(p_v_passed, p_v_checks),

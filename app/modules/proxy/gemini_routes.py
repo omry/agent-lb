@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import JSONResponse
@@ -17,6 +18,7 @@ from app.modules.proxy.gemini_errors import GeminiGatewayError, from_app_error, 
 from app.modules.proxy.gemini_exchange import GeminiStreamResponse, collect_response
 from app.modules.proxy.gemini_gateway import GeminiGateway
 from app.modules.proxy.gemini_models import model_resource, model_visible, models_page
+from app.modules.proxy.gemini_request import antigravity_auxiliary_model, normalized_request
 from app.modules.proxy.gemini_system_prefix import stabilize_system_instruction
 from app.modules.proxy.request_policy import validate_model_access
 
@@ -86,6 +88,16 @@ async def _resolve_visible_model(name: str) -> GeminiModel:
     return model
 
 
+async def _resolve_requested_model(name: str, body: dict[str, Any]) -> GeminiModel:
+    try:
+        return await _resolve_visible_model(name)
+    except GeminiGatewayError:
+        helper = antigravity_auxiliary_model(normalized_request(body))
+        if helper is None or not model_visible(helper):
+            raise
+        return helper
+
+
 def _page_number(raw: str | None, name: str) -> int | None:
     if raw is None or raw == "":
         return None
@@ -137,7 +149,6 @@ async def generate(request: Request, target: str) -> Response:
             raise GeminiGatewayError(
                 404, f"Method {method or target} is not served on v1beta.", code="method_not_found"
             )
-        model = await _resolve_visible_model(name)
         raw = await request.body()
         try:
             body = json.loads(raw or b"{}")
@@ -145,6 +156,7 @@ async def generate(request: Request, target: str) -> Response:
             raise GeminiGatewayError(400, "Request body is not valid JSON.", code="invalid_json") from exc
         if not isinstance(body, dict):
             raise GeminiGatewayError(400, "Request body must be a JSON object.", code="invalid_body")
+        model = await _resolve_requested_model(name, body)
         scope = f"{api_key.id if api_key else '-'}:{model.canonical_model}"
         trimmed = cap_command_output(body) + stabilize_system_instruction(body)
         restored = _checkpoints(request).apply(scope, body)

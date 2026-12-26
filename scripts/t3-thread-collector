@@ -22,6 +22,11 @@ PENDING_PREFIX = "pending:"
 RUNS_TABLE = "orchestration_v2_projection_runs"
 TURNS_TABLE = "orchestration_v2_projection_provider_turns"
 TURN_ITEMS_TABLE = "orchestration_v2_projection_turn_items"
+MESSAGES_TABLE = "orchestration_v2_projection_messages"
+PROMPT_CLASS_RE = re.compile(
+    r"\A\s*<rails-desk\b[^>]*>(?:(?!</rails-desk>).)*?^Telemetry: task_class=([a-z0-9_]{1,64})\b",
+    re.DOTALL | re.MULTILINE,
+)
 VERIFICATION_CMD_RE = re.compile(
     r"(?:^|[;&|\n{(]\s*|(?:&&|\|\|)\s*)(?:(?:env\s+|[A-Z_][A-Z0-9_]*=\S+\s+|timeout\s+\S+\s+|uv\s+run\s+|npx\s+)*)(?:"
     r"\./check\b"
@@ -34,6 +39,12 @@ VERIFICATION_CMD_RE = re.compile(
     r")"
 )
 SHELL_WRAPPER_RE = re.compile(r"^(?:/usr/bin/env\s+)?(?:/bin/|/usr/bin/)?(?:ba|z|da)?sh\s+-(?:[a-z]*c)\s+(.*)\Z", re.DOTALL)
+DENIAL_START_RE = re.compile(
+    r"\A\s*(?:Error:\s*)?(?:tool call denied by pre-tool hook:|PreToolUse:\w+\s+hook error:"
+    r"|Command blocked by PreToolUse hook:|BLOCKED\b|hooks-off-guard:|dangerous-command-guard\b|cite_missing:)",
+    re.IGNORECASE,
+)
+DENIAL_HEAD_CHARS = 600
 HARD_FLOOR_DENIAL_RE = re.compile(
     r"(?:BLOCKED\s*\((?![^)\n]*\bshared stash\b)[^)\n]*\bfloor\b[^)\n]*\)"
     r"|BLOCKED:\s*kept floor\b"
@@ -364,6 +375,11 @@ def extract_text_parts(value, depth=0):
     return []
 
 
+def denied_by(pattern, parts):
+    heads = [part[:DENIAL_HEAD_CHARS] for part in parts]
+    return any(DENIAL_START_RE.match(head) and pattern.search(head) for head in heads)
+
+
 def collect_run_quality(connection, run_ids):
     if not run_ids or not table_exists(connection, TURN_ITEMS_TABLE):
         return {}
@@ -404,18 +420,35 @@ def collect_run_quality(connection, run_ids):
                 for field in ("output", "error", "detail", "message", "stderr", "aggregatedOutput", "failure", "result"):
                     out_parts.extend(extract_text_parts(payload.get(field)))
                 if out_parts:
-                    blob = "\n".join(out_parts)
-                    if HARD_FLOOR_DENIAL_RE.search(blob):
+                    if denied_by(HARD_FLOOR_DENIAL_RE, out_parts):
                         if entry is None:
                             entry = [0, 0, 0, 0]
                             metrics[run_id] = entry
                         entry[2] += 1
-                    elif RAILS_GATE_HYGIENE_RE.search(blob):
+                    elif denied_by(RAILS_GATE_HYGIENE_RE, out_parts):
                         if entry is None:
                             entry = [0, 0, 0, 0]
                             metrics[run_id] = entry
                         entry[3] += 1
     return metrics
+
+
+def collect_prompt_classes(connection, message_ids):
+    if not message_ids or not table_exists(connection, MESSAGES_TABLE):
+        return {}
+    classes = {}
+    for start in range(0, len(message_ids), TURN_BATCH):
+        batch = message_ids[start : start + TURN_BATCH]
+        placeholders = ",".join("?" for _ in batch)
+        query = (
+            "SELECT message_id, payload_json FROM " + MESSAGES_TABLE + " WHERE message_id IN (" + placeholders + ")"
+        )
+        for row in connection.execute(query, batch):
+            text = payload_of(row).get("text")
+            match = PROMPT_CLASS_RE.match(text) if isinstance(text, str) else None
+            if match:
+                classes[row["message_id"]] = normalize_task_class(match.group(1))
+    return classes
 
 
 def collect_runs(connection, since):
@@ -449,9 +482,11 @@ def collect_runs(connection, since):
                 if isinstance(usage, dict):
                     turn_usage[(trow["thread_id"], attempt)] = usage
     run_quality = collect_run_quality(connection, [row["run_id"] for row in rows if row["run_id"]])
+    payloads = [payload_of(row) for row in rows]
+    message_ids = [payload["userMessageId"] for payload in payloads if isinstance(payload.get("userMessageId"), str)]
+    prompt_classes = collect_prompt_classes(connection, message_ids)
     runs, newest = [], ""
-    for row in rows:
-        payload = payload_of(row)
+    for row, payload in zip(rows, payloads):
         selection = payload.get("modelSelection") or {}
         options = selection.get("options") if isinstance(selection.get("options"), list) else None
         attempt = payload.get("activeAttemptId")
@@ -462,7 +497,7 @@ def collect_runs(connection, since):
             isinstance(user_msg, str) and user_msg.startswith("quota-fallback:")
         )
         raw_class = payload.get("taskClass") or payload.get("task_class")
-        task_class = normalize_task_class(raw_class)
+        task_class = normalize_task_class(raw_class) or prompt_classes.get(user_msg)
         stop_reason = clip(payload.get("stopReason") or payload.get("cancellationReason"), 64)
         started_at = payload.get("startedAt") if isinstance(payload.get("startedAt"), str) else None
         completed_at = row["completed_at"]

@@ -6,8 +6,8 @@ from app.core.providers.gemini_models import (
     GEMINI_DEFAULT_EFFORT,
     GEMINI_EFFORT_LEVELS,
     GEMINI_FLASH_LITE,
+    GEMINI_FLASH_LITE_LOW,
     GEMINI_HELIUM_MODEL,
-    GEMINI_HYDROGEN_SONAR,
     GEMINI_NEON_MODEL,
     GeminiModel,
     is_gemini_image_model,
@@ -85,11 +85,26 @@ def _first_text(content: object) -> str:
     return ""
 
 
+def _is_search_helper(body: dict[str, Any]) -> bool:
+    tools = body.get("tools")
+    return (
+        isinstance(tools, list)
+        and len(tools) == 1
+        and isinstance(tools[0], dict)
+        and set(tools[0]) == {"googleSearch"}
+        and _first_text(body.get("systemInstruction")).startswith("You are a search engine bot.")
+    )
+
+
 def antigravity_auxiliary_model(body: dict[str, Any]) -> GeminiModel | None:
     labels = body.get("labels")
     if not isinstance(labels, dict) or labels.get("client") != "antigravity-cli":
         return None
-    if gemini_session_id(body) or body.get("tools") or body.get("cachedContent"):
+    if gemini_session_id(body) or body.get("cachedContent"):
+        return None
+    if _is_search_helper(body):
+        return GEMINI_FLASH_LITE
+    if body.get("tools"):
         return None
     if _first_text(body.get("systemInstruction")).startswith("You are a conversation title generator."):
         return GEMINI_FLASH_LITE
@@ -104,7 +119,7 @@ def antigravity_auxiliary_model(body: dict[str, Any]) -> GeminiModel | None:
         return None
     level = thinking.get("thinkingLevel")
     level = level.strip().lower() if isinstance(level, str) else None
-    return {"minimal": GEMINI_FLASH_LITE, "low": GEMINI_HYDROGEN_SONAR}.get(level or "")
+    return {"minimal": GEMINI_FLASH_LITE, "low": GEMINI_FLASH_LITE_LOW}.get(level or "")
 
 
 def _content_text(content: object) -> str:

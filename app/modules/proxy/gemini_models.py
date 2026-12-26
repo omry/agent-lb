@@ -9,7 +9,6 @@ from app.core.providers.gemini_models import (
     GEMINI_FLASH_LITE_MODEL,
     GEMINI_HELIUM_MODEL,
     GEMINI_HYDROGEN_MODEL,
-    GEMINI_HYDROGEN_SONAR_MODEL,
     GEMINI_MODEL_REGISTRY,
     GEMINI_NEON_MODEL,
     GeminiModel,
@@ -25,7 +24,6 @@ _DISPLAY_NAMES = {
     GEMINI_HELIUM_MODEL: "Gemini 4 Helium",
     GEMINI_HYDROGEN_MODEL: "Gemini 4 Hydrogen",
     GEMINI_FLASH_LITE_MODEL: "Gemini 3.5 Flash Lite",
-    GEMINI_HYDROGEN_SONAR_MODEL: "Gemini 4 Hydrogen Sonar",
 }
 
 

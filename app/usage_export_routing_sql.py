@@ -6,7 +6,7 @@ WEEKLY_MINUTES = 10080
 _NORM_SQL = """
 CASE
     WHEN lower(%(m)s) = 'sol-latest' THEN 'gpt-6.2-sol'
-    WHEN lower(%(m)s) = 'opus-latest' THEN 'claude-opus-5-5'
+    WHEN lower(%(m)s) = 'opus-latest' THEN 'claude-opus-5-6'
     WHEN lower(%(m)s) = 'haiku-latest' THEN 'claude-haiku-5-5'
     WHEN lower(%(m)s) = 'fable-latest' THEN 'claude-fable-5-2'
     WHEN lower(%(m)s) ~ '^gemini-(?:4-)?helium(?:-(?:minimal|low|medium|high|xhigh|max))?$'
@@ -26,20 +26,18 @@ coalesce(
 """
 
 _PROV_SQL = """
-CASE lower(coalesce(%(p)s, ''))
-    WHEN 'anthropic' THEN 'anthropic'
-    WHEN 'claude' THEN 'anthropic'
-    WHEN 'claudeagent' THEN 'anthropic'
-    WHEN 'openai' THEN 'openai'
-    WHEN 'codex' THEN 'openai'
-    WHEN 'gemini' THEN 'gemini'
-    WHEN 'antigravity' THEN 'gemini'
-    WHEN 'google' THEN 'gemini'
-    ELSE CASE
-        WHEN starts_with(lower(coalesce(%(m)s, '')), 'claude') THEN 'anthropic'
-        WHEN starts_with(lower(coalesce(%(m)s, '')), 'gemini') THEN 'gemini'
-        ELSE 'openai'
-    END
+CASE
+    WHEN lower(coalesce(%(p)s, '')) IN ('anthropic', 'openai', 'gemini', 'kimi', 'glm', 'openrouter', 'abliteration')
+        THEN lower(%(p)s)
+    WHEN lower(coalesce(%(m)s, '')) ~ '^(claude|opus|sonnet|haiku|fable)' THEN 'anthropic'
+    WHEN lower(coalesce(%(m)s, '')) ~ '^gemini' THEN 'gemini'
+    WHEN lower(coalesce(%(m)s, '')) ~ '^(gpt|codex|sol|o[134]-)' THEN 'openai'
+    WHEN lower(coalesce(%(m)s, '')) ~ '^(kimi|k[0-9])' THEN 'kimi'
+    WHEN lower(coalesce(%(m)s, '')) ~ '^glm' THEN 'glm'
+    WHEN lower(coalesce(%(p)s, '')) IN ('claude', 'claudeagent') THEN 'anthropic'
+    WHEN lower(coalesce(%(p)s, '')) = 'codex' THEN 'openai'
+    WHEN lower(coalesce(%(p)s, '')) IN ('antigravity', 'google') THEN 'gemini'
+    ELSE coalesce(nullif(lower(trim(%(p)s)), ''), 'unknown')
 END
 """
 
@@ -180,17 +178,44 @@ GROUP BY 1, 2, 3, 4, 5
 """
 
 RUN_CELLS_SQL = f"""
-WITH normalized AS (
+WITH {THREAD_CLASSES_CTE},
+session_requests AS (
+    SELECT
+        s.host,
+        s.thread_id,
+        {_NORM_SQL % {"m": "r.model"}} AS model,
+        {_EFF_SQL % {"e": "r.reasoning_effort", "m": "r.model"}} AS effort,
+        nullif(trim(r.task_class), '') AS task_class
+    FROM request_logs r
+    JOIN t3_native_sessions s ON s.native_id = r.client_session_id
+    WHERE r.deleted_at IS NULL
+      AND r.requested_at > %(since)s
+      AND r.requested_at <= %(now)s
+),
+session_efforts AS (
+    SELECT host, thread_id, model, mode() WITHIN GROUP (ORDER BY effort) AS effort
+    FROM session_requests
+    WHERE effort <> 'unset'
+    GROUP BY 1, 2, 3
+),
+session_classes AS (
+    SELECT host, thread_id, mode() WITHIN GROUP (ORDER BY task_class) AS task_class
+    FROM session_requests
+    WHERE task_class IS NOT NULL
+    GROUP BY 1, 2
+),
+normalized AS (
     SELECT
         r.host,
         r.thread_id,
         r.ordinal,
         r.completed_at,
         {_PROV_SQL % {"p": "r.provider", "m": "r.model"}} AS provider,
-        {_TASK_CLASS_SQL % {"c": "r.task_class"}} AS task_class,
+        {_TASK_CLASS_SQL % {"c": "coalesce(nullif(trim(r.task_class), ''), tc.task_class, sc.task_class)"}} AS task_class,
         {_NORM_SQL % {"m": "r.model"}} AS model,
-        {_EFF_SQL % {"e": "r.effort", "m": "r.model"}} AS effort,
+        coalesce(nullif({_EFF_SQL % {"e": "r.effort", "m": "r.model"}}, 'unset'), se.effort, 'unset') AS effort,
         lower(r.status) AS status,
+        (r.started_at IS NULL) AS never_started,
         r.is_quota_fallback,
         r.verification_checks,
         r.verification_passed,
@@ -204,6 +229,12 @@ WITH normalized AS (
         (t.parent_thread_id IS NOT NULL) AS is_child
     FROM t3_runs r
     LEFT JOIN t3_threads t ON t.host = r.host AND t.thread_id = r.thread_id
+    LEFT JOIN thread_classes tc ON tc.host = r.host AND tc.thread_id = r.thread_id
+    LEFT JOIN session_classes sc ON sc.host = r.host AND sc.thread_id = r.thread_id
+    LEFT JOIN session_efforts se
+      ON se.host = r.host
+     AND se.thread_id = r.thread_id
+     AND se.model = {_NORM_SQL % {"m": "r.model"}}
     WHERE r.completed_at IS NOT NULL
       AND r.completed_at > %(since)s
       AND r.completed_at <= %(now)s
@@ -238,14 +269,15 @@ run_agg AS (
         count(*) FILTER (WHERE status IN ('cancelled', 'canceled', 'aborted')) AS cancelled_runs,
         count(*) FILTER (WHERE status = 'interrupted') AS interrupted_runs,
         count(*) FILTER (WHERE is_quota_fallback) AS quota_fallback_runs,
+        count(*) FILTER (WHERE never_started AND status <> 'completed') AS never_started_runs,
         coalesce(sum(verification_checks), 0) AS verification_checks,
         coalesce(sum(verification_passed), 0) AS verification_passed,
         coalesce(sum(hard_floor_hits), 0) AS hard_floor_hits,
         coalesce(sum(hygiene_blocks), 0) AS hygiene_blocks,
         percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_ms)
-            FILTER (WHERE duration_ms IS NOT NULL AND duration_ms >= 0) AS p50_run_duration_ms,
+            FILTER (WHERE duration_ms IS NOT NULL AND duration_ms >= 0 AND NOT never_started) AS p50_run_duration_ms,
         percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_ms)
-            FILTER (WHERE duration_ms IS NOT NULL AND duration_ms >= 0) AS p95_run_duration_ms,
+            FILTER (WHERE duration_ms IS NOT NULL AND duration_ms >= 0 AND NOT never_started) AS p95_run_duration_ms,
         coalesce(sum(input_tokens), 0) AS run_tokens_in,
         coalesce(sum(cached_input_tokens), 0) AS run_tokens_cached,
         coalesce(sum(output_tokens), 0) AS run_tokens_out,
@@ -280,6 +312,7 @@ SELECT
     r.cancelled_runs,
     r.interrupted_runs,
     r.quota_fallback_runs,
+    r.never_started_runs,
     r.verification_checks,
     r.verification_passed,
     r.hard_floor_hits,
